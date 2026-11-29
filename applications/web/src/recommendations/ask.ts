@@ -1,5 +1,10 @@
 import { getCatalog } from "@/catalog"
-import { mainTitle, normalizeText, workIdentity } from "@/catalog/normalize"
+import {
+  authorKey,
+  mainTitle,
+  normalizeText,
+  workIdentity,
+} from "@/catalog/normalize"
 import { type CatalogSeries, type CatalogWork } from "@/catalog/types"
 import { getBooks } from "@/database/books"
 import { getReader, preferencesOf } from "@/database/recommendations"
@@ -165,6 +170,14 @@ async function seriesBook(
   }
 }
 
+function surname(author: string | undefined): string {
+  return (
+    authorKey(author ?? "")
+      .split(" ")
+      .at(-1) ?? ""
+  )
+}
+
 /**
  * The book a typed title names. With an author, the catalog must agree on
  * both. Without one, a single work by that title is the answer; several
@@ -191,8 +204,11 @@ async function titleBook(book: AskParse["books"][number]): Promise<Found> {
   if (!hits.length) return { kind: "missing", asked }
   const wanted = mainTitle(book.title)
   const exact = hits.filter((work) => mainTitle(work.title) === wanted)
+  // Editions under one surname are one book ("Rafael" and "Raphael"
+  // Sabatini, or a full-cast edition listing its adapter second).
+  const surnames = new Set(exact.map((work) => surname(work.authors[0])))
   const [only] = exact
-  if (exact.length === 1 && only) {
+  if (only && surnames.size === 1) {
     return { kind: "card", work: only, series: null }
   }
   if (exact.length > 1) {

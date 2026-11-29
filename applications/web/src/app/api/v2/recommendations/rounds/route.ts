@@ -2,7 +2,6 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withHasPermission } from "@/auth/auth"
-import { getRunningRound } from "@/database/recommendations"
 import { getAiConfig } from "@/recommendations/ai"
 import {
   disabledRecommendations,
@@ -14,11 +13,7 @@ import {
 } from "@/recommendations/preferenceSchemas"
 import { startRound } from "@/recommendations/rounds"
 import { clearFinishWindow } from "@/recommendations/triggers"
-import {
-  MANUAL_REFRESHES_PER_DAY,
-  refreshesUsedToday,
-  toRoundView,
-} from "@/recommendations/views"
+import { budgetSpent, toRoundView } from "@/recommendations/views"
 import { UuidSchema, parseBody } from "@/requests/http"
 
 export const dynamic = "force-dynamic"
@@ -45,18 +40,18 @@ const StartSchema = z.object({
  * @summary Start a recommendation round
  * @desc With `answers` (the interview), `wish` (free text), `anchorBookUuid`
  *       (a book you just finished) or `refresh: true`. Returns the round,
- *       which runs in the background; if one is already running for you,
- *       that one is returned. Refresh is limited to three a day.
+ *       which runs in the background. Tapping the same thing again while it
+ *       runs returns that round; a different request starts its own. Refresh
+ *       has no daily limit but stops once the monthly budget is spent.
  */
 export const POST = withHasPermission("bookRead")(async (request) => {
-  if (!(await getAiConfig())) return disabledRecommendations()
+  const ai = await getAiConfig()
+  if (!ai) return disabledRecommendations()
   const body = await parseBody(request, StartSchema)
   if (!body.ok) return body.response
   const userId = request.auth.user.id
   const { answers, wish, anchorBookUuid, refresh } = body.data
   try {
-    const running = await getRunningRound(userId)
-    if (running) return NextResponse.json(toRoundView(running), { status: 202 })
     let round
     if (anchorBookUuid) {
       await clearFinishWindow(userId).catch(() => undefined)
@@ -72,11 +67,11 @@ export const POST = withHasPermission("bookRead")(async (request) => {
           { status: 400 },
         )
       }
-      if ((await refreshesUsedToday(userId)) >= MANUAL_REFRESHES_PER_DAY) {
+      if (await budgetSpent(ai)) {
         return NextResponse.json(
           {
-            message: `You can refresh ${MANUAL_REFRESHES_PER_DAY} times a day`,
-            code: "refresh-limit",
+            message: "This month's recommendation budget is used up",
+            code: "budget",
           },
           { status: 429 },
         )

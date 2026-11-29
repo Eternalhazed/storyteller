@@ -226,6 +226,36 @@ describe("Reading helper", () => {
     })
   })
 
+  it("treats editions under one surname as one book, not a question", async () => {
+    const universe = fakeUniverse()
+    setCatalogForTests(
+      new FakeCatalog({
+        ...universe,
+        works: [
+          ...universe.works,
+          work("audible:CB1", "Captain Blood", "Rafael Sabatini"),
+          work("audible:CB2", "Captain Blood", "Raphael Sabatini"),
+        ],
+      }),
+    )
+    output = {
+      reply: "I’ll look it up.",
+      chips: [],
+      action: act({
+        kind: "find_books",
+        books: [
+          { title: "Captain Blood", author: null, series: null, number: null },
+        ],
+      }),
+    }
+    const turn = await send("Do you have Captain Blood?")
+    expect(turn.result).toMatchObject({
+      intent: "get",
+      cards: [{ work: { title: "Captain Blood" } }],
+      questions: [],
+    })
+  })
+
   describe("the next book of a named series", () => {
     const AUBREY = "Aubrey/Maturin"
     const nextAubrey = () =>

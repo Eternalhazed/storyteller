@@ -22,7 +22,7 @@ export const SECTION_TITLES: Record<Section, string> = {
   finished: "Because you finished",
   series: "Missing from your series",
   lists: "From your lists",
-  discover: "Discover",
+  discover: "New to you",
 }
 
 /** Why a reader's queued wish or tune round stopped: they asked again. */
@@ -145,10 +145,11 @@ export type RecommendationsView = {
   saved: PickView[]
   /** Too little history: the app shows the interview instead of sections. */
   coldStart: boolean
-  /** The monthly budget is spent; weekly picks wait until next month. */
+  /**
+   * The monthly budget is spent: weekly picks and refresh wait until next
+   * month; asking and steering still work.
+   */
   budgetPaused: boolean
-  /** Manual refreshes left today. */
-  refreshesLeft: number
 }
 
 export type RecommendationsConfig = {

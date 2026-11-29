@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type TestDbContext, setupTestDb } from "@/__tests__/harness/testDb"
 import { GET as getInterview } from "@/app/api/v2/recommendations/interview/route"
 import { PUT as putPreferences } from "@/app/api/v2/recommendations/preferences/route"
+import { POST as startRoundRoute } from "@/app/api/v2/recommendations/rounds/route"
 import { setCatalogForTests } from "@/catalog"
 import { createImportJob, getHistoryItems } from "@/database/readingHistory"
 import {
@@ -352,6 +353,36 @@ describe("reader recommendation settings", () => {
     expect(other?.status).toBe(200)
     const otherBody = (await other?.json()) as InterviewView
     expect(otherBody.subjects).not.toContain("Desert exploration")
+  })
+
+  it("starts a tune while an automatic round runs, and refreshes without a daily cap", async () => {
+    await ensureReader(reader)
+    const weekly = await createRound({
+      userId: reader,
+      trigger: "weekly",
+      kind: "full",
+      input: {},
+    })
+    const tuned = await startRoundRoute(
+      await authenticatedRequest(reader, "POST", {
+        answers: { seriesShape: "standalone" },
+      }),
+      { params: Promise.resolve({}) },
+    )
+    expect(tuned?.status).toBe(202)
+    const tune = (await tuned?.json()) as { uuid: string; trigger: string }
+    expect(tune.uuid).not.toBe(weekly.uuid)
+    expect(tune.trigger).toBe("tune")
+    await drainRounds()
+
+    for (let tap = 0; tap < 4; tap++) {
+      const refreshed = await startRoundRoute(
+        await authenticatedRequest(reader, "POST", { refresh: true }),
+        { params: Promise.resolve({}) },
+      )
+      expect(refreshed?.status).toBe(202)
+      await drainRounds()
+    }
   })
 
   it("normalizes all lengths to Any and keeps favor and avoid subjects exclusive", async () => {

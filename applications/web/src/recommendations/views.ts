@@ -27,8 +27,6 @@ import {
   type SectionView,
 } from "./types"
 
-export const MANUAL_REFRESHES_PER_DAY = 3
-
 export function toRoundView(round: RoundRow): RoundView {
   return {
     uuid: round.uuid,
@@ -79,27 +77,11 @@ function monthStart(): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01 00:00:00`
 }
 
-function dayStart(): string {
-  return `${new Date().toISOString().slice(0, 10)} 00:00:00`
-}
-
 export async function budgetSpent(ai: AiConfig | null): Promise<boolean> {
   if (!ai) return false
   return (
     (await spentMicroUsdSince(monthStart())) >= ai.monthlyBudgetUsd * 1_000_000
   )
-}
-
-export async function refreshesUsedToday(userId: UUID): Promise<number> {
-  const row = await db
-    .selectFrom("recommendationRound")
-    .select((eb) => eb.fn.countAll<number>().as("count"))
-    .where("userId", "=", userId)
-    .where("trigger", "=", "refresh")
-    .where("status", "in", ["done", "running"])
-    .where("createdAt", ">=", dayStart())
-    .executeTakeFirst()
-  return row?.count ?? 0
 }
 
 /** The rounds whose picks are current: the newest full round, plus newer asked/finished rounds. */
@@ -245,10 +227,6 @@ export async function buildRecommendationsView(
     coldStart:
       isColdStart(data) && !rounds.some((round) => round.status === "done"),
     budgetPaused: await budgetSpent(ai),
-    refreshesLeft: Math.max(
-      0,
-      MANUAL_REFRESHES_PER_DAY - (await refreshesUsedToday(userId)),
-    ),
   }
 }
 
