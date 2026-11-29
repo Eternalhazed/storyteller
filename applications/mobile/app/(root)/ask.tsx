@@ -1,5 +1,4 @@
 import { skipToken } from "@reduxjs/toolkit/query"
-import { type HelperTurn } from "@storyteller/web/src/recommendations/helper"
 import {
   type AskCard,
   type AskResult,
@@ -33,6 +32,11 @@ import {
 } from "@/hooks/useRecommendations"
 import { usesSystemHeader } from "@/lib/nativeChrome"
 import { useAppDispatch } from "@/store/appState"
+import {
+  type ConversationEntry,
+  loadConversation,
+  saveConversation,
+} from "@/store/helperConversation"
 import { helperHistory } from "@/store/helperTranscript"
 import { useListStatusesQuery, useUpdateStatusMutation } from "@/store/localApi"
 import { getRequestCard } from "@/store/requestCard"
@@ -317,10 +321,6 @@ function HelperResult({
   )
 }
 
-type ConversationEntry =
-  | { role: "reader"; text: string }
-  | { role: "helper"; text: string; turn: HelperTurn }
-
 function HelperBubble({ text }: { text: string }) {
   return (
     <View className="bg-card border-border max-w-[90%] self-start rounded-xl rounded-tl-sm border px-4 py-3">
@@ -341,15 +341,36 @@ function HelperConversation({
   initialText,
   autoSubmit,
   speechEnabled,
+  username,
   ...cardProps
 }: ResultProps & {
   initialText: string
   autoSubmit: boolean
   speechEnabled: boolean
+  username: string
 }) {
   const { serverUuid, offline } = cardProps
   const [text, setText] = useState(initialText.slice(0, 1000))
   const [entries, setEntries] = useState<ConversationEntry[]>([])
+  // The conversation from earlier today, picked back up before anything else.
+  const [restored, setRestored] = useState(false)
+  useEffect(() => {
+    let current = true
+    void loadConversation(serverUuid, username).then((saved) => {
+      if (!current) return
+      if (saved) {
+        scrollToLatest.current = true
+        setEntries(saved)
+      }
+      setRestored(true)
+    })
+    return () => {
+      current = false
+    }
+  }, [serverUuid, username])
+  useEffect(() => {
+    if (restored) void saveConversation(serverUuid, username, entries)
+  }, [entries, restored, serverUuid, username])
   const [pending, setPending] = useState<string | null>(null)
   const [sendFailed, setSendFailed] = useState(false)
   const [send] = serverApi.useSendHelperMessageMutation()
@@ -365,7 +386,7 @@ function HelperConversation({
   })
   const recording = dictation.phase === "recording"
   const dictating = dictation.phase !== "idle"
-  const disabled = offline || pending !== null || dictating
+  const disabled = offline || pending !== null || dictating || !restored
 
   async function submit(message: string) {
     const readerText = message.trim().slice(0, 1000)
@@ -599,14 +620,15 @@ export default function AskScreen() {
     text?: string
     submit?: string
   }>()
-  const { serverUuid, isLoading } = useRequestServer(requestedServer)
+  const { serverUuid, username, isLoading } = useRequestServer(requestedServer)
   const focused = useIsFocused()
   const query = useRecommendationConfig(serverUuid, focused)
-  if (serverUuid && query.config?.helperEnabled) {
+  if (serverUuid && username && query.config?.helperEnabled) {
     return (
       <HelperConversation
-        key={serverUuid}
+        key={`${serverUuid}:${username}`}
         serverUuid={serverUuid}
+        username={username}
         initialText={text ?? ""}
         autoSubmit={submit === "true"}
         requestsEnabled={query.config.requestsEnabled}

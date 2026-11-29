@@ -1,5 +1,4 @@
 import { Link } from "expo-router"
-import { Sparkles } from "lucide-react-native"
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native"
 
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -8,7 +7,6 @@ import { recommendationsHref, stageLabel } from "@/store/recommendations"
 import { type UUID } from "@/uuid"
 
 import { PickCard } from "./RecommendationCards"
-import { Icon } from "./ui/icon"
 import { Text } from "./ui/text"
 
 export function HomeRecommendations({
@@ -22,7 +20,8 @@ export function HomeRecommendations({
 }) {
   const { feed } = useRecommendationFeed(serverUuid, focused)
   const { foreground } = useColorTheme()
-  if (!feed) return null
+  // Nothing to show yet: Discover in the header is the way in.
+  if (!feed || (!feed.forYou.length && !feed.running)) return null
   return (
     <View className="gap-2">
       <View className="flex-row items-baseline justify-between gap-3 pr-3">
@@ -46,18 +45,6 @@ export function HomeRecommendations({
           </Pressable>
         </Link>
       </View>
-      <Link href={{ pathname: "/ask", params: { serverUuid } }} asChild>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Ask the reading helper"
-          className="border-border bg-card mr-3 flex-row items-center gap-3 rounded-full border px-4 py-3"
-        >
-          <Icon as={Sparkles} size={20} className="text-primary" />
-          <Text numberOfLines={1} className="text-muted-foreground flex-1">
-            Ask the reading helper what to read next…
-          </Text>
-        </Pressable>
-      </Link>
       {feed.running && (
         <View className="bg-muted mr-3 flex-row items-center gap-2 self-start rounded-md px-3 py-2">
           <ActivityIndicator

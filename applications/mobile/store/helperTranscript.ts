@@ -7,6 +7,8 @@ import {
   type AskResult,
 } from "@storyteller/web/src/recommendations/types"
 
+import type { ConversationEntry } from "./helperConversation"
+
 const STATE: Record<AskCard["state"], string> = {
   on_shelf: "on their shelf",
   to_read: "on their To read",
@@ -59,12 +61,8 @@ export function helperHistoryText(turn: HelperTurn): string {
   return text.slice(0, 1000)
 }
 
-type Entry =
-  | { role: "reader"; text: string }
-  | { role: "helper"; text: string; turn: HelperTurn }
-
 /** The last twenty entries, ready to send. */
-export function helperHistory(entries: Entry[]): HelperMessage[] {
+export function helperHistory(entries: ConversationEntry[]): HelperMessage[] {
   return entries
     .slice(-20)
     .map((entry) =>

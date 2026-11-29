@@ -10,7 +10,11 @@ export function useRequestServer(serverUuid: string | undefined) {
     (candidate) =>
       candidate.username && (!serverUuid || candidate.uuid === serverUuid),
   )
-  return { serverUuid: server?.uuid, isLoading }
+  return {
+    serverUuid: server?.uuid,
+    username: server?.username ?? null,
+    isLoading,
+  }
 }
 
 export function useRequestConfig(serverUuid: UUID | null | undefined) {

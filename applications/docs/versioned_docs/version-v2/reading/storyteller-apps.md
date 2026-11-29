@@ -78,9 +78,9 @@ syncing narration, ready to read).
   every bookmarked book, even one already in another row.
 - **Next in your series** — for each series you've started, the next book after
   the furthest one you've finished.
-- **For you** — recommendations, with **Ask the reading helper** (see
+- **For you** — recommendations (see
   [Ask and recommendations](../managing/recommendations.md)). **Discover** in
-  the Home header opens the full Recommendations screen.
+  the Home header opens all your picks and the reading helper.
 - **Nearly done** — books more than half read that you haven't opened for two
   weeks.
 - **Start a new series** — the first book you own of each series you haven't

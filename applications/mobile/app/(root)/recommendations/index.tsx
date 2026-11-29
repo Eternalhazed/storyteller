@@ -54,8 +54,8 @@ function Recommendations({
     } catch (cause) {
       setError(
         requestErrorStatus(cause) === 429 ||
-          requestErrorCode(cause) === "refresh-limit"
-          ? "You’ve used all your refreshes for today. Try again tomorrow."
+          requestErrorCode(cause) === "budget"
+          ? "This month’s picks budget is used up. Refresh comes back next month; asking still works."
           : "Could not refresh your picks. Try again.",
       )
     }
@@ -109,7 +109,8 @@ function Recommendations({
           )}
           {data.budgetPaused && (
             <Text className="text-muted-foreground">
-              Weekly picks paused until next month
+              This month’s picks budget is used up. Weekly picks and Refresh
+              come back next month; asking still works.
             </Text>
           )}
           {data.coldStart &&
@@ -181,18 +182,11 @@ function Recommendations({
             variant="outline"
             className="self-start"
             disabled={
-              offline ||
-              refreshing ||
-              !!data.running ||
-              data.refreshesLeft === 0
+              offline || refreshing || !!data.running || data.budgetPaused
             }
             onPress={refresh}
           >
-            <Text>
-              {refreshing
-                ? "Refreshing…"
-                : `Refresh (${data.refreshesLeft} left today)`}
-            </Text>
+            <Text>{refreshing ? "Refreshing…" : "Refresh picks"}</Text>
           </Button>
           {error && <RequestError>{error}</RequestError>}
         </>

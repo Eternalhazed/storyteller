@@ -28,34 +28,37 @@ Book data comes from public catalogs (Audible's catalog for audiobooks, series
 and similar titles; Open Library for ISBNs and books without an audiobook). No
 catalog key is needed. Answers are cached in the database.
 
-A typical full set of picks costs a few US cents. Readers can refresh by hand
-three times a day; asking and steering always work, even once the budget is
-spent.
+A typical full set of picks costs a few US cents. Readers can refresh by hand as
+often as they like until the monthly budget is spent; asking and steering always
+work, even once it is.
 
 ## What readers see
 
-- **Reading helper**, from Home ("Ask the reading helper…" under For you), the
-  Discover button in the Home header, the Recommendations screen, or Search when
-  nothing in the library matches. It opens with a few starting points drawn from
-  the reader's own history ("Next in Aubrey-Maturin", "More like Master and
-  Commander", "Start a new series", "I just finished…"), asks at most a short
-  question at a time with tap-to-answer choices, and then acts: it looks up
-  named books, finds picks for what the reader described, or finds what to read
-  after a finished book. It only talks about books and never requests anything
-  by itself. Named books come back as cards that say what is already true: on
-  your shelf, on your To read, in the library (never whose), requested (with its
-  progress), or Get. "The next book" of a series is the one after the furthest
-  the reader has read. A title that could mean several books asks which one; a
-  title the catalog does not know says so instead of guessing. Follow-ups such
-  as "the second one in that series" work from the cards already shown, and
-  every answer ends with a few next steps to tap.
+- **Reading helper**, from the ask box at the top of **Discover** (the button in
+  the Home header) or Search when nothing in the library matches. Each reader
+  has one conversation per device: coming back within a day picks it up where it
+  was, and after a day of quiet (or **Start over**) it begins fresh. It opens
+  with a few starting points drawn from the reader's own history ("Next in
+  Aubrey-Maturin", "More like Master and Commander", "Start a new series", "I
+  just finished…"), asks at most a short question at a time with tap-to-answer
+  choices, and then acts: it looks up named books, finds picks for what the
+  reader described, or finds what to read after a finished book. It only talks
+  about books and never requests anything by itself. Named books come back as
+  cards that say what is already true: on your shelf, on your To read, in the
+  library (never whose), requested (with its progress), or Get. "The next book"
+  of a series is the one after the furthest the reader has read. A title that
+  could mean several books asks which one; a title the catalog does not know
+  says so instead of guessing. Follow-ups such as "the second one in that
+  series" work from the cards already shown, and every answer ends with a few
+  next steps to tap.
 - **Dictation**: with an OpenRouter key set, the helper shows a microphone. The
   reader records up to a minute; the server converts it and sends it to the
   speech model, and the text lands in the message box to edit or send.
   Recordings are not stored.
-- **For you** on Home: six to eight picks, hideable in Customize home.
-- **Recommendations**: picks in three sections (Missing from your series, From
-  your lists, Discover), plus "For what you asked" after the reader steers the
+- **For you** on Home: six to eight picks, hideable in Customize home. **View
+  all** opens Discover.
+- **Discover**: picks in three sections (Missing from your series, From your
+  lists, New to you), plus "For what you asked" after the reader steers the
   picks and "Because you finished …" after they finish a book. Each pick has a
   short reason and the facts it rests on. Readers can Get, Save, mark it already
   read, put it off for eight weeks, or turn it down for good. While picks are

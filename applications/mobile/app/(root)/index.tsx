@@ -203,14 +203,15 @@ export default function Home() {
               title: "Customize home",
               onPress: () => router.push("/customize-home"),
             },
-            ...recommendationServers.map((server) => ({
-              id: `recommendations:${server.uuid}`,
-              title:
-                recommendationServers.length > 1
-                  ? `Recommendations · ${server.name ?? server.baseUrl}`
-                  : "Recommendations",
-              onPress: () => router.push(recommendationsHref(server.uuid)),
-            })),
+            // The header's Discover button covers one server; with several,
+            // the others are reached from here.
+            ...(recommendationServers.length > 1
+              ? recommendationServers.map((server) => ({
+                  id: `recommendations:${server.uuid}`,
+                  title: `Discover · ${server.name ?? server.baseUrl}`,
+                  onPress: () => router.push(recommendationsHref(server.uuid)),
+                }))
+              : []),
             {
               id: "import-book",
               title: "Import book",

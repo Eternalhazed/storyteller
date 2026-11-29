@@ -77,7 +77,7 @@ export default function ServerPage() {
         "Signed in",
         `Connected to ${new URL(session.serverUrl).hostname}`,
       )
-      router.replace("/settings")
+      router.dismissTo("/")
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       logger.error(`Failed to scan QR login: ${message}`)

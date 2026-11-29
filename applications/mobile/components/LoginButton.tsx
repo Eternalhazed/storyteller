@@ -95,7 +95,10 @@ export function LoginButton({ serverUrl, serverUuid, switchAccount }: Props) {
         if (switchAccount) dispatch(serverApi.util.resetApiState())
         dispatch(localApi.util.invalidateTags(["Servers"]))
 
-        router.replace("settings")
+        // A first sign-in goes Home, where the library starts arriving;
+        // switching accounts stays in Settings where it began.
+        if (switchAccount) router.replace("settings")
+        else router.dismissTo("/")
       }}
     >
       <Text>{switchAccount ? "Switch account" : "Login"}</Text>
