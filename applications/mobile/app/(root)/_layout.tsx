@@ -144,10 +144,6 @@ export default function ModalLayout() {
         options={recommendationScreen("Discover")}
       />
       <Stack.Screen
-        name="recommendations/tune"
-        options={recommendationScreen("Tune")}
-      />
-      <Stack.Screen
         name="recommendations/preferences"
         options={recommendationScreen("Your preferences")}
       />

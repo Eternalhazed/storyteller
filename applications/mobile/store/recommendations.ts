@@ -117,15 +117,3 @@ export function toggleSubject(current: string[], subject: string): string[] {
   if (remaining.length < current.length) return remaining
   return current.length < MAX_SUBJECT_PICKS ? [...current, name] : current
 }
-
-/** One title per line: titles may contain commas ("The Lion, the Witch…"). */
-export function titleList(text: string) {
-  return [
-    ...new Set(
-      text
-        .split("\n")
-        .map((part) => part.trim())
-        .filter(Boolean),
-    ),
-  ]
-}

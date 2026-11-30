@@ -34,9 +34,10 @@ work, even once it is.
 
 ## What readers see
 
-- **Reading helper**, from the ask box at the top of **Discover** (the button in
-  the Home header) or Search when nothing in the library matches. Each reader
-  has one conversation per device: coming back within a day picks it up where it
+- **Ask / Reading helper**, for what the reader wants right now, from the ask
+  box at the top of **Discover** (the button in the Home header) or Search when
+  nothing in the library matches. Each reader has one conversation per device:
+  coming back within a day picks it up where it
   was, and after a day of quiet (or **Start over**) it begins fresh. It opens
   with a few starting points drawn from the reader's own history ("Next in
   Aubrey-Maturin", "More like Master and Commander", "Start a new series", "I
@@ -63,11 +64,12 @@ work, even once it is.
   short reason and the facts it rests on. Readers can Get, Save, mark it already
   read, put it off for eight weeks, or turn it down for good. While picks are
   being found, a progress card shows each step.
-- **Tune**: a few questions (what they are after, series or standalone, one or
-  more series lengths, subjects, format) that steer one set of picks, optionally
-  saved as their usual preferences. Subjects list the reader's own first, then
-  common genres and moods, and readers can add their own. Series length is a
-  preference, never a filter: a strong shorter series still shows, labeled.
+- **Preferences**: the reader's defaults for future picks — subjects, series or
+  standalone, one or more series lengths, and format — plus history and
+  notification settings. Subjects list the reader's own first, then common
+  genres and moods, and readers can add their own. Series length is a preference,
+  never a filter: a strong shorter series still shows, labeled. Use **Ask** for
+  a one-off change of mood without changing these defaults.
 
 ## When picks refresh
 

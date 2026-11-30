@@ -26,7 +26,7 @@ const TRIGGERS: Record<RoundTrigger, string> = {
   weekly: "Weekly picks",
   import: "From imported history",
   finished: "After a finished book",
-  tune: "From Tune",
+  tune: "Personalized picks",
   wish: "From Ask",
   refresh: "Refreshed picks",
   first: "First picks",

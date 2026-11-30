@@ -12,7 +12,7 @@ import {
   PickBadges,
   RecommendationCover,
 } from "@/components/RecommendationCards"
-import { ChoiceChips } from "@/components/RecommendationInterview"
+import { ChoiceChips } from "@/components/PreferenceControls"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"

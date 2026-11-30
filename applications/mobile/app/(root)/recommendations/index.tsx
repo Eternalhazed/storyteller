@@ -3,7 +3,6 @@ import { useState } from "react"
 import { View } from "react-native"
 
 import { PickCard, RoundProgress } from "@/components/RecommendationCards"
-import { RecommendationInterview } from "@/components/RecommendationInterview"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -78,27 +77,17 @@ function Recommendations({
           <Text numberOfLines={1}>Ask</Text>
         </Button>
       </View>
-      <View className="flex-row flex-wrap gap-2">
-        <Link
-          href={{ pathname: "/recommendations/tune", params: { serverUuid } }}
-          asChild
-        >
-          <Button variant="outline" disabled={offline}>
-            <Text numberOfLines={1}>Tune</Text>
-          </Button>
-        </Link>
-        <Link
-          href={{
-            pathname: "/recommendations/preferences",
-            params: { serverUuid },
-          }}
-          asChild
-        >
-          <Button variant="outline" disabled={offline}>
-            <Text numberOfLines={1}>Preferences</Text>
-          </Button>
-        </Link>
-      </View>
+      <Link
+        href={{
+          pathname: "/recommendations/preferences",
+          params: { serverUuid },
+        }}
+        asChild
+      >
+        <Button variant="outline" className="self-start" disabled={offline}>
+          <Text numberOfLines={1}>Preferences</Text>
+        </Button>
+      </Link>
       {roundStatus && <RoundProgress round={roundStatus} />}
       {data ? (
         <>
@@ -117,10 +106,17 @@ function Recommendations({
             !data.running &&
             !data.sections.some((section) => section.picks.length) &&
             !offline && (
-              <RecommendationInterview
-                serverUuid={serverUuid}
-                onStarted={() => void query.refetch()}
-              />
+              <View className="gap-2">
+                <Text variant="h3">Find your next book</Text>
+                <Text>
+                  Ask above for a title, a similar book or the mood you’re in.
+                  Set your usual tastes in Preferences.
+                </Text>
+                <Text className="text-muted-foreground">
+                  For picks based on what you’ve read, import your reading
+                  history in Storyteller on the web.
+                </Text>
+              </View>
             )}
           {data.sections.map(
             ({ section, title, picks }) =>

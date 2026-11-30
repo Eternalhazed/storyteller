@@ -12,7 +12,7 @@ import {
   SERIES_SHAPES,
   SeriesLengthChips,
   SubjectPicker,
-} from "@/components/RecommendationInterview"
+} from "@/components/PreferenceControls"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"

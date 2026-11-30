@@ -80,7 +80,8 @@ syncing narration, ready to read).
   the furthest one you've finished.
 - **For you** — recommendations (see
   [Ask and recommendations](../managing/recommendations.md)). **Discover** in
-  the Home header opens all your picks and the reading helper.
+  the Home header opens all your picks and the reading helper. **Ask** is for
+  what you want right now; **Preferences** saves your usual tastes.
 - **Nearly done** — books more than half read that you haven't opened for two
   weeks.
 - **Start a new series** — the first book you own of each series you haven't
