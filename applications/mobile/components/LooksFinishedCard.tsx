@@ -25,6 +25,7 @@ export function LooksFinishedCard({ className }: LooksFinishedCardProps = {}) {
   const { data: books, isFetching } = useListBooksQuery()
   const { data: statuses } = useListStatusesQuery()
   const [updateStatus] = useUpdateStatusMutation()
+  const [expanded, setExpanded] = useState(false)
   const [dismissed, setDismissed] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -81,6 +82,23 @@ export function LooksFinishedCard({ className }: LooksFinishedCardProps = {}) {
     }
   }
 
+  if (!expanded) {
+    return (
+      <Button
+        variant="outline"
+        size="flex"
+        className={cn("mr-safe-or-4 self-start", className)}
+        accessibilityState={{ expanded: false }}
+        onPress={() => setExpanded(true)}
+      >
+        <Text>
+          Review {candidates.length} nearly finished{" "}
+          {candidates.length === 1 ? "title" : "titles"}
+        </Text>
+      </Button>
+    )
+  }
+
   return (
     <View
       className={cn(
@@ -88,7 +106,18 @@ export function LooksFinishedCard({ className }: LooksFinishedCardProps = {}) {
         className,
       )}
     >
-      <Text variant="h3">Looks finished</Text>
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text variant="h3">Nearly finished</Text>
+        <Button
+          variant="ghost"
+          size="flex"
+          accessibilityLabel="Collapse nearly finished review"
+          accessibilityState={{ expanded: true }}
+          onPress={() => setExpanded(false)}
+        >
+          <Text>Collapse</Text>
+        </Button>
+      </View>
       <Text className="text-muted-foreground mt-1">
         These books are at least 90% through. Mark the ones you have finished.
       </Text>
@@ -130,11 +159,11 @@ export function LooksFinishedCard({ className }: LooksFinishedCardProps = {}) {
         <Button
           size="flex"
           variant="ghost"
-          accessibilityLabel="Not now"
+          accessibilityLabel="Dismiss nearly finished review"
           disabled={busy}
           onPress={dismiss}
         >
-          <Text>Not now</Text>
+          <Text>Dismiss review</Text>
         </Button>
       </View>
     </View>

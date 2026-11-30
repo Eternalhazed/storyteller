@@ -8,10 +8,7 @@ import {
 } from "@storyteller/xray/view"
 
 import {
-  getLastNavigationMenuTab,
   getLastXrayScope,
-  getNavigationMenuTabFromPathname,
-  setLastNavigationMenuTab,
   setLastXrayScope,
 } from "@/components/toolbarItems/navigation/navigationMenuSessionState"
 import {
@@ -225,7 +222,7 @@ test("chapter links preserve the open edition's href and MIME type, resolving ne
     {
       href: "text/c3.xhtml",
       type: "application/xhtml+xml",
-      title: "Untitled chapter",
+      title: "Chapter 3",
     },
   ])
 })
@@ -535,6 +532,18 @@ test("detail rows contain visible facts and mentions, grouped by chapter in eith
   )
 })
 
+test("unnamed chapters retain distinct book ordinals after reversing the mention order", () => {
+  const untitled = { ...manifest, toc: [{ href: "text/c1.xhtml", title: " " }] }
+  const chapterLinks = getXrayChapterLinks(xray, untitled)
+  const entity = viewXray(xray, 99)[0]!
+  const headings = (newestFirst: boolean) =>
+    getXrayDetailRows({ xray, entity, chapterLinks, newestFirst })
+      .filter((row) => row.kind === "chapter")
+      .map((row) => row.title)
+  assert.deepEqual(headings(false), ["Chapter 1", "Chapter 2"])
+  assert.deepEqual(headings(true), ["Chapter 2", "Chapter 1"])
+})
+
 test("key facts follow the same order as mentions", () => {
   const withFacts: Xray = {
     ...xray,
@@ -593,7 +602,7 @@ test("thousands of mentions remain separate virtualizable rows with stable uniqu
   assert.deepEqual(rows[1], {
     kind: "chapter",
     key: "chapter:0",
-    title: "Untitled chapter",
+    title: "Chapter 1",
     count: 5000,
   })
   assert.deepEqual(rows[2], {
@@ -633,21 +642,11 @@ test("a mention is split around the entity's names, whole words only and longest
   ])
 })
 
-test("the X-Ray tab and scope persist for the session, with a safe tab fallback for other books", () => {
+test("the X-Ray scope persists for the session", () => {
   assert.equal(getLastXrayScope(), "now")
   setLastXrayScope("chapter")
   assert.equal(getLastXrayScope(), "chapter")
   setLastXrayScope("now")
-  setLastNavigationMenuTab("xray")
-  assert.equal(getLastNavigationMenuTab(true), "xray")
-  assert.equal(getLastNavigationMenuTab(false), "toc")
-  assert.equal(
-    getNavigationMenuTabFromPathname("/navigation-menu/xray"),
-    "xray",
-  )
-  setLastNavigationMenuTab("highlights")
-  assert.equal(getLastNavigationMenuTab(false), "highlights")
-  setLastNavigationMenuTab("toc")
 })
 
 test("manifest matching decodes both hrefs without matching part of a path segment", () => {

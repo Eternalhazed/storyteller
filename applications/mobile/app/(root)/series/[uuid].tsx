@@ -52,6 +52,8 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null)
   const readStatus = statuses?.find((status) => status.name === "Read")
   const title = series?.name ?? metadata?.name ?? "Series"
+  const next = series?.next
+  const nextNumber = next?.series.find((entry) => entry.uuid === uuid)?.position
 
   async function markEarlierBooks() {
     if (!readStatus || marking) return
@@ -114,6 +116,24 @@ export default function SeriesScreen() {
                   ? ""
                   : ` · Read through #${series.furthestRead}`}
               </Text>
+              {next && (
+                <View className="border-primary bg-primary/5 gap-2 rounded-lg border p-4">
+                  <Text className="text-primary text-sm font-semibold">
+                    {nextNumber == null
+                      ? "Next in series"
+                      : `Next in series · #${nextNumber}`}
+                  </Text>
+                  <Link
+                    href={{
+                      pathname: "/book/[uuid]",
+                      params: { uuid: next.uuid },
+                    }}
+                  >
+                    <Text className="font-semibold">{next.title}</Text>
+                  </Link>
+                  <SeriesBookAction book={next} />
+                </View>
+              )}
               {series.missing.length > 0 && (
                 <Text className="text-muted-foreground text-sm">
                   Not in your library:{" "}
@@ -221,7 +241,6 @@ export default function SeriesScreen() {
                   <Text className="font-semibold">{book.title}</Text>
                 </Link>
                 <Text className="text-muted-foreground text-sm">{state}</Text>
-                {isNext && <SeriesBookAction book={book} />}
               </View>
             </View>
           )

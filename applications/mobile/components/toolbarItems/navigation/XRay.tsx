@@ -179,6 +179,7 @@ function XrayContent({
       returnPosition,
     })
     if (!jump || !currentLocator) return
+    const excerpt = mode === "text" ? xray.sentences[ordinal] : undefined
     dispatch(
       passageSlice.actions.jump({
         bookUuid,
@@ -187,6 +188,7 @@ function XrayContent({
         purpose: "reference",
         origin: jump.currentLocator ?? currentLocator,
         target: { locator: jump.locator },
+        ...(excerpt && { excerpt }),
       }),
     )
     onClose?.()

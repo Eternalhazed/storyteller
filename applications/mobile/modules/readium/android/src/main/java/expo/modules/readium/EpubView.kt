@@ -194,6 +194,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var referenceNavigationGeneration = 0L
     private var referenceNavigationJob: Job? = null
     private var referenceNavigationResult: CompletableDeferred<Boolean>? = null
+    private var referenceViewport: Locator? = null
 
     private val activity: FragmentActivity?
         get() = appContext.currentActivity as FragmentActivity?
@@ -365,10 +366,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
 
         override fun shouldNavigateToLocator(view: EpubView, change: LayoutChange): Boolean {
-            val currentLocator = view.navigator?.currentLocator?.value
-            return change.finalProps.locator?.let { locator ->
-                !change.enteredPageLayout && locator != currentLocator
-            } ?: false
+            return change.locatorChangedFromExternalUpdate && !change.enteredPageLayout
         }
 
         override fun navigateToLocator(view: EpubView, locator: Locator) {
@@ -576,6 +574,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             )
 
         props = finalProps
+        if (finalProps.locator != oldProps?.locator && finalProps.locator != referenceViewport) {
+            referenceViewport = null
+        }
         val scrollModeChanged = oldProps?.let { finalProps.scrollMode != it.scrollMode } ?: false
         if (scrollModeChanged) cancelReferenceNavigation()
         val customFontsChanged = finalProps.customFonts != oldProps?.customFonts
@@ -611,12 +612,16 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
 
         layoutBehavior.submitModePreferences(this, layoutChange)
-        val shouldNavigateToLocator = layoutBehavior.shouldNavigateToLocator(this, layoutChange)
+        // An imperative jump controls the viewport until it has arrived. Its
+        // confirmed locator is then echoed back as a prop, not a second jump.
+        val ownsViewport = referenceNavigationJob?.isActive != true &&
+            (referenceViewport == null || finalProps.locator != referenceViewport || scrollModeChanged)
+        val shouldNavigateToLocator = ownsViewport && layoutBehavior.shouldNavigateToLocator(this, layoutChange)
         if (shouldNavigateToLocator) {
             finalProps.locator?.let { locator ->
                 layoutBehavior.navigateToLocator(this, locator)
             }
-        } else {
+        } else if (ownsViewport) {
             layoutBehavior.handleExternalLocatorChange(
                 this,
                 layoutChange,
@@ -732,6 +737,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     fun destroyNavigator() {
         cancelReferenceNavigation()
+        referenceViewport = null
         displayedLocator = null
         locationEmitter?.cancel()
         locationEmitter = null
@@ -841,7 +847,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         val resource = publication.readingOrder.firstOrNull {
             it.url().removeFragment().isEquivalent(locator.href.removeFragment())
         } ?: return false
-        if (!isAttachedToWindow || !nav.isAdded || nav.view?.parent == null) return false
 
         val fragments = locator.locations.fragments.ifEmpty {
             locator.href.fragment?.let { listOf(it) } ?: emptyList()
@@ -860,12 +865,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         ) 0.0 else null
         // Fixed-layout resources are single pages; Readium doesn't expose their
         // web view to evaluateJavascript. Confirm the page via pagination instead.
-        val script = if (publication.metadata.presentation.layout == EpubLayout.FIXED) null
-        else referenceVisibilityScript(
-            target,
-            publication.readingOrder.map { it.url().removeFragment().toString() },
-            progression,
-        )
+        val resources = publication.readingOrder.map { it.url().removeFragment().toString() }
+        val reflowable = publication.metadata.presentation.layout != EpubLayout.FIXED
+        val script = if (reflowable) referenceVisibilityScript(target, resources, progression, false) else null
+        val arrivalScript = if (reflowable) referenceVisibilityScript(target, resources, progression, true) else null
         val generation = referenceNavigationGeneration
         val result = CompletableDeferred<Boolean>()
         referenceNavigationResult = result
@@ -874,8 +877,14 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         referenceNavigationJob = scope.launch {
             try {
                 firstPageLoaded.await()
-                if (generation != referenceNavigationGeneration || navigator !== nav) return@launch
-                if (isReferenceVisible(nav, target, script, progression)) {
+                while (isActive && generation == referenceNavigationGeneration && navigator === nav &&
+                    (!isAttachedToWindow || !nav.isResumed || nav.view?.isShown != true)) {
+                    delay(16)
+                }
+                if (!isActive || generation != referenceNavigationGeneration || navigator !== nav) return@launch
+                val alreadyInResource = displayedLocator?.href?.removeFragment()?.isEquivalent(target.href) == true
+                if (alreadyInResource && isReferenceVisible(nav, target, script)) {
+                    referenceViewport = locator
                     result.complete(true)
                     return@launch
                 }
@@ -883,7 +892,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 val previousRevision = displayedLocatorRevision
                 if (!nav.go(target, animated = false)) return@launch
                 while (isActive && generation == referenceNavigationGeneration && navigator === nav) {
-                    if (isReferenceVisible(nav, target, script, progression, previousRevision)) {
+                    if (isReferenceVisible(nav, target, arrivalScript, previousRevision)) {
+                        referenceViewport = locator
                         result.complete(true)
                         return@launch
                     }
@@ -908,36 +918,25 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         nav: EpubNavigatorFragment,
         target: Locator,
         script: String?,
-        progression: Double?,
         afterRevision: Long? = null,
     ): Boolean {
-        val displayed = displayedLocator ?: return false
-        val revision = displayedLocatorRevision
-        if (!displayed.href.removeFragment().isEquivalent(target.href)) return false
-        if (script == null) {
-            // Don't claim a precise text reference when only its page is known.
-            return target.text.highlight.isNullOrBlank() &&
-                (afterRevision == null || revision > afterRevision)
+        if (script != null) {
+            // Evaluate in the current reflowable page. Verify what actually
+            // rendered even if Readium has not emitted pagination yet.
+            val raw = nav.evaluateJavascript(script) ?: return false
+            return isAttachedToWindow && navigator === nav && raw == "true"
         }
-        val raw = nav.evaluateJavascript(script) ?: return false
-        if (!isAttachedToWindow || navigator !== nav ||
-            displayedLocatorRevision != revision || raw == "null") return false
-        val measurement = JSONObject(raw)
-        if (!measurement.isNull("visible")) return measurement.getBoolean("visible")
-        // Progression is taken only from Readium's actual page-change callback,
-        // never from a requested/current locator while the page is loading.
-        if (afterRevision != null && revision <= afterRevision) return false
-        val start = displayed.locations.progression ?: return false
-        val expected = progression ?: return false
-        val end = start + measurement.getDouble("extent")
-        return expected.isFinite() && expected in 0.0..1.0 &&
-            expected >= start && (expected < end || expected == 1.0 && end >= 1.0)
+        val displayed = displayedLocator ?: return false
+        return displayed.href.removeFragment().isEquivalent(target.href) &&
+            target.text.highlight.isNullOrBlank() &&
+            (afterRevision == null || displayedLocatorRevision > afterRevision)
     }
 
     private fun referenceVisibilityScript(
         target: Locator,
         resources: List<String>,
         progression: Double?,
+        allowScroll: Boolean,
     ): String = """
         (function() {
             const target = ${target.toJSON()};
@@ -967,13 +966,24 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 }
                 return true;
             };
+            const scroller = document.scrollingElement || document.documentElement;
+            const scrollMode = ${props?.scrollMode == true};
+            const reveal = (rect) => {
+                if (visible(rect)) return true;
+                if (!rect || !${allowScroll}) return false;
+                if (scrollMode) {
+                    scroller.scrollTop += rect.top;
+                } else {
+                    scroller.scrollLeft = Math.floor((scroller.scrollLeft + rect.left) / width) * width;
+                }
+                return false;
+            };
             const characterVisible = (node, offset) => {
-                if (node && !isRendered(node.parentElement)) return false;
-                if (!node || offset < 0 || offset >= node.length) return false;
+                if (!node || offset < 0 || offset >= node.length || !isRendered(node.parentElement)) return false;
                 const range = document.createRange();
                 range.setStart(node, offset);
                 range.setEnd(node, offset + 1);
-                return visible(range.getClientRects()[0]);
+                return reveal(range.getClientRects()[0]);
             };
             const elementVisible = (element) => {
                 if (!isRendered(element)) return false;
@@ -986,7 +996,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     range.setStart(node, offset);
                     range.setEnd(node, offset + 1);
                     const rect = range.getClientRects()[0];
-                    if (rect) return visible(rect);
+                    if (rect) return reveal(rect);
                 }
                 // Empty named anchors still have a meaningful start position.
                 const rect = element.getClientRects()[0] || { left: -1, top: -1 };
@@ -997,36 +1007,52 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             if (fragment) {
                 const element = document.getElementById(fragment) ||
                     document.getElementsByName(fragment)[0];
-                return { visible: elementVisible(element) };
+                return elementVisible(element);
             }
             if (locations.domRange) {
                 const start = locations.domRange.start;
                 const element = start && document.querySelector(start.cssSelector);
-                if (!element) return { visible: false };
-                if (start.textNodeIndex === -1) return { visible: elementVisible(element) };
+                if (!element) return false;
+                if (start.textNodeIndex === -1) return elementVisible(element);
                 const nodes = Array.from(element.childNodes).filter((node) => node.nodeType === Node.TEXT_NODE);
-                return { visible: characterVisible(nodes[start.textNodeIndex], start.charOffset || 0) };
+                return characterVisible(nodes[start.textNodeIndex], start.charOffset || 0);
             }
-            if (Number.isInteger(locations.textStart) && locations.textStart >= 0) {
+            const quote = target.text?.highlight?.replace(/\s+/g, "") || "";
+            if (Number.isInteger(locations.textStart) || quote) {
                 let offset = locations.textStart;
+                if (!Number.isInteger(offset)) {
+                    const text = (document.body.textContent || "").replace(/\s+/g, "");
+                    offset = text.indexOf(quote);
+                    if (offset < 0) return false;
+                    // Disambiguate identical sentences by the indexed chapter position.
+                    const expected = (progression || 0) * text.length;
+                    for (let next = text.indexOf(quote, offset + 1); next !== -1;
+                        next = text.indexOf(quote, next + 1)) {
+                        if (Math.abs(next - expected) >= Math.abs(offset - expected)) break;
+                        offset = next;
+                    }
+                }
                 const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                     for (let index = 0; index < node.length; index++) {
                         if (/\s/.test(node.textContent[index])) continue;
-                        if (offset-- === 0) return { visible: characterVisible(node, index) };
+                        if (offset-- === 0) return characterVisible(node, index);
                     }
                 }
-                return { visible: false };
+                return false;
             }
             if (progression !== null) {
-                const scroller = document.scrollingElement || document.documentElement;
-                return { visible: null, extent: ${props?.scrollMode == true}
-                    ? height / scroller.scrollHeight : width / scroller.scrollWidth };
+                const position = scrollMode ? scroller.scrollTop : Math.abs(scroller.scrollLeft);
+                const length = scrollMode ? scroller.scrollHeight : scroller.scrollWidth;
+                const extent = scrollMode ? height : width;
+                const expected = progression * length;
+                return expected + 1 >= position &&
+                    (expected < position + extent || progression === 1 && position + extent >= length - 1);
             }
             if (locations.cssSelector) {
-                return { visible: elementVisible(document.querySelector(locations.cssSelector)) };
+                return elementVisible(document.querySelector(locations.cssSelector));
             }
-            return { visible: false };
+            return false;
         })();
     """.trimIndent()
 

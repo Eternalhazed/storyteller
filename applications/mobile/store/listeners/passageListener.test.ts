@@ -186,6 +186,43 @@ test("Continue here saves the preview page that the reader reached after the jum
   )
 })
 
+test("a read-along text detour and its return do not depend on seeking audio", async () => {
+  const store = openBook("readaloud")
+  const reader: PassageContext = { ...context, format: "readaloud" }
+  const origin: ReadiumLocator = {
+    ...chapter(19),
+    locations: { fragments: ["chapter19-s36"], textStart: 1568 },
+  }
+  playback.pause.mockResolvedValue(undefined)
+  playback.getClip.mockRejectedValue(new Error("Audio is unavailable"))
+  const jump = actions.jump({
+    ...reader,
+    purpose: "reference",
+    origin,
+    target: { locator: chapter(8) },
+  })
+  store.dispatch(jump)
+  await vi.waitFor(() =>
+    expect(store.getState().passage.navigation?.move?.state).toBe("display"),
+  )
+  store.dispatch(readerArrivalReported({ id: jump.payload.id, arrived: true }))
+  await vi.waitFor(() =>
+    expect(store.getState().passage.navigation?.move).toBeNull(),
+  )
+  const back = actions.command(reader, "return")
+  store.dispatch(back)
+  await vi.waitFor(() =>
+    expect(store.getState().passage.navigation?.move).toMatchObject({
+      state: "display",
+      target: { locator: origin },
+    }),
+  )
+  store.dispatch(readerArrivalReported({ id: back.payload.id, arrived: true }))
+  await vi.waitFor(() => expect(store.getState().passage.navigation).toBeNull())
+  expect(playback.seekTo).not.toHaveBeenCalled()
+  expect(db.updatePosition).not.toHaveBeenCalled()
+})
+
 test("listening pauses during a preview and returns to the original audio tick", async () => {
   const store = openBook("readaloud")
   const player: PassageContext = {

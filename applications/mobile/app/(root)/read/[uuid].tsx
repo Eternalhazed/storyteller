@@ -7,12 +7,16 @@ import { FinishPrompt } from "@/components/FinishPrompt"
 import { LoadingView } from "@/components/LoadingView"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import { useIsNotBackground } from "@/hooks/useIsNotBackground"
-import { useClosePassageOnUnmount } from "@/hooks/usePassageSurface"
+import {
+  useClosePassageOnUnmount,
+  usePassageNavigation,
+} from "@/hooks/usePassageSurface"
 import { useRememberReadingSession } from "@/hooks/useReadingSession"
 import { useSpansFold } from "@/lib/pose"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { useGetBookQuery } from "@/store/localApi"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
+import { isMoving } from "@/store/slices/passageSlice"
 import { type UUID } from "@/uuid"
 
 export default function BookScreen() {
@@ -22,7 +26,9 @@ export default function BookScreen() {
   }
 
   const dispatch = useAppDispatch()
-  useClosePassageOnUnmount({ bookUuid: uuid, format, surface: "text" })
+  const passageContext = { bookUuid: uuid, format, surface: "text" } as const
+  useClosePassageOnUnmount(passageContext)
+  const movingToPassage = isMoving(usePassageNavigation(passageContext)?.move)
 
   const { data: book } = useGetBookQuery({ uuid })
   const locator = book?.position?.locator
@@ -47,7 +53,9 @@ export default function BookScreen() {
   const showEpub =
     !!book &&
     !!locator &&
-    (isFocused || isReaderSheetOpen) &&
+    // Closing the native sheet can change segments before focus comes back.
+    // Keep the reader mounted until the pending jump has settled.
+    (isFocused || isReaderSheetOpen || movingToPassage) &&
     isNotBackground &&
     !isAudioLoading
 

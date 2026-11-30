@@ -114,7 +114,7 @@ export function getXrayChapterLinks(
     chapters[index] = {
       href: link.href.split("#")[0]!,
       type: link.type,
-      title: "Untitled chapter",
+      title: `Chapter ${index + 1}`,
     }
   }
 
@@ -126,10 +126,11 @@ export function getXrayChapterLinks(
         chapters[index] ??= {
           href: link.href.split("#")[0]!,
           type: link.type ?? null,
-          title: "Untitled chapter",
+          title: `Chapter ${index + 1}`,
         }
-        if (link.title && !titled.has(index)) {
-          chapters[index]!.title = link.title
+        const title = link.title?.trim()
+        if (title && !titled.has(index)) {
+          chapters[index]!.title = title
           titled.add(index)
         }
       }
@@ -284,7 +285,8 @@ export function getXrayDetailRows({
       chapterRow = {
         kind: "chapter",
         key: `chapter:${chapterIndex}`,
-        title: chapterLinks[chapterIndex]?.title ?? "Untitled chapter",
+        title:
+          chapterLinks[chapterIndex]?.title ?? `Chapter ${chapterIndex + 1}`,
         count: 0,
       }
       rows.push(chapterRow)

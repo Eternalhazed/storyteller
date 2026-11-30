@@ -32,11 +32,14 @@ an emulator; the fixes below still need their targeted device checks.
 - [ ] Expected: a compact card appears beside the selection, the native
       selection handles disappear, and All mentions opens that character's
       detail view in the X-Ray tab.
-- [ ] Tap a mention, reopen X-Ray, then tap another mention.
-- [ ] Expected: each passage opens, the sheet closes after a jump, and Back to
-      previous position returns to the original reading location. Earlier
-      mention visits do not erase that reading boundary; reading farther than
-      a stale return position advances the boundary without dismissing it.
+- [ ] In airplane mode, note the first visible sentence. Tap an older mention,
+      reopen X-Ray, then tap another mention.
+- [ ] Expected: each passage opens on the first tap, the sheet closes, and the
+      chosen sentence appears briefly. **Back to where I was** returns to the
+      original passage and does not save the preview as reading progress.
+- [ ] Repeat in a landscape spread and in continuous scroll. Confirm the
+      original reading sentence is visible, not just the same chapter or page
+      number.
 - [ ] Start readaloud listening and open X-Ray as the spoken sentence changes.
 - [ ] Expected: its boundary follows the spoken sentence without the text-mode
       page allowance. Standalone audiobook playback has no X-Ray button or tab,
@@ -103,7 +106,7 @@ an emulator; the fixes below still need their targeted device checks.
 - [ ] Open an entity's detail view, inspect aliases, description, and Key facts,
       then scroll a list containing thousands of mentions.
 - [ ] Expected: scrolling stays responsive; sentence text is grouped by chapter
-      title, with Untitled chapter only when no TOC title exists.
+      title, with distinct book-order numbers when TOC titles are missing.
 - [ ] After scrolling down the entity list or an entity's mentions, swipe down
       inside the list.
 - [ ] Expected: the list scrolls back up and the sheet stays open.

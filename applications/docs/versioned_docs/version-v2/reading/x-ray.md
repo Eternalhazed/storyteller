@@ -10,6 +10,12 @@ facts, and the sentences that mention them. In a Storyteller reader that
 supports X-Ray, the information grows as you read instead of revealing the whole
 book at once.
 
+In the mobile reader, **Just now** recalls entries from the recent passage.
+Mentions are grouped by chapter; chapters without titles use their book order
+(for example, **Chapter 12**). Tap a mention to open its passage and briefly see
+the matched sentence. **Back to where I was** returns to your reading position
+without saving progress at the reference.
+
 ## Enable X-Ray
 
 A server administrator can configure X-Ray on the web **Settings** page: open
@@ -24,8 +30,8 @@ A server administrator can configure X-Ray on the web **Settings** page: open
    successful readaloud creation, unless the book already has a current X-Ray.
    When the server starts, it also queues every book that has no X-Ray, or one
    built by older generation rules, except books everyone has marked **Read**;
-   those keep the X-Ray they have. That pass runs once per version of the
-   rules, so a book that cannot be read is retried after an update, not at every
+   those keep the X-Ray they have. That pass runs once per version of the rules,
+   so a book that cannot be read is retried after an update, not at every
    restart. Turning the setting on takes effect for existing books at the next
    server start.
 4. Save the settings.

@@ -26,6 +26,7 @@ type Jump = PassageContext & {
   purpose: "reference" | "chapter"
   origin: ReadiumLocator
   target: Destination
+  excerpt?: string
 }
 type Move = {
   id: string
@@ -33,6 +34,7 @@ type Move = {
   target: Destination
   state: "requested" | "display" | "failed"
   openedPreview: boolean
+  excerpt?: string
 }
 
 type Navigation = {
@@ -95,6 +97,7 @@ export const passageSlice = createSlice({
           target: payload.target,
           state: "requested",
           openedPreview: preview && !previous?.preview,
+          ...(payload.excerpt && { excerpt: payload.excerpt }),
         }
         state.navigation = nav
       },

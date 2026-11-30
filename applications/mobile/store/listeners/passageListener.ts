@@ -93,30 +93,24 @@ startAppListening({
       }
       if (
         format !== "ebook" &&
+        surface === "audio" &&
         !anchor.audio &&
-        (move.openedPreview || (purpose === "chapter" && surface === "audio"))
+        (move.openedPreview || purpose === "chapter")
       ) {
         const sample = await captureAudio()
-        if (!sample && surface === "audio")
-          throw new Error("Player position unavailable")
-        if (sample) {
-          const locator =
-            surface === "audio"
-              ? await getLocatorFromTrackPosition(
-                  bookUuid,
-                  format,
-                  sample.track,
-                  sample.point.seconds,
-                )
-              : anchor.locator
-          if (!isCurrent() || !ownsPlayer()) return
-          anchor = { locator: locator ?? anchor.locator, audio: sample.point }
-          // The pause event cannot save while we hold the checkpoint.
-          if (move.openedPreview && locator && surface === "audio")
-            await writePosition(locator)
-          if (!isCurrent() || !ownsPlayer()) return
-          api.dispatch(passage.originCaptured({ id, origin: anchor }))
-        }
+        if (!sample) throw new Error("Player position unavailable")
+        const locator = await getLocatorFromTrackPosition(
+          bookUuid,
+          format,
+          sample.track,
+          sample.point.seconds,
+        )
+        if (!isCurrent() || !ownsPlayer()) return
+        anchor = { locator: locator ?? anchor.locator, audio: sample.point }
+        // The pause event cannot save while we hold the checkpoint.
+        if (move.openedPreview && locator) await writePosition(locator)
+        if (!isCurrent() || !ownsPlayer()) return
+        api.dispatch(passage.originCaptured({ id, origin: anchor }))
       }
       if (purpose === "leave") {
         if (anchor.audio) await seekAudio(anchor.audio)
@@ -186,7 +180,10 @@ startAppListening({
         format !== "ebook" &&
         purpose !== "keep" &&
         !(purpose === "continue" && surface === "audio") &&
-        !(purpose === "reference" && surface === "text")
+        !(
+          surface === "text" &&
+          (purpose === "reference" || (purpose === "return" && nav.preview))
+        )
       ) {
         if (!audio && locator) {
           const positions =
