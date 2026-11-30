@@ -15,6 +15,7 @@ import { type Bookmark } from "@/database/bookmarks"
 import { type BookWithRelations } from "@/database/books"
 import { deepEquals } from "@/deepEquals"
 import { useColorTheme } from "@/hooks/useColorTheme"
+import { useIsFocused } from "@/hooks/useIsFocused"
 import { usePassageNavigation } from "@/hooks/usePassageSurface"
 import { useSpansFold } from "@/lib/pose"
 import { cn } from "@/lib/utils"
@@ -52,9 +53,10 @@ import { MiniPlayer } from "./MiniPlayer"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { XrayPopover } from "./XrayPopover"
+import { NavigationReturnControl } from "./toolbarItems/navigation/NavigationReturnControl"
 import { Group } from "./ui/Group"
 import { HideableView } from "./ui/HideableView"
-import { NavigationReturnControl } from "./toolbarItems/navigation/NavigationReturnControl"
+import { Text } from "./ui/text"
 
 type Props = {
   book: BookWithRelations
@@ -77,6 +79,9 @@ export function Epub({ book, format, locator }: Props) {
 
   const { foreground, background } = useColorTheme()
   const insets = useSafeAreaInsets()
+  // Keep the reader's top gutter when hiding the status bar with its controls.
+  const [maxTopInset, setMaxTopInset] = useState(insets.top)
+  if (insets.top > maxTopInset) setMaxTopInset(insets.top)
   const railEdge = useVerticalBarEdgeIOS()
   const railWidth =
     railEdge === "leading"
@@ -115,6 +120,7 @@ export function Epub({ book, format, locator }: Props) {
     [globalPreferences, bookPreferences],
   )
   const hideStatusbar = preferences?.hideStatusbar
+  const topInset = hideStatusbar?.enabled ? maxTopInset : insets.top
 
   const { data: highlights } = useGetBookHighlightsQuery({
     bookUuid: book.uuid,
@@ -140,6 +146,8 @@ export function Epub({ book, format, locator }: Props) {
     (XraySelection & { x: number; y: number }) | null
   >(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
+  const [passageExcerpt, setPassageExcerpt] = useState<string | null>(null)
+  const isFocused = useIsFocused()
 
   const closeSelection = () => {
     setSelection(null)
@@ -176,11 +184,18 @@ export function Epub({ book, format, locator }: Props) {
 
   useEffect(() => {
     const viewer = epubViewRef.current
-    if (move?.state !== "display" || !("locator" in move.target) || !viewer)
+    if (
+      !isFocused ||
+      move?.state !== "display" ||
+      !("locator" in move.target) ||
+      !viewer
+    )
       return
     let active = true
     const report = (arrived: boolean) => {
-      if (active) dispatch(readerArrivalReported({ id: move.id, arrived }))
+      if (!active) return
+      if (arrived) setPassageExcerpt(move.excerpt ?? null)
+      dispatch(readerArrivalReported({ id: move.id, arrived }))
     }
     void viewer
       .navigateToReference(move.target.locator)
@@ -188,7 +203,19 @@ export function Epub({ book, format, locator }: Props) {
     return () => {
       active = false
     }
-  }, [dispatch, move, isLoadingPreferences, isPreferencesUninitialized])
+  }, [
+    dispatch,
+    isFocused,
+    move,
+    isLoadingPreferences,
+    isPreferencesUninitialized,
+  ])
+
+  useEffect(() => {
+    if (!passageExcerpt) return
+    const timer = setTimeout(() => setPassageExcerpt(null), 4000)
+    return () => clearTimeout(timer)
+  }, [passageExcerpt])
 
   const getCurrentSelection =
     useCallback(async (): Promise<ReadiumLocator | null> => {
@@ -204,11 +231,13 @@ export function Epub({ book, format, locator }: Props) {
   const isPlaying = useAppSelector(getIsPlaying)
 
   const floatingToolbar = preferences?.floatingToolbar
-  // Selection events are relative to the inset reader view below the toolbar
-  // (or the top safe area when the toolbar floats).
+  const readerPaddingTop = floatingToolbar ? topInset : 24
+  // Selection events are relative to the reader view, not this screen.
   const selectionX = (selection?.x ?? 0) + insets.left
   const selectionY =
-    (selection?.y ?? 0) + (floatingToolbar ? insets.top : toolbarHeight)
+    (selection?.y ?? 0) +
+    readerPaddingTop +
+    (floatingToolbar || rail ? 0 : toolbarHeight)
 
   const showingFootnote = useAppSelector(
     (state) => state.bookshelf.footnoteContent !== null,
@@ -283,8 +312,8 @@ export function Epub({ book, format, locator }: Props) {
             )}
             style={{
               paddingTop: inlineBar
-                ? Math.max(0, insets.top - barRowHeight)
-                : insets.top,
+                ? Math.max(0, topInset - barRowHeight)
+                : topInset,
             }}
             onLayout={(event) => {
               setToolbarHeight(event.nativeEvent.layout.height)
@@ -351,13 +380,7 @@ export function Epub({ book, format, locator }: Props) {
           backgroundColor: background,
           paddingLeft: insets.left,
           paddingRight: insets.right,
-          ...(floatingToolbar
-            ? {
-                paddingTop: insets.top,
-              }
-            : {
-                paddingTop: 24,
-              }),
+          paddingTop: readerPaddingTop,
         }}
       >
         <EPUBView
@@ -459,6 +482,17 @@ export function Epub({ book, format, locator }: Props) {
                 : 0) + (floatingToolbar && preferences?.showReaderUi ? 76 : 8),
           }}
         >
+          {passageExcerpt && preview && !move && (
+            <View
+              accessibilityLiveRegion="polite"
+              className="bg-background border-border mb-2 max-w-md rounded-lg border px-3 py-2"
+            >
+              <Text className="text-muted-foreground text-xs">
+                X-Ray passage
+              </Text>
+              <Text numberOfLines={3}>{passageExcerpt}</Text>
+            </View>
+          )}
           <NavigationReturnControl
             bookUuid={book.uuid}
             format={format}

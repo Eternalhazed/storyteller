@@ -1,0 +1,129 @@
+import type { RequestView } from "@storyteller/web/src/requests/http"
+import type { ReaderSync } from "@storyteller/web/src/syncs"
+import { expect, test } from "vitest"
+
+import {
+  getHomeRequestActivity,
+  hasActiveHomeActivity,
+  mergeHomeRequestActivity,
+} from "./homeRequestActivity"
+
+const request = {
+  uuid: "00000000-0000-0000-0000-000000000001",
+  bookUuid: "00000000-0000-0000-0000-000000000002",
+  kind: "title",
+  work: { title: "A book", authors: [] as string[] },
+  ebook: { status: "downloading", progress: 0.42, release: null, error: null },
+  audio: { status: "none", progress: 0, release: null, error: null },
+  sync: {
+    status: "none",
+    progress: 0,
+    stage: null,
+    overall: 0,
+    stageLabel: null,
+    etaSeconds: null,
+  },
+  complete: false,
+  createdAt: "2026-01-01T00:00:00Z",
+  closedAt: null,
+} satisfies RequestView
+
+const sync = {
+  title: "Another book",
+  bookUuid: "00000000-0000-0000-0000-000000000003",
+  coverPath: null,
+  status: "syncing",
+  overall: 0.62,
+  etaSeconds: 2_400,
+  stageLabel: "Transcribing",
+  error: null,
+} satisfies ReaderSync
+
+test("an empty feed has no strip, and an unavailable sync feed does not hide requests", () => {
+  expect(getHomeRequestActivity([])).toBeNull()
+  const items = mergeHomeRequestActivity("first server", [request])
+  expect(getHomeRequestActivity(items)).toEqual({
+    summary: "A book Downloading 42%",
+    heading: "A book",
+    covers: items,
+    label: "Downloading 42%",
+    percent: 42,
+  })
+})
+
+test("standalone narration sync is shown even without book requests", () => {
+  const items = mergeHomeRequestActivity("first server", undefined, [sync])
+  const label = "Syncing narration 62% · Transcribing · about 40 min left"
+  expect(getHomeRequestActivity(items)).toEqual({
+    heading: "Another book",
+    summary: `Another book ${label}`,
+    covers: items,
+    label,
+    percent: 62,
+  })
+})
+
+test("the strip counts both sources and shows at most three covers in order", () => {
+  const lead: RequestView = {
+    ...request,
+    sync: {
+      status: "syncing",
+      progress: 0.35,
+      stage: "TRANSCRIBE_CHAPTERS",
+      overall: 0.62,
+      stageLabel: "Transcribing",
+      etaSeconds: 2_400,
+    },
+  }
+  const items = [
+    ...mergeHomeRequestActivity("first server", [lead], [sync]),
+    ...mergeHomeRequestActivity("second server", [request], [sync]),
+  ]
+  const label = "Syncing narration 62% · Transcribing · about 40 min left"
+  expect(getHomeRequestActivity(items)).toEqual({
+    heading: "4 in progress · A book",
+    summary: `4 in progress · A book ${label}`,
+    covers: items.slice(0, 3),
+    label,
+    percent: 62,
+  })
+})
+
+test("prefers open requests to overlapping syncs from the same server only", () => {
+  const overlapping = { ...sync, bookUuid: request.bookUuid }
+  expect(
+    mergeHomeRequestActivity("first server", [request], [overlapping, sync]),
+  ).toEqual([
+    { server: "first server", request },
+    { server: "first server", sync },
+  ])
+  expect(mergeHomeRequestActivity("second server", [], [overlapping])).toEqual([
+    { server: "second server", sync: overlapping },
+  ])
+})
+
+test("only downloads, imports, and queued/running narration sync keep Home polling", () => {
+  const ready = {
+    ...request,
+    ebook: { ...request.ebook, status: "ready" },
+  } satisfies RequestView
+  expect(hasActiveHomeActivity()).toBe(false)
+  expect(hasActiveHomeActivity([ready], [{ ...sync, status: "paused" }])).toBe(
+    false,
+  )
+  expect(hasActiveHomeActivity([ready], [{ ...sync, status: "failed" }])).toBe(
+    false,
+  )
+  expect(hasActiveHomeActivity([request])).toBe(true)
+  expect(
+    hasActiveHomeActivity([
+      { ...ready, audio: { ...ready.audio, status: "importing" } },
+    ]),
+  ).toBe(true)
+  for (const status of ["queued", "syncing"] as const) {
+    expect(
+      hasActiveHomeActivity([{ ...ready, sync: { ...ready.sync, status } }]),
+    ).toBe(true)
+    expect(hasActiveHomeActivity(undefined, [{ ...sync, status }])).toBe(true)
+  }
+})

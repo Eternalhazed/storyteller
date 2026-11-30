@@ -2,6 +2,12 @@ import type {
   BookDownloadActivity,
   DownloadFormat,
 } from "@/store/downloadLifecycle"
+import type { ReadaloudRepairFeedback } from "@/store/readaloudRepairState"
+
+import {
+  formatNarrationSyncProgress,
+  type NarrationSyncProgress,
+} from "./homeRequestStatus"
 
 type FormatDownload = {
   downloadStatus:
@@ -31,11 +37,25 @@ export type BookDownloadState = {
     | "cancelling"
     | "downloaded"
     | "failed"
+    | "not-synced"
+    | "sync-queued"
+    | "sync-running"
+    | "sync-paused"
+    | "sync-failed"
+    | "repairing"
   label: string
-  action: "download" | "retry" | "cancel" | "remove" | null
+  action:
+    | "download"
+    | "retry"
+    | "cancel"
+    | "remove"
+    | "repair"
+    | "cancel-repair"
+    | null
   actionLabel: string | null
   canResume?: boolean
   progress: number | null
+  detail?: string
 }
 
 export const DOWNLOAD_FORMAT_LABEL: Record<DownloadFormat, string> = {
@@ -137,4 +157,194 @@ export function getBookDownloadState(
     actionLabel: canDownload ? "Download" : null,
     progress: null,
   }
+}
+
+type ServerNarration = {
+  ebook: { missing: boolean; filepath: string | null } | null
+  audiobook: { missing: boolean; filepath: string | null } | null
+  readaloud: {
+    status: string
+    queuePosition: number | null
+    fingerprint: string | null
+  } | null
+  processingJob:
+    | (NarrationSyncProgress & {
+        status: string
+        position: number
+        error: string | null
+      })
+    | null
+  legacySync?: NarrationSyncProgress | null
+}
+
+export function getReadaloudSyncPhase(
+  readaloudStatus: string | undefined,
+  jobStatus?: string | undefined,
+) {
+  if (jobStatus === "PAUSED") return "sync-paused"
+  if (jobStatus === "QUEUED") return "sync-queued"
+  if (jobStatus === "RUNNING") return "sync-running"
+  switch (readaloudStatus) {
+    case "ALIGNED":
+      return "aligned"
+    case "QUEUED":
+      return "sync-queued"
+    case "PROCESSING":
+      return "sync-running"
+    case "STOPPED":
+      return "sync-paused"
+    case "ERROR":
+      return "sync-failed"
+    default:
+      return "not-synced"
+  }
+}
+
+export function getReadaloudRowState(
+  book: DownloadBook,
+  server: ServerNarration | undefined,
+  activity: BookDownloadActivity | null,
+  repair: ReadaloudRepairFeedback | null,
+): BookDownloadState | null {
+  const hasPair = server
+    ? !!(
+        server.ebook?.filepath &&
+        !server.ebook.missing &&
+        server.audiobook?.filepath &&
+        !server.audiobook.missing
+      )
+    : !!(book.ebook && book.audiobook)
+  const readaloud = server?.readaloud
+  const job = server?.processingJob
+  if (!book.readaloud && !readaloud && !(book.serverUuid && (hasPair || job)))
+    return null
+
+  const phase = getReadaloudSyncPhase(
+    server ? readaloud?.status : book.readaloud?.status,
+    job?.status,
+  )
+  const running =
+    phase === "sync-running"
+      ? formatNarrationSyncProgress(job ?? server?.legacySync)
+      : null
+  const row: BookDownloadState = {
+    status: "not-synced",
+    label: "Not synced",
+    action: null,
+    actionLabel: null,
+    progress: null,
+  }
+  if (
+    repair?.outcome === "requesting" ||
+    repair?.outcome === "fixed" ||
+    (repair?.outcome === "repairing" && phase !== "sync-paused")
+  ) {
+    return {
+      ...row,
+      status: "repairing",
+      label: running?.label ?? "Repairing narration",
+      progress: running?.percent ?? null,
+      action: repair.downloadAfterRepair ? "cancel-repair" : null,
+      actionLabel: repair.downloadAfterRepair
+        ? "Cancel automatic download"
+        : null,
+    }
+  }
+  const feedback =
+    repair &&
+    (!server ||
+      repair.fingerprint === null ||
+      repair.fingerprint === (readaloud?.fingerprint ?? null))
+      ? repair
+      : null
+  if (phase === "sync-paused") {
+    return {
+      ...row,
+      status: phase,
+      label: "Paused",
+      action:
+        repair?.outcome === "repairing" && repair.downloadAfterRepair
+          ? "cancel-repair"
+          : null,
+      actionLabel:
+        repair?.outcome === "repairing" && repair.downloadAfterRepair
+          ? "Cancel automatic download"
+          : null,
+    }
+  }
+  if (phase === "sync-queued") {
+    const position = job?.position ?? readaloud?.queuePosition
+    return {
+      ...row,
+      status: phase,
+      label:
+        position != null && position >= 0
+          ? `Waiting in queue · position ${position + 1}`
+          : "Waiting in queue",
+    }
+  }
+  if (running) {
+    return {
+      ...row,
+      status: "sync-running",
+      label: running.label,
+      progress: running.percent ?? null,
+    }
+  }
+  const exhausted =
+    feedback?.outcome === "unavailable" && feedback.reason === "sync-failed"
+  if (phase === "sync-failed") {
+    const error = job?.error?.replace(/\s+/g, " ").trim()
+    const shortened =
+      error &&
+      (error.length > 180 ? `${error.slice(0, 179).trimEnd()}…` : error)
+    const detail = [
+      shortened,
+      exhausted || feedback?.outcome === "failed" ? feedback?.message : null,
+    ]
+      .filter(Boolean)
+      .join(" ")
+    const canRetry = !!book.serverUuid && !exhausted
+    return {
+      ...row,
+      status: phase,
+      label: "Sync failed",
+      ...(detail && { detail }),
+      action: canRetry ? "repair" : null,
+      actionLabel: canRetry ? "Try again" : null,
+    }
+  }
+  if (phase === "aligned") {
+    const state = getBookDownloadState(
+      {
+        ...book,
+        readaloud: {
+          downloadProgress: 0,
+          downloadStatus: "NONE",
+          ...book.readaloud,
+          status: "ALIGNED",
+        },
+      },
+      "readaloud",
+      activity,
+    )
+    if (state.status === "downloaded")
+      return { ...state, label: "On this device" }
+    if (state.status !== "failed" || !feedback) return state
+    if (
+      feedback.outcome === "device" ||
+      feedback.outcome === "unavailable" ||
+      feedback.outcome === "failed"
+    ) {
+      const canRetry = feedback.outcome !== "device" && !exhausted
+      return {
+        ...state,
+        label: feedback.message,
+        action: canRetry ? "repair" : null,
+        actionLabel: canRetry ? "Try again" : null,
+      }
+    }
+    return state
+  }
+  return row
 }

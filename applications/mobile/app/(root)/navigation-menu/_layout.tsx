@@ -1,20 +1,15 @@
 import { skipToken } from "@reduxjs/toolkit/query"
-import { Tabs, router, useGlobalSearchParams, usePathname } from "expo-router"
+import { Tabs, router, useGlobalSearchParams } from "expo-router"
 import {
   Bookmark,
   Highlighter,
   ListTree,
   ScanSearch,
 } from "lucide-react-native"
-import { useEffect } from "react"
 import { View } from "react-native"
 import { useCSSVariable } from "uniwind"
 
 import { NavigationReturnControl } from "@/components/toolbarItems/navigation/NavigationReturnControl"
-import {
-  getNavigationMenuTabFromPathname,
-  setLastNavigationMenuTab,
-} from "@/components/toolbarItems/navigation/navigationMenuSessionState"
 import {
   readerFormSheetGrabberHeight,
   readerFormSheetTabBarHeight,
@@ -34,7 +29,6 @@ type NavigationMenuParams = {
 
 export default function NavigationMenuLayout() {
   const params = useGlobalSearchParams<NavigationMenuParams>()
-  const pathname = usePathname()
   const height = useReaderFormSheetHeight()
   const bottomInset = useReaderFormSheetBottomInset()
   const background = useCSSVariable("--color-background") as string
@@ -49,14 +43,6 @@ export default function NavigationMenuLayout() {
     format: params.format ?? "readaloud",
     mode: params.mode ?? "text",
   })
-
-  useEffect(() => {
-    const tab = getNavigationMenuTabFromPathname(pathname)
-
-    if (tab) {
-      setLastNavigationMenuTab(tab)
-    }
-  }, [pathname])
 
   const navigateToTab =
     (name: "toc" | "bookmarks" | "highlights" | "xray") =>

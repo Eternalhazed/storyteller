@@ -257,14 +257,17 @@ async function openYauzl(source: ArchiveSource): Promise<ZipFile> {
   )
 }
 
-export async function openZip(source: ArchiveSource): Promise<NodeZipArchive> {
+export async function openZip(
+  source: ArchiveSource,
+  { includeDirectories = false } = {},
+): Promise<NodeZipArchive> {
   await using cleanup = new AsyncDisposableStack()
   const zip = cleanup.adopt(await openYauzl(source), (zip) => zip.close())
   const entries = await zip.readEntries()
   const owned = cleanup.move()
   return {
     entries: entries
-      .filter((entry) => !entry.filename.endsWith("/"))
+      .filter((entry) => includeDirectories || !entry.filename.endsWith("/"))
       .map(toZipEntry),
     close: () => owned.disposeAsync(),
     [Symbol.asyncDispose]: () => owned.disposeAsync(),

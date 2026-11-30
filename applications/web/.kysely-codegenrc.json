@@ -170,6 +170,7 @@
       "job.stage": "\"SPLIT_TRACKS\" | \"TRANSCRIBE_CHAPTERS\" | \"SYNC_CHAPTERS\" | null",
       "job.stats": "ColumnType<import(\"@/work/jobStats\").JobStats, string, string> | null",
       "job.progress": "Generated<number>",
+      "job.progress_estimate": "ColumnType<import(\"@/work/syncProgress\").ProgressEstimate, string, string> | null",
       "position.book_uuid": "import(\"@/uuid\").UUID",
       "position.user_id": "import(\"@/uuid\").UUID",
       "position.uuid": "Generated<import(\"@/uuid\").UUID>",

@@ -34,7 +34,12 @@ import {
   getLocalBookArchiveUrl,
   getLocalBookExtractedUrl,
 } from "@/store/persistence/files"
-import { getDownloadUrl } from "@/store/serverApi"
+import {
+  requestReadaloudRepair,
+  settleReadaloudRepair,
+  startReadaloudRepairWatching,
+} from "@/store/readaloudRepair"
+import { getDownloadUrl, serverApi } from "@/store/serverApi"
 import { transferFeedbackSlice } from "@/store/slices/transferFeedbackSlice"
 import { type UUID, randomUUID } from "@/uuid"
 
@@ -60,6 +65,15 @@ async function downloadBook(
     }),
   )
   let keepAwake = false
+  let parsingReadaloud = false
+  let cached = false
+  let repairInput:
+    | {
+        serverUuid: UUID
+        fingerprint: string | null
+        error?: string
+      }
+    | undefined
   function updateCachedDownloadState(state: {
     downloadStatus?: "ERROR" | "DOWNLOADED" | "DOWNLOADING"
     downloadProgress?: number
@@ -193,6 +207,9 @@ async function downloadBook(
 
     if (task.isCancelled()) return true
     if (!result) throw new Error("Download stopped before completion")
+    if (result.status !== 200) {
+      throw new Error(`Download failed (HTTP ${result.status})`)
+    }
     if (!task.prepare()) return true
     listenerApi.dispatch(
       transferFeedbackSlice.actions.bookDownloadChanged({
@@ -200,6 +217,16 @@ async function downloadBook(
         phase: "preparing",
       }),
     )
+    if (format === "readaloud") {
+      parsingReadaloud = true
+      repairInput = {
+        serverUuid: book.serverUuid,
+        fingerprint:
+          Object.entries(result.headers).find(
+            ([name]) => name.toLowerCase() === "x-readaloud-fingerprint",
+          )?.[1] ?? null,
+      }
+    }
 
     logger.debug(`Download complete for ${bookUuid} (${format})`)
     logger.debug(`Extracting archive for ${bookUuid} (${format})`)
@@ -249,38 +276,49 @@ async function downloadBook(
         bookUuid,
         getLocalBookExtractedUrl(bookUuid, format),
       )
-      logger.debug(`Building audiobook manifest`)
-      const audioManifest = await buildAudiobookManifest(bookUuid)
-
-      if (format === "readaloud" && !audioManifest.readingOrder.length) {
-        // The audio tracks are derived from the media overlays, so an empty
-        // reading order means they were never parsed. Caching that would leave
-        // the book readable with dead audio, so fail the download instead.
-        throw new Error(`Readaloud for book ${bookUuid} has no audio tracks`)
+      let narration: {
+        audioManifest: ReadiumManifest
+        clips: ReadiumClip[]
+      } | null = null
+      if (format === "readaloud") {
+        const audioManifest = await buildAudiobookManifest(bookUuid)
+        const clips = await Storyteller.getOverlayClips(bookUuid)
+        if (!audioManifest.readingOrder.length) {
+          const overlays =
+            epubManifest.resources?.filter(
+              (resource) => resource.type === "application/smil+xml",
+            ).length ?? 0
+          throw new Error(
+            `Read-along has no audio tracks (${overlays} overlay files found, ${clips.length} clips parsed, 0 audio resources matched).`,
+          )
+        }
+        narration = { audioManifest, clips }
       }
-
-      logger.debug("Retrieving overlay clips")
-      const clips = await Storyteller.getOverlayClips(bookUuid)
-      logger.debug("Retrieving positions")
       const positions = await getPositions(bookUuid)
+      if (format === "readaloud" && !positions.length) {
+        throw new Error("Read-along has no readable text positions.")
+      }
+      parsingReadaloud = false
 
       await db
         .updateTable(format)
         .set({
-          ...(format === "ebook"
+          ...(narration
             ? {
-                manifest: JSON.stringify(
-                  epubManifest,
-                ) as unknown as ReadiumManifest,
-              }
-            : {
                 epubManifest: JSON.stringify(
                   epubManifest,
                 ) as unknown as ReadiumManifest,
                 audioManifest: JSON.stringify(
-                  audioManifest,
+                  narration.audioManifest,
                 ) as unknown as ReadiumManifest,
-                clips: JSON.stringify(clips) as unknown as ReadiumClip[],
+                clips: JSON.stringify(
+                  narration.clips,
+                ) as unknown as ReadiumClip[],
+              }
+            : {
+                manifest: JSON.stringify(
+                  epubManifest,
+                ) as unknown as ReadiumManifest,
               }),
           positions: JSON.stringify(positions) as unknown as ReadiumLocator[],
         })
@@ -311,6 +349,7 @@ async function downloadBook(
       })
       .where("bookUuid", "=", bookUuid)
       .execute()
+    cached = true
 
     await rawDb.flushPendingReactiveQueries()
 
@@ -324,8 +363,12 @@ async function downloadBook(
       logger.debug(`Removing standalone formats of ${bookUuid}`)
 
       for (const standaloneFormat of ["ebook", "audiobook"] as const) {
-        await removeBookDownloads(bookUuid, standaloneFormat)
-        await deleteLocalBookFiles(bookUuid, standaloneFormat)
+        try {
+          await removeBookDownloads(bookUuid, standaloneFormat)
+          await deleteLocalBookFiles(bookUuid, standaloneFormat)
+        } catch (error) {
+          logger.error(describeError(error))
+        }
       }
     }
 
@@ -342,6 +385,7 @@ async function downloadBook(
     if (task.isCancelled()) return true
     logger.error(`Failed to download book`)
     logger.error(describeError(e))
+    if (cached) return true
 
     await db
       .updateTable(format)
@@ -355,11 +399,16 @@ async function downloadBook(
       downloadStatus: "ERROR",
     })
 
-    listenerApi.dispatch(
-      transferFeedbackSlice.actions.bookTransferFailed(
-        `Failed to download ${format}: ${describeError(e)}`,
-      ),
-    )
+    const error = describeError(e)
+    if (parsingReadaloud && repairInput) {
+      repairInput.error = error
+    } else {
+      listenerApi.dispatch(
+        transferFeedbackSlice.actions.bookTransferFailed(
+          `Failed to download ${format}: ${error}`,
+        ),
+      )
+    }
   } finally {
     if (keepAwake) {
       try {
@@ -372,6 +421,14 @@ async function downloadBook(
     listenerApi.dispatch(
       transferFeedbackSlice.actions.bookDownloadSettled(target),
     )
+  }
+  if (repairInput?.error) {
+    void requestReadaloudRepair(listenerApi.dispatch, {
+      ...repairInput,
+      bookUuid,
+      reason: "device-error",
+      downloadAfterRepair: true,
+    })
   }
   return true
 }
@@ -429,6 +486,30 @@ startAppListening({
     await processDownloadQueue(
       listenerApi,
       localApi.endpoints.downloadBook.matchFulfilled(action),
+    )
+  },
+})
+
+startAppListening({
+  matcher: localApi.endpoints.getGlobalPreferences.matchFulfilled,
+  effect: async (_, listenerApi) => {
+    listenerApi.unsubscribe()
+    await startReadaloudRepairWatching(listenerApi.dispatch)
+  },
+})
+
+startAppListening({
+  matcher: serverApi.endpoints.getBook.matchFulfilled,
+  effect: async (action, listenerApi) => {
+    const args = action.meta.arg.originalArgs
+    const { startedTimeStamp } = serverApi.endpoints.getBook.select(args)(
+      listenerApi.getState(),
+    )
+    await settleReadaloudRepair(
+      listenerApi.dispatch,
+      args,
+      action.payload,
+      startedTimeStamp,
     )
   },
 })

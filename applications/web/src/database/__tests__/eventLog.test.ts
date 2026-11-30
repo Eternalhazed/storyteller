@@ -184,6 +184,9 @@ const TABLES = {
   recommendation: { exclude: "served by the recommendations API, not synced" },
   catalogCache: { exclude: "server-internal cache, not synced" },
   helperTurn: { exclude: "server-internal spending record, not synced" },
+  readaloudRepairAttempt: {
+    exclude: "server-internal repair budget, not synced",
+  },
 
   book: {
     custom:

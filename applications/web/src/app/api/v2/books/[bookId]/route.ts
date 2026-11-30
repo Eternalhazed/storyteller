@@ -11,6 +11,7 @@ import {
   type UserBookRatingRelation,
   deleteBook,
   getBook,
+  getBookDetails,
   getBookUuid,
   updateBook,
 } from "@/database/books"
@@ -188,7 +189,7 @@ export const GET = withHasPermission<Params>("bookRead")(async (
 ) => {
   const { bookId } = await context.params
   const bookUuid = await getBookUuid(bookId)
-  const book = await getBook(bookUuid, request.auth.user.id)
+  const book = await getBookDetails(bookUuid, request.auth.user.id)
   if (!book) {
     return NextResponse.json(
       { message: `Could not find book with id ${bookId}` },

@@ -11,7 +11,7 @@ export function SettingsItem() {
 
   return (
     <Button
-      accessibilityLabel="Open reading settings"
+      accessibilityLabel="Display settings"
       variant="ghost"
       size="icon"
       className="items-center rounded"

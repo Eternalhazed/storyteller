@@ -1,4 +1,3 @@
-import { skipToken } from "@reduxjs/toolkit/query"
 import { type RequestView } from "@storyteller/web/src/requests/http"
 import { Link, useRouter } from "expo-router"
 import {
@@ -122,14 +121,31 @@ const SHORT_LABEL: Record<string, string> = {
   "Listen now": "Listen",
 }
 
+export function RequestCover({ bookUuid }: { bookUuid: UUID }) {
+  const { currentData: book } = useGetBookQuery({ uuid: bookUuid })
+  return (
+    <View className="bg-secondary size-full items-center justify-center overflow-hidden rounded">
+      {(book?.ebookCoverUrl ?? book?.textCoverSha256) ? (
+        <EbookCover book={book} />
+      ) : (book?.audiobookCoverUrl ?? book?.audioCoverSha256) ? (
+        <AudiobookCover book={book} />
+      ) : (
+        <Icon as={Download} size={18} className="text-muted-foreground" />
+      )}
+    </View>
+  )
+}
+
 export function RequestSummary({
   request,
   serverUuid,
   home = false,
+  onNavigate,
 }: {
   request: RequestView
   serverUuid: UUID
   home?: boolean
+  onNavigate?: () => void
 }) {
   const router = useRouter()
   const card = getRequestCard(request)
@@ -139,10 +155,6 @@ export function RequestSummary({
     serverApi.useDismissRequestMutation()
   const [error, setError] = useState<string | null>(null)
   const requestUuid = request.uuid
-  // Once imported and synced to this device, the strip shows the real cover.
-  const { currentData: localBook } = useGetBookQuery(
-    home ? { uuid: request.bookUuid } : skipToken,
-  )
   const labelled = useWindowDimensions().width >= 600
 
   async function retry() {
@@ -184,23 +196,14 @@ export function RequestSummary({
     return (
       <View className="border-border bg-card gap-1 rounded-xl border p-2">
         <View className="flex-row items-center gap-2">
-          <View className="bg-secondary h-16 w-11 shrink-0 items-center justify-center overflow-hidden rounded">
-            {(localBook?.ebookCoverUrl ?? localBook?.textCoverSha256) ? (
-              <EbookCover book={localBook} />
-            ) : (localBook?.audiobookCoverUrl ??
-              localBook?.audioCoverSha256) ? (
-              <AudiobookCover book={localBook} />
-            ) : (
-              <Icon as={Download} size={18} className="text-muted-foreground" />
-            )}
+          <View className="h-16 w-11 shrink-0">
+            <RequestCover bookUuid={request.bookUuid} />
           </View>
           <View className="min-w-0 flex-1 gap-1">
             <Text className="font-semibold" numberOfLines={1}>
               {request.work.title}
             </Text>
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {stage.label}
-            </Text>
+            <Text className="text-muted-foreground text-xs">{stage.label}</Text>
             {stage.percent !== undefined && (
               <HomeStripProgress label={stage.label} percent={stage.percent} />
             )}
@@ -216,13 +219,11 @@ export function RequestSummary({
                   onError: setError,
                   shortLabel: labelled ? SHORT_LABEL[card.primary] : undefined,
                 }}
-                onOpened={
-                  card.dismissOnOpen
-                    ? () => {
-                        void dismiss({ serverUuid, requestUuid })
-                      }
-                    : undefined
-                }
+                onOpened={() => {
+                  onNavigate?.()
+                  if (card.dismissOnOpen)
+                    void dismiss({ serverUuid, requestUuid })
+                }}
               />
             )}
             <Menu
@@ -230,10 +231,12 @@ export function RequestSummary({
                 ...card.pick.map((format) => ({
                   id: `pick-${format}`,
                   title: `${request[format].status === "choosing" ? "Pick" : "Pick another"} ${REQUEST_FORMAT_LABEL[format].toLowerCase()}`,
-                  onPress: () =>
+                  onPress: () => {
+                    onNavigate?.()
                     router.push(
                       requestPickerHref(serverUuid, { requestUuid, format }),
-                    ),
+                    )
+                  },
                 })),
                 ...(card.retrySync
                   ? [
@@ -248,13 +251,18 @@ export function RequestSummary({
                 {
                   id: "details",
                   title: "Request details",
-                  onPress: () =>
-                    router.push(requestDetailHref(serverUuid, requestUuid)),
+                  onPress: () => {
+                    onNavigate?.()
+                    router.push(requestDetailHref(serverUuid, requestUuid))
+                  },
                 },
                 {
                   id: "requests",
                   title: "All requests",
-                  onPress: () => router.push(requestListHref(serverUuid)),
+                  onPress: () => {
+                    onNavigate?.()
+                    router.push(requestListHref(serverUuid))
+                  },
                 },
                 {
                   id: "dismiss",

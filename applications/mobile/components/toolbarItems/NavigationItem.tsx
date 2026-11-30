@@ -1,7 +1,6 @@
 import { router } from "expo-router"
 import { TableOfContentsIcon } from "lucide-react-native"
 
-import { getLastNavigationMenuTab } from "@/components/toolbarItems/navigation/navigationMenuSessionState"
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { useAppSelector } from "@/store/appState"
@@ -12,26 +11,23 @@ import {
 
 interface Props {
   mode: "text" | "audio"
-  hasXray: boolean
 }
 
-export function NavigationItem({ mode, hasXray }: Props) {
+export function NavigationItem({ mode }: Props) {
   const bookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
   const format = useAppSelector(getCurrentlyPlayingFormat) ?? "readaloud"
 
   return (
     <Button
-      accessibilityLabel="Open navigation menu"
+      accessibilityLabel="Open contents"
       variant="ghost"
       size="icon"
       disabled={!bookUuid}
       onPress={() => {
         if (!bookUuid) return
 
-        const tab = getLastNavigationMenuTab(hasXray)
-
         router.push({
-          pathname: `/navigation-menu/${tab}`,
+          pathname: "/navigation-menu/toc",
           params: { uuid: bookUuid, format, mode },
         })
       }}

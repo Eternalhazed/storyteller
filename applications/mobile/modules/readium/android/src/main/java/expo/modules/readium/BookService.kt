@@ -78,6 +78,18 @@ object BookService {
                     }
                 }
         }
+        // Downloads replace extracted files in place. Don't reuse a cached
+        // publication built from the previous archive during a repair.
+        val directory = extractedUrl.toString().trimEnd('/')
+        val directories = publicationDirectories.entries.iterator()
+        while (directories.hasNext()) {
+            val entry = directories.next()
+            if (entry.value != directory) continue
+            val bookUuid = entry.key
+            directories.remove()
+            publications.remove(bookUuid)
+            clips.remove(bookUuid)
+        }
     }
 
     fun getPublication(bookUuid: String): Publication? {
@@ -283,13 +295,13 @@ object BookService {
             })
                 .getOrElse { throw Exception("Failed to open publication at $url: ${it.message}") }
 
-        publications[bookUuid] = publication
-        publicationDirectories[bookUuid] = directory
         if (clips == null) {
             makeMediaOverlays(bookUuid, publication)
         } else {
             this.clips[bookUuid] = clips
         }
+        publications[bookUuid] = publication
+        publicationDirectories[bookUuid] = directory
 
         return publication
     }
@@ -297,8 +309,7 @@ object BookService {
     suspend fun buildAudiobookManifest(bookUuid: String): Manifest {
         val publication = getPublication(bookUuid)
             ?: throw Exception("Publication for book $bookUuid is unopened.")
-        val bookClips = this.clips[bookUuid]
-            ?: throw Exception("Book $bookUuid has no media overlays")
+        val bookClips = this.clips[bookUuid].orEmpty()
 
         val clipsByHref = bookClips.groupBy { Url.fromEpubHref(it.textResource) }
 
@@ -346,14 +357,21 @@ object BookService {
             clips[audioResource] = duration + end - start
         }
 
+        val readingOrder = clips.entries.mapNotNull { (href, duration) ->
+            val url = Url.fromEpubHref(href) ?: return@mapNotNull null
+            publication.linkWithHref(url)?.copy(duration = duration)
+        }
+        if (readingOrder.isEmpty()) {
+            val overlays = publication.resources.count { it.mediaType == MediaType.SMIL }
+            throw IllegalStateException(
+                "Read-along has no audio tracks ($overlays overlay files found, " +
+                    "${bookClips.size} clips parsed, ${readingOrder.size} audio resources matched)."
+            )
+        }
         return Manifest(
             metadata = publication.metadata,
             tableOfContents = publication.tableOfContents.mapNotNull { buildAudiobookTocLink(it) },
-            readingOrder = clips.entries.mapNotNull {
-                publication.linkWithHref(
-                    Url.fromEpubHref(it.key)!!
-                )?.copy(duration = it.value)
-            }
+            readingOrder = readingOrder
         )
     }
 

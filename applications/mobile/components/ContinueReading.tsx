@@ -55,8 +55,11 @@ export function ContinueReading({
   const progress = locator?.locations?.totalProgression
   const chapter = locator?.title?.trim()
   const hasProgress = progress !== undefined && progress >= 0 && progress <= 1
+  const readingProgress = hasProgress
+    ? `${Math.round(progress * 100)}% read`
+    : null
   const details = [
-    hasProgress ? `${Math.round(progress * 100)}%` : null,
+    readingProgress,
     chapter && chapter !== book.title ? chapter : null,
   ]
     .filter(Boolean)
@@ -148,7 +151,9 @@ export function ContinueReading({
           <HomeStripProgress
             percent={stripProgress}
             label={
-              showReadingProgress ? "Reading progress" : "Download progress"
+              showReadingProgress && readingProgress
+                ? readingProgress
+                : "Download progress"
             }
           />
         )}

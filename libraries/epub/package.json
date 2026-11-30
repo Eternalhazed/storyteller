@@ -10,6 +10,11 @@
       "types": "./src/index.tsx",
       "default": "./dist/index.js"
     },
+    "./readaloud": {
+      "@storyteller": "./src/readaloud.node.ts",
+      "types": "./src/readaloud.node.ts",
+      "node": "./dist/readaloud.node.js"
+    },
     "./jsx-runtime": {
       "@storyteller": "./src/jsx-runtime.ts",
       "types": "./src/jsx-runtime.ts",
@@ -112,6 +117,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./readaloud": {
+        "types": "./dist/readaloud.node.d.ts",
+        "node": "./dist/readaloud.node.js"
       },
       "./jsx-runtime": {
         "types": "./dist/jsx-runtime.d.ts",

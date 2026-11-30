@@ -61,18 +61,32 @@ device**. If a transfer was interrupted by closing the app, choose **Resume
 queue** to restart pending transfers. For a failed download, choose **Try
 again**.
 
+A book with both an ebook and an audiobook also shows a **Read-along** row with
+the server's narration sync status. While syncing, it shows one percentage for
+the whole sync and names the current step: **Preparing audio**,
+**Transcribing**, or **Matching text to narration**. An approximate time left
+appears once the server has enough progress to estimate it. A sync can also be
+waiting, paused, or failed. If it fails, use **Try again**.
+
+If a downloaded read-along can't be read on your device, the app reports it to
+the server once. The server checks its copy and either fixes it in place,
+re-syncs the narration, or confirms the problem is on the device; the app
+downloads the fixed read-along again automatically. Your ebook and audiobook
+downloads are kept until a read-along has downloaded successfully.
+
 ## Home
 
 Home is built from sections, each shown only when it has books. A suggested book
 appears in one section at most and carries a short line saying why it's there.
-Requests you've made show at the top with their live progress (downloading,
-syncing narration, ready to read).
+One activity strip at the top shows your open requests and narration syncs for
+books you've started or requested. It shows the lead item's status and counts
+the items together. Tap it to see the full list or retry a failed sync.
 
 - **Continue reading** or **Continue listening** — a slim strip for the book you
-  last had open, in the same format, with your progress. A read-along offers
-  both **Listen** and **Read along**. If you were reading it on another device
-  and it isn't downloaded here, tap the download button; it opens once the
-  download finishes.
+  last had open, in the same format, with progress labeled **N% read**. A
+  read-along offers both **Listen** and **Read along**. If you were reading it
+  on another device and it isn't downloaded here, tap the download button; it
+  opens once the download finishes.
 - **Jump back in** — other books you've opened in the last two weeks.
 - **Shortlist** — books you've bookmarked to read soon, in your order. It shows
   every bookmarked book, even one already in another row.
@@ -95,6 +109,9 @@ reorder sections (hold and drag a section), change the cover size, or show a row
 for each of your collections, open the Home menu and choose **Customize home**.
 Shelves you build in the web app appear as Home sections too.
 
+If Home shows **Review nearly finished titles**, open it to mark books you have
+finished. **Collapse** hides the list without dismissing the review.
+
 ## Shortlist
 
 Bookmark a book for your Shortlist from its long-press menu, the **Add to
@@ -113,8 +130,9 @@ Open **Series** from the top of Home to see every series you own. Each one shows
 where you stand: **3 ahead** counts the books after the furthest one you've
 finished, so earlier books you may have read elsewhere aren't counted. You'll
 also see **1 left**, **Caught up**, **Not started**, or **#2 not in library**
-when the next number is missing. A series page lists its books in order,
-highlights the next one, and can mark earlier books as read in one step.
+when the next number is missing. If the next book is in your library, the series
+page puts it and its reading, listening, or download action at the top. The full
+series is still listed in order below.
 
 ## Finishing a book
 
@@ -171,9 +189,10 @@ action; it is not sent to the Storyteller server for lookup.
 ## X-Ray
 
 When your server has an X-Ray index for a book, an X-Ray button and navigation
-tab appear in the reader. Browse People, Places, Groups, and Things using **Just
-now**, **This chapter**, or **Book so far**. Entity details include known names,
-descriptions, key facts, and mention sentences grouped by chapter.
+tab appear in the reader. The contents button always opens Contents and the
+X-Ray button always opens X-Ray. Browse People, Places, Groups, and Things using
+**Just now**, **This chapter**, or **Book so far**. Entity details include known
+names, descriptions, key facts, and mention sentences grouped by chapter.
 
 X-Ray is filtered on your device to your reading position, including an estimate
 of the visible page, or the sentence being spoken during synchronized readaloud

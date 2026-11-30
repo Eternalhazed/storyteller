@@ -13,6 +13,7 @@ import {
   type RunConfigSummary,
   summarizeRunConfig,
 } from "@/work/runConfig"
+import type { ProgressEstimate } from "@/work/syncProgress"
 
 import { type Readaloud } from "./books"
 import { db } from "./connection"
@@ -24,7 +25,7 @@ type JobRow = Selectable<DB["job"]>
 
 export type Job = JobRow
 
-export type DisplayJob = Omit<Job, "config"> & {
+export type DisplayJob = Omit<Job, "config" | "progressEstimate"> & {
   config: RunConfigSummary | null
   bookTitle: string | null
   alignmentGrade: AlignmentGrade | null
@@ -46,8 +47,9 @@ export function toDisplayJob(
     hasReport: boolean
   },
 ): DisplayJob {
+  const { progressEstimate: _progressEstimate, ...publicJob } = job
   return {
-    ...job,
+    ...publicJob,
     config: job.type === "book_align" ? summarizeRunConfig(job.config) : null,
     bookTitle,
     alignmentGrade:
@@ -79,6 +81,7 @@ export type JobUpdate = Partial<{
   position: number
   interruptedCount: number
   stats: JobStats
+  progressEstimate: ProgressEstimate
 }>
 
 function emit(event: JobEvent) {
@@ -345,13 +348,16 @@ export async function getActiveJobForBook(
 }
 
 export async function updateJob(uuid: UUID, patch: JobUpdate): Promise<Job> {
-  const { stats, ...rest } = patch
+  const { stats, progressEstimate, ...rest } = patch
 
   const row = await db
     .updateTable("job")
     .set({
       ...rest,
       ...(stats !== undefined && { stats: JSON.stringify(stats) }),
+      ...(progressEstimate !== undefined && {
+        progressEstimate: JSON.stringify(progressEstimate),
+      }),
     })
     .where("uuid", "=", uuid)
     .returningAll()

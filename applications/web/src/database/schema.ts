@@ -474,6 +474,11 @@ export interface Job {
   interruptedCount: Generated<number>
   position: Generated<number>
   progress: Generated<number>
+  progressEstimate: ColumnType<
+    import("@/work/syncProgress").ProgressEstimate,
+    string,
+    string
+  > | null
   restart: import("@/work/distributor").RestartMode | null
   stage: "SPLIT_TRACKS" | "TRANSCRIBE_CHAPTERS" | "SYNC_CHAPTERS" | null
   startedAt: string | null
@@ -578,6 +583,17 @@ export interface Readaloud {
   >
   updatedAt: Generated<string>
   uuid: Generated<import("@/uuid").UUID>
+}
+
+export interface ReadaloudRepairAttempt {
+  bookUuid: string
+  countsTowardLimit: number
+  createdAt: Generated<string>
+  fingerprint: string | null
+  outcome: string
+  queuedResync: number
+  reason: string
+  uuid: Generated<string>
 }
 
 export interface ReaderProfile {
@@ -947,6 +963,7 @@ export interface DB {
   progressionHistory: ProgressionHistory
   progressionReference: ProgressionReference
   readaloud: Readaloud
+  readaloudRepairAttempt: ReadaloudRepairAttempt
   readerProfile: ReaderProfile
   readingHistoryItem: ReadingHistoryItem
   recommendation: Recommendation

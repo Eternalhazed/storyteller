@@ -1,3 +1,4 @@
+import { skipToken } from "@reduxjs/toolkit/query"
 import { Link, useLocalSearchParams, useRouter } from "expo-router"
 import {
   ChevronLeft,
@@ -21,6 +22,8 @@ import { ScreenBackButton } from "@/components/ScreenBackButton"
 import {
   DOWNLOAD_FORMAT_LABEL,
   getBookDownloadState,
+  getReadaloudRowState,
+  getReadaloudSyncPhase,
 } from "@/components/bookDownloadState"
 import { Group } from "@/components/ui/Group"
 import { Stack } from "@/components/ui/Stack"
@@ -46,10 +49,12 @@ import { Text } from "@/components/ui/text"
 import { describeError } from "@/describeError"
 import { useAvailableFormats } from "@/hooks/useAvailableFormats"
 import { useColorTheme } from "@/hooks/useColorTheme"
+import { useIsFocused } from "@/hooks/useIsFocused"
+import { useIsNotBackground } from "@/hooks/useIsNotBackground"
 import { useListAllServerBooks } from "@/hooks/useListAllServerBooks"
 import { usesSystemHeader } from "@/lib/nativeChrome"
 import { useShortlist } from "@/hooks/useShortlist"
-import { useAppSelector } from "@/store/appState"
+import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
   useCancelDownloadMutation,
   useDeleteBookMutation,
@@ -58,7 +63,12 @@ import {
   useListStatusesQuery,
   useUpdateStatusMutation,
 } from "@/store/localApi"
-import { useLazyGetBookQuery as useLazyGetServerBookQuery } from "@/store/serverApi"
+import {
+  cancelReadaloudRepairDownload,
+  requestReadaloudRepair,
+  useReadaloudRepairFeedback,
+} from "@/store/readaloudRepair"
+import { serverApi } from "@/store/serverApi"
 import type { UUID } from "@/uuid"
 
 /** The status picker's extra choice: "To read", and on the Shortlist. */
@@ -68,6 +78,10 @@ export default function BookDetailsScreen() {
   const router = useRouter()
   const { uuid } = useLocalSearchParams() as { uuid: UUID }
   const { foreground } = useColorTheme()
+  const focused = useIsFocused()
+  const isForeground = useIsNotBackground()
+  const observing = focused && isForeground
+  const dispatch = useAppDispatch()
 
   const [downloadBook] = useDownloadBookMutation()
   const [cancelDownload] = useCancelDownloadMutation()
@@ -80,8 +94,29 @@ export default function BookDetailsScreen() {
   const shortlist = useShortlist()
   const shortlisted = shortlist.isShortlisted(uuid)
 
-  const [getServerBook, { isLoading: isServerLoading }] =
-    useLazyGetServerBookQuery()
+  const serverArgs = book?.serverUuid
+    ? { serverUuid: book.serverUuid, bookUuid: uuid }
+    : null
+  const { currentData: serverBook } = serverApi.endpoints.getBook.useQueryState(
+    serverArgs ?? skipToken,
+  )
+  const syncPhase = getReadaloudSyncPhase(
+    serverBook?.readaloud?.status ?? book?.readaloud?.status,
+    serverBook?.processingJob?.status,
+  )
+  const { refetch: refetchServerBook } =
+    serverApi.endpoints.getBook.useQuerySubscription(
+      observing ? (serverArgs ?? skipToken) : skipToken,
+      {
+        refetchOnMountOrArgChange: true,
+        pollingInterval:
+          syncPhase === "sync-queued" || syncPhase === "sync-running"
+            ? 5_000
+            : 0,
+      },
+    )
+  const [refreshing, setRefreshing] = useState(false)
+  const repair = useReadaloudRepairFeedback(serverArgs)
 
   const [showTagsMore, setShowTagsMore] = useState(false)
   const [showCollectionsMore, setShowCollectionsMore] = useState(false)
@@ -119,6 +154,17 @@ export default function BookDetailsScreen() {
     )
   }
 
+  const readaloudRow = getReadaloudRowState(
+    book,
+    serverBook,
+    downloadActivity,
+    repair,
+  )
+  const formats = [
+    ...availableFormats.filter((format) => format !== "readaloud"),
+    ...(readaloudRow ? ["readaloud" as const] : []),
+  ]
+
   const numberOfTagsToShow = 6
   const tagsMoreNeeded = book.tags.length > numberOfTagsToShow
   const tagsToShow = showTagsMore
@@ -146,12 +192,14 @@ export default function BookDetailsScreen() {
         refreshControl={
           book.serverUuid ? (
             <RefreshControl
-              refreshing={isServerLoading}
-              onRefresh={() => {
-                getServerBook({
-                  serverUuid: book.serverUuid!,
-                  bookUuid: book.uuid,
-                })
+              refreshing={refreshing}
+              onRefresh={async () => {
+                setRefreshing(true)
+                try {
+                  await refetchServerBook()
+                } finally {
+                  setRefreshing(false)
+                }
               }}
             />
           ) : undefined
@@ -306,13 +354,15 @@ export default function BookDetailsScreen() {
                 <ShortlistToggle book={book} />
               </View>
               <Stack className="gap-3">
-                {availableFormats.map((format) => {
-                  const state = getBookDownloadState(
-                    book,
-                    format,
-                    downloadActivity,
-                  )
-                  const formatLabel = DOWNLOAD_FORMAT_LABEL[format]
+                {formats.map((format) => {
+                  const state =
+                    format === "readaloud" && readaloudRow
+                      ? readaloudRow
+                      : getBookDownloadState(book, format, downloadActivity)
+                  const formatLabel =
+                    format === "readaloud"
+                      ? "Read-along"
+                      : DOWNLOAD_FORMAT_LABEL[format]
                   const progress = state.progress
                   const progressValue =
                     progress === null
@@ -338,6 +388,11 @@ export default function BookDetailsScreen() {
                         >
                           {state.label}
                         </Text>
+                        {state.detail && (
+                          <Text className="text-muted-foreground text-xs">
+                            {state.detail}
+                          </Text>
+                        )}
                       </Stack>
                       {state.canResume && (
                         <Button
@@ -360,7 +415,28 @@ export default function BookDetailsScreen() {
                             } else if (state.action === "remove") {
                               setRemoveError(null)
                               setPendingDeleteFormat(format)
-                            } else {
+                            } else if (
+                              state.action === "repair" &&
+                              serverArgs
+                            ) {
+                              void requestReadaloudRepair(dispatch, {
+                                ...serverArgs,
+                                reason: "sync-failed",
+                                fingerprint: serverBook
+                                  ? (serverBook.readaloud?.fingerprint ?? null)
+                                  : (repair?.fingerprint ?? null),
+                                downloadAfterRepair:
+                                  book.readaloud?.downloadStatus === "ERROR",
+                              })
+                            } else if (
+                              state.action === "cancel-repair" &&
+                              serverArgs
+                            ) {
+                              void cancelReadaloudRepairDownload(serverArgs)
+                            } else if (
+                              state.action === "download" ||
+                              state.action === "retry"
+                            ) {
                               downloadBook({ bookUuid: book.uuid, format })
                             }
                           }}

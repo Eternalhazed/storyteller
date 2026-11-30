@@ -8,6 +8,7 @@ import { getJob } from "@/database/jobs"
 import { toIsoDateTimeString } from "@/dates"
 import { logger } from "@/logging"
 import { type UUID } from "@/uuid"
+import { syncProgress } from "@/work/syncProgress"
 
 import { AdapterError } from "./adapter"
 import { RequestError } from "./service"
@@ -81,6 +82,9 @@ export type RequestView = {
     /** 0 to 1 within the current stage, while syncing. */
     progress: number
     stage: string | null
+    overall: number
+    stageLabel: string | null
+    etaSeconds: number | null
   }
   /**
    * Everything asked for is in: every requested format is ready, and the
@@ -109,6 +113,7 @@ export async function toRequestView(
   request: BookRequest,
 ): Promise<RequestView> {
   const job = request.alignJobUuid ? await getJob(request.alignJobUuid) : null
+  const progress = job ? await syncProgress(job) : null
   return {
     uuid: request.uuid,
     kind: request.kind,
@@ -130,6 +135,9 @@ export async function toRequestView(
       status: request.alignStatus,
       progress: job?.progress ?? 0,
       stage: job?.stage ?? null,
+      overall: progress?.overall ?? (request.alignStatus === "done" ? 1 : 0),
+      stageLabel: progress?.stageLabel ?? null,
+      etaSeconds: progress?.etaSeconds ?? null,
     },
     complete: await isComplete(request),
     createdAt: utcTimestamp(request.createdAt),

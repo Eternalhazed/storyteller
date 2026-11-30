@@ -30,7 +30,14 @@ function card(
     work: { title: "Book title", authors: [] },
     ebook,
     audio,
-    sync: { status, progress, stage },
+    sync: {
+      status,
+      progress,
+      stage,
+      overall: 0,
+      stageLabel: null,
+      etaSeconds: null,
+    },
     complete,
   })
 }

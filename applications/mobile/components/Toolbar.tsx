@@ -14,7 +14,6 @@ import {
 import { canUseXray } from "@/store/xrayBoundary"
 
 import { BookmarkItem } from "./toolbarItems/BookmarkItem"
-import { LayoutItem } from "./toolbarItems/LayoutItem"
 import { NavigationItem } from "./toolbarItems/NavigationItem"
 import { SettingsItem } from "./toolbarItems/SettingsItem"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
@@ -46,79 +45,72 @@ export function Toolbar({ mode, activeBookmarks, vertical = false }: Props) {
   if (!book) return null
 
   return (
-    <>
-      <View
-        className={cn(
-          "items-center gap-1",
-          vertical ? "flex-col" : "flex-row",
-          hasXray && !vertical && "min-w-0 shrink flex-wrap justify-end",
-        )}
-      >
-        {mode === "text" && <LayoutItem />}
-        {mode === "text" && <SettingsItem />}
-        {mode === "audio" && <SleepTimerItem />}
-        {mode === "text" &&
-          (vertical ? (
-            <SleepTimerItem />
-          ) : (
-            // In a bar there is not always room for the sleep timer as well.
-            <View className="xs:flex hidden">
-              <SleepTimerItem />
-            </View>
-          ))}
-        <SpeedItem />
-        <NavigationItem mode={mode} hasXray={hasXray} />
-        {hasXray && (
+    <View
+      className={cn(
+        "items-center",
+        vertical ? "flex-col gap-1" : "flex-row",
+        mode === "text" && !vertical && "gap-1",
+      )}
+    >
+      {mode === "text" ? (
+        <SettingsItem />
+      ) : (
+        <>
+          <SleepTimerItem />
+          <SpeedItem />
+        </>
+      )}
+      <NavigationItem mode={mode} />
+      {hasXray && (
+        <Link
+          asChild
+          href={{
+            pathname: "/navigation-menu/xray",
+            params: { uuid: book.uuid, format, mode },
+          }}
+        >
+          <Button accessibilityLabel="Open X-Ray" variant="ghost" size="icon">
+            <Icon as={ScanSearch} size={24} />
+          </Button>
+        </Link>
+      )}
+      <BookmarkItem activeBookmarks={activeBookmarks} />
+      {format === "readaloud" &&
+        (mode === "audio" ? (
           <Link
             asChild
+            replace
             href={{
-              pathname: "/navigation-menu/xray",
-              params: { uuid: book.uuid, format, mode },
+              pathname: "/read/[uuid]",
+              params: { uuid: book.uuid, format },
             }}
           >
-            <Button accessibilityLabel="Open X-Ray" variant="ghost" size="icon">
-              <Icon as={ScanSearch} size={24} />
+            <Button
+              accessibilityLabel={`Switch to reading ${book.title}`}
+              variant="ghost"
+              size="icon"
+            >
+              <Icon as={BookOpen} size={24} />
             </Button>
           </Link>
-        )}
-        <BookmarkItem activeBookmarks={activeBookmarks} />
-        {format === "readaloud" &&
-          (mode === "audio" ? (
-            <Link
-              asChild
-              replace
-              href={{
-                pathname: "/read/[uuid]",
-                params: { uuid: book.uuid, format },
-              }}
+        ) : (
+          <Link
+            asChild
+            replace
+            href={{
+              pathname: "/listen/[uuid]",
+              params: { uuid: book.uuid, format },
+            }}
+          >
+            <Button
+              accessibilityLabel={`Switch to listening to ${book.title}`}
+              variant="ghost"
+              size="icon"
             >
-              <Button
-                accessibilityLabel={`Switch to reading ${book.title}`}
-                variant="ghost"
-                size="icon"
-              >
-                <Icon as={BookOpen} size={24} />
-              </Button>
-            </Link>
-          ) : (
-            <Link
-              asChild
-              replace
-              href={{
-                pathname: "/listen/[uuid]",
-                params: { uuid: book.uuid, format },
-              }}
-            >
-              <Button
-                accessibilityLabel={`Switch to listening to ${book.title}`}
-                variant="ghost"
-                size="icon"
-              >
-                <Icon as={Headphones} size={24} />
-              </Button>
-            </Link>
-          ))}
-      </View>
-    </>
+              <Icon as={Headphones} size={24} />
+            </Button>
+          </Link>
+        ))}
+    </View>
   )
 }

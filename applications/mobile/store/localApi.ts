@@ -163,7 +163,10 @@ export const localApi = createApi({
       // optimistic patch, this cannot roll back a newer overlapping edit.
       invalidatesTags: ["Shelves"],
     }),
-    getServerAccessToken: build.query<string | null, { serverUuid: UUID }>({
+    getServerAccessToken: build.query<
+      string | null,
+      { serverUuid: UUID; username?: string | null }
+    >({
       async queryFn({ serverUuid }) {
         return {
           data: await SecureStore.getItemAsync(`server.${serverUuid}.token`),

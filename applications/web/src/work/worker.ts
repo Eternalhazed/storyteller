@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { mkdir, readFile, readdir, rm } from "node:fs/promises"
-import { dirname } from "node:path"
+import { basename, dirname, extname, join } from "node:path"
 import type { MessagePort } from "node:worker_threads"
 
 import {
@@ -32,10 +32,16 @@ import { writeMetadataToEpub } from "@/assets/metadata"
 import {
   getAlignmentReportFilepath,
   getEmissionsFilepath,
+  getInternalReadaloudFilepath,
   getProcessedAudioFilepath,
   getReadaloudFilepath,
   getTranscriptionsFilepath,
 } from "@/assets/paths"
+import {
+  ReadaloudInspectionError,
+  isInternalReadaloudPath,
+  publishValidatedReadaloud,
+} from "@/assets/readaloud"
 import { getAlignmentDecisions } from "@/database/alignmentDecisions"
 import {
   type AnyReport,
@@ -106,6 +112,7 @@ export default async function processBook({
   async function updateBook(
     update: BookUpdate | null,
     relations: BookRelationsUpdate = {},
+    runStart = false,
   ) {
     const requestId = randomUUID()
     const promise = new Promise<BookWithRelations>((resolve) => {
@@ -118,7 +125,7 @@ export default async function processBook({
       port.on("message", listener)
     })
 
-    port.postMessage({ requestId, update, relations })
+    port.postMessage({ requestId, update, relations, runStart })
 
     return await promise
   }
@@ -131,55 +138,24 @@ export default async function processBook({
   let book = await getBookOrThrow(bookUuid)
   let alignmentSummary: AlignmentJobSummary | null = null
 
+  let requestedStage = book.readaloud?.currentStage ?? "SPLIT_TRACKS"
   if (restart === "full") {
     await processTiming.timeAsync("delete_all_cache", () =>
       deleteProcessed(book),
     )
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: "SPLIT_TRACKS",
-        stageProgress: 0,
-      },
-    })
+    requestedStage = "SPLIT_TRACKS"
   } else if (restart === "transcode") {
     await processTiming.timeAsync("delete_transcoded_audio", () =>
       deleteProcessedAudio(book),
     )
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: "SPLIT_TRACKS",
-        stageProgress: 0,
-      },
-    })
+    requestedStage = "SPLIT_TRACKS"
   } else if (restart === "transcription") {
     await processTiming.timeAsync("delete_transcriptions", () =>
       deleteTranscriptions(book),
     )
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: "TRANSCRIBE_CHAPTERS",
-        stageProgress: 0,
-      },
-    })
+    requestedStage = "TRANSCRIBE_CHAPTERS"
   } else if (restart === "sync") {
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: "SYNC_CHAPTERS",
-        stageProgress: 0,
-      },
-    })
-  } else {
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: book.readaloud?.currentStage ?? "SPLIT_TRACKS",
-        stageProgress: 0,
-      },
-    })
+    requestedStage = "SYNC_CHAPTERS"
   }
 
   const bookRefForLog = `"${book.title}" (uuid: ${bookUuid})`
@@ -194,31 +170,38 @@ export default async function processBook({
     locale = (await epub.getLanguage()) ?? new Intl.Locale("en-US")
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  const stageIndex = STAGES.indexOf(book.readaloud!.currentStage)
+  const stageIndex = STAGES.indexOf(requestedStage)
 
   const alignerSettings = await getEffectiveSettings()
   const alignerInputDir =
     alignerSettings.aligner === "ctc"
       ? getEmissionsFilepath(book)
       : getTranscriptionsFilepath(book)
-  const alignerInputCount = await readdir(alignerInputDir).then(
-    (filenames) =>
-      filenames.filter((f) => f.endsWith(".json") || f.endsWith(".emissions"))
-        .length,
-    () => 0,
-  )
-
-  const processedAudioCount = await getProcessedAudioFiles(book).then(
-    (filenames) => filenames.length,
-    () => 0,
-  )
+  const [alignerInputs, processedAudio] = await Promise.all([
+    readdir(alignerInputDir).catch(() => []),
+    getProcessedAudioFiles(book).catch(() => []),
+  ])
+  const alignerInputNames = config?.repairReadaloud
+    ? new Set(alignerInputs)
+    : null
+  const haveAlignerInputs = alignerInputNames
+    ? processedAudio.every((filename) => {
+        const track = basename(filename, extname(filename))
+        return (
+          alignerInputNames.has(`${track}.json`) ||
+          (alignerSettings.aligner === "ctc" &&
+            alignerInputNames.has(`${track}.emissions`))
+        )
+      })
+    : alignerInputs.some(
+        (name) => name.endsWith(".json") || name.endsWith(".emissions"),
+      )
 
   const transcribeIndex = STAGES.indexOf("TRANSCRIBE_CHAPTERS")
   const startIndex =
-    stageIndex > 0 && processedAudioCount === 0
+    stageIndex > 0 && processedAudio.length === 0
       ? 0
-      : stageIndex > transcribeIndex && alignerInputCount === 0
+      : stageIndex > transcribeIndex && !haveAlignerInputs
         ? transcribeIndex
         : stageIndex
 
@@ -226,24 +209,10 @@ export default async function processBook({
     logger.info(
       `No transcoded audio on disk for ${bookRefForLog}, restarting from the split step`,
     )
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: "SPLIT_TRACKS",
-        stageProgress: 0,
-      },
-    })
   } else if (startIndex < stageIndex) {
     logger.info(
       `No ${alignerSettings.aligner === "ctc" ? "emissions" : "transcriptions"} on disk for ${bookRefForLog}, restarting from the transcription step`,
     )
-    book = await updateBook(null, {
-      readaloud: {
-        status: "PROCESSING",
-        currentStage: "TRANSCRIBE_CHAPTERS",
-        stageProgress: 0,
-      },
-    })
   }
 
   const remainingStages = STAGES.slice(startIndex)
@@ -251,6 +220,7 @@ export default async function processBook({
   for (const stage of remainingStages) {
     const PROGRESS_WRITE_STEPS = 100
     let lastWrittenProgress = 0
+    let pendingProgress = Promise.resolve()
 
     const onProgress = (progress: number) => {
       const reachedNewStep =
@@ -261,17 +231,30 @@ export default async function processBook({
 
       lastWrittenProgress = progress
 
-      void updateBook(null, {
-        readaloud: {
-          status: "PROCESSING",
-          currentStage: stage,
-          stageProgress: progress,
-        },
+      pendingProgress = pendingProgress.then(async () => {
+        await updateBook(null, {
+          readaloud: {
+            status: "PROCESSING",
+            currentStage: stage,
+            stageProgress: progress,
+          },
+        })
       })
     }
 
     try {
       signal.throwIfAborted()
+      book = await updateBook(
+        null,
+        {
+          readaloud: {
+            status: "PROCESSING",
+            currentStage: stage,
+            stageProgress: 0,
+          },
+        },
+        stage === remainingStages[0],
+      )
 
       if (stage === "SPLIT_TRACKS") {
         await deleteProcessedAudio(book)
@@ -299,8 +282,6 @@ export default async function processBook({
       }
 
       if (stage === "TRANSCRIBE_CHAPTERS") {
-        book = await getBookOrThrow(bookUuid)
-
         const settings = await getEffectiveSettings()
 
         if (settings.aligner === "ctc") {
@@ -388,9 +369,25 @@ export default async function processBook({
 
           const settings = await getEffectiveSettings()
           const decisions = await getAlignmentDecisions(bookUuid)
-          const readaloudFilepath = getReadaloudFilepath(book, settings)
+          const readaloudFilepath = config?.repairReadaloud
+            ? getInternalReadaloudFilepath(book)
+            : getReadaloudFilepath(book, settings)
+          if (
+            config?.repairReadaloud &&
+            !(await isInternalReadaloudPath(book, readaloudFilepath))
+          ) {
+            throw new Error(
+              "Cannot repair a read-aloud outside its internal asset directory",
+            )
+          }
           const readaloudDirectory = dirname(readaloudFilepath)
           await mkdir(readaloudDirectory, { recursive: true })
+          const stagedPath = join(
+            readaloudDirectory,
+            `.readaloud-${randomUUID()}.epub`,
+          )
+          await using cleanup = new AsyncDisposableStack()
+          cleanup.defer(() => rm(stagedPath, { force: true }))
 
           using epub = await Epub.using(MemoryAdapter).from(
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -418,7 +415,7 @@ export default async function processBook({
             if (settings.aligner === "ctc") {
               await ctcAlign(
                 markupFilepath,
-                readaloudFilepath,
+                stagedPath,
                 getEmissionsFilepath(book),
                 getProcessedAudioFilepath(book),
                 {
@@ -437,7 +434,7 @@ export default async function processBook({
             } else {
               await align(
                 markupFilepath,
-                readaloudFilepath,
+                stagedPath,
                 getTranscriptionsFilepath(book),
                 getProcessedAudioFilepath(book),
                 {
@@ -457,6 +454,7 @@ export default async function processBook({
           } finally {
             await rm(dirname(markupFilepath), { recursive: true, force: true })
           }
+          await pendingProgress
 
           try {
             const reportJson = await readFile(reportFilepath, {
@@ -477,9 +475,48 @@ export default async function processBook({
             })
           }
 
-          book = await updateBook(null, {
+          const alignmentMetadata = {
+            alignedByStorytellerVersion: getCurrentVersion(),
+            alignedAt: new Date().toISOString().replace(/\.\d+/, ""),
+            alignedWith: formatTranscriptionEngineDetails(settings),
+          }
+          const { fingerprint, fileSize } = await publishValidatedReadaloud(
+            stagedPath,
+            readaloudFilepath,
+            async () => {
+              const extractedCover = await getExtractedCover(book, "audiobook")
+              const audioCover = extractedCover
+                ? new File(
+                    [new Uint8Array(extractedCover.data)],
+                    extractedCover.filename,
+                  )
+                : null
+
+              logger.info(
+                `Writing metadata to aligned readaloud file (title: ${book.title})`,
+              )
+              using readaloudEpub = await Epub.from(stagedPath)
+              await writeMetadataToEpub(
+                { ...book, ...alignmentMetadata },
+                readaloudEpub,
+                {
+                  includeAlignmentMetadata: true,
+                  ...(audioCover && { audioCover }),
+                  format: "readaloud",
+                },
+              )
+              await readaloudEpub.saveAndClose()
+              signal.throwIfAborted()
+            },
+            book.readaloud?.fingerprint ?? null,
+          )
+
+          book = await updateBook(alignmentMetadata, {
             readaloud: {
               filepath: readaloudFilepath,
+              fingerprint,
+              fileSize,
+              missing: false,
               status: "ALIGNED",
               currentStage: stage,
               stageProgress: 1,
@@ -487,36 +524,6 @@ export default async function processBook({
               restartPending: null,
             },
           })
-
-          book = await updateBook({
-            alignedByStorytellerVersion: getCurrentVersion(),
-            alignedAt: new Date().toISOString().replace(/\.\d+/, ""),
-            alignedWith: formatTranscriptionEngineDetails(settings),
-          })
-
-          const extractedCover = await getExtractedCover(book, "audiobook")
-          const audioCover = extractedCover
-            ? new File(
-                [new Uint8Array(extractedCover.data)],
-                extractedCover.filename,
-              )
-            : null
-
-          logger.info(
-            `Writing metadata to aligned readaloud file (title: ${book.title})`,
-          )
-
-          using readaloudEpub = await Epub.from(readaloudFilepath)
-          await writeMetadataToEpub(book, readaloudEpub, {
-            includeAlignmentMetadata: true,
-            ...(audioCover && { audioCover }),
-            format: "readaloud",
-          })
-          logger.info(
-            `Successfully wrote metadata to file (title: ${await readaloudEpub.getTitle(true)})`,
-          )
-
-          await readaloudEpub.saveAndClose()
 
           const shouldCleanCache = await getSetting("cleanCacheAfterReadaloud")
 
@@ -526,7 +533,9 @@ export default async function processBook({
           }
         })
       }
+      if (stage !== "SYNC_CHAPTERS") await pendingProgress
     } catch (e) {
+      await pendingProgress
       if (signal.aborted) throw signal.reason
 
       logger.error({
@@ -543,6 +552,7 @@ export default async function processBook({
         },
       })
 
+      if (e instanceof ReadaloudInspectionError) throw e
       return
     }
   }

@@ -30,6 +30,7 @@ import { type DistinctFacetField } from "@/fields"
 import { type ShelfFilter } from "@/shelves"
 import { type BookSort, type SortField } from "@/sort"
 import type { UUID } from "@/uuid"
+import { type SyncProgress, syncProgress } from "@/work/syncProgress"
 
 import { db } from "./connection"
 import { type NewCreator } from "./creators"
@@ -590,6 +591,7 @@ const externalDataQuery = <EB extends ExpressionBuilder<DB, any>>(eb: EB) => {
 
 type BooksQueryOptions = {
   includeManifest?: boolean
+  includeSyncEstimate?: boolean
 }
 
 export function booksQuery(userId?: UUID, options?: BooksQueryOptions) {
@@ -885,10 +887,29 @@ export function booksQuery(userId?: UUID, options?: BooksQueryOptions) {
             "job.startedAt",
             "job.finishedAt",
           ])
+          .$if(options?.includeSyncEstimate === true, (query) =>
+            query.select("job.progressEstimate"),
+          )
           .whereRef("job.bookUuid", "=", "book.uuid")
           .where("job.type", "=", "book_align")
-          .where("job.status", "in", ["QUEUED", "RUNNING", "PAUSED"])
+          .where((eb) =>
+            eb.or([
+              eb("job.status", "in", ["QUEUED", "RUNNING", "PAUSED"]),
+              eb.and([
+                eb("job.status", "=", "ERROR"),
+                eb.exists(
+                  eb
+                    .selectFrom("readaloud")
+                    .select("readaloud.uuid")
+                    .whereRef("readaloud.bookUuid", "=", "book.uuid")
+                    .where("readaloud.status", "=", "ERROR"),
+                ),
+              ]),
+            ]),
+          )
+          .orderBy(sql`job.status = 'ERROR'`, "asc")
           .orderBy("job.createdAt", "desc")
+          .orderBy(sql`job.rowid`, "desc")
           .limit(1),
       ).as("processingJob"),
     ])
@@ -938,7 +959,7 @@ export async function getAlignedReadaloudBooks(userId?: UUID) {
     .execute()
 }
 
-export type GetBooksOptions = {
+export type GetBooksOptions = BooksQueryOptions & {
   limit?: number
   offset?: number
   orderBy?: SortField
@@ -950,7 +971,6 @@ export type GetBooksOptions = {
   series?: UUID
   mediaFilter?: "ebook" | "audiobook" | "synced"
   status?: UUID
-  includeManifest?: boolean
 }
 
 function applyBookFilters<O>(
@@ -1154,6 +1174,51 @@ export type BookWithRelations = NonNullable<Awaited<ReturnType<typeof getBook>>>
 export async function getBook(uuid: UUID, userId?: UUID) {
   const [book] = await getBooks([uuid], userId)
   return book ?? null
+}
+
+type SyncEstimateView = Omit<SyncProgress, "stage">
+
+export type BookDetailsView = BookWithRelations & {
+  processingJob:
+    | (Omit<
+        NonNullable<BookWithRelations["processingJob"]>,
+        "progressEstimate"
+      > &
+        SyncEstimateView)
+    | null
+  legacySync: SyncEstimateView | null
+}
+
+/** Book details carry progress estimates; library listings do not need them. */
+export async function getBookDetails(
+  uuid: UUID,
+  userId: UUID,
+): Promise<BookDetailsView | null> {
+  const [book] = await getBooks([uuid], userId, { includeSyncEstimate: true })
+  if (!book) return null
+
+  const { processingJob, readaloud } = book
+  if (processingJob) {
+    const progress = await syncProgress(processingJob)
+    const { progressEstimate: _progressEstimate, ...job } = processingJob
+    return {
+      ...book,
+      processingJob: { ...job, ...progress },
+      legacySync: null,
+    }
+  }
+
+  let legacySync: SyncEstimateView | null = null
+  if (
+    readaloud &&
+    (readaloud.status === "PROCESSING" ||
+      readaloud.status === "QUEUED" ||
+      readaloud.status === "ERROR")
+  ) {
+    const { overall, stageLabel, etaSeconds } = await syncProgress(readaloud)
+    legacySync = { overall, stageLabel, etaSeconds }
+  }
+  return { ...book, processingJob: null, legacySync }
 }
 
 export async function getBookOrThrow(uuid: UUID) {

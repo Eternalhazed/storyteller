@@ -1,61 +1,121 @@
 import { skipToken } from "@reduxjs/toolkit/query"
-import { useEffect, useRef } from "react"
-import { View } from "react-native"
+import type { RequestView } from "@storyteller/web/src/requests/http"
+import type { ReaderSync } from "@storyteller/web/src/syncs"
+import { Image } from "expo-image"
+import {
+  BookOpen,
+  ChevronRight,
+  Download,
+  RotateCcw,
+} from "lucide-react-native"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { Pressable, ScrollView, View } from "react-native"
 
+import type { Server } from "@/database/servers"
 import { useRequestsEnabled } from "@/hooks/useBookRequests"
 import { useIsNotBackground } from "@/hooks/useIsNotBackground"
 import { useAppDispatch } from "@/store/appState"
-import { useListServersQuery } from "@/store/localApi"
+import {
+  useGetServerAccessTokenQuery,
+  useListServersQuery,
+} from "@/store/localApi"
+import {
+  requestReadaloudRepair,
+  useReadaloudRepairFeedback,
+} from "@/store/readaloudRepair"
+import { isReadaloudRepairPending } from "@/store/readaloudRepairState"
 import { requestErrorStatus } from "@/store/requestErrors"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
 
-import { RequestSummary } from "./RequestSummary"
+import { HomeStripProgress } from "./HomeStripProgress"
+import {
+  OpenRequestedBook,
+  RequestCover,
+  RequestSummary,
+} from "./RequestSummary"
+import {
+  getHomeRequestActivity,
+  hasActiveHomeActivity,
+  isActiveNarrationSync,
+  mergeHomeRequestActivity,
+} from "./homeRequestActivity"
+import { homeSyncStatus } from "./homeRequestStatus"
+import { Button } from "./ui/button"
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog"
+import { Icon } from "./ui/icon"
+import { Text } from "./ui/text"
+
+type ServerActivity = {
+  requests: RequestView[] | undefined
+  syncs: ReaderSync[] | undefined
+}
+
+type ReportActivity = (
+  account: string,
+  requests: RequestView[] | undefined,
+  syncs: ReaderSync[] | undefined,
+) => void
+
+function accountKey(server: Server) {
+  return `${server.uuid}:${server.username}`
+}
+
+function isUnavailable(error: unknown) {
+  const status = requestErrorStatus(error)
+  return status === 401 || status === 403 || status === 404
+}
 
 function ServerHomeRequests({
-  serverUuid,
+  server,
   focused,
+  reportActivity,
 }: {
-  serverUuid: UUID
+  server: Server
   focused: boolean
+  reportActivity: ReportActivity
 }) {
+  const serverUuid = server.uuid
+  const account = accountKey(server)
   const enabled = useRequestsEnabled(serverUuid)
   const dispatch = useAppDispatch()
-  const args = enabled ? { serverUuid, open: true as const } : skipToken
+  const requestArgs = enabled ? { serverUuid, open: true as const } : skipToken
+  const syncArgs = { serverUuid }
   const {
     currentData: requests,
-    error,
+    error: requestError,
     fulfilledTimeStamp,
-  } = serverApi.endpoints.listRequests.useQueryState(args)
-  const transfersActive = requests?.some(
-    ({ ebook, audio }) =>
-      ebook.status === "downloading" ||
-      audio.status === "downloading" ||
-      ebook.status === "importing" ||
-      audio.status === "importing",
-  )
+  } = serverApi.endpoints.listRequests.useQueryState(requestArgs)
+  const { currentData, error: syncError } =
+    serverApi.endpoints.listSyncs.useQueryState(syncArgs)
+  const requestsUnavailable = isUnavailable(requestError)
+  const syncsUnavailable = isUnavailable(syncError)
+  const visibleRequests = enabled && !requestsUnavailable ? requests : undefined
+  const visibleSyncs = syncsUnavailable ? undefined : currentData?.syncs
+  const pollingInterval = hasActiveHomeActivity(visibleRequests, visibleSyncs)
+    ? 5_000
+    : 0
   // Resubscribing on Home focus or app foreground refetches immediately,
   // without polling while the screen isn't visible.
   serverApi.endpoints.listRequests.useQuerySubscription(
-    focused ? args : skipToken,
+    focused ? requestArgs : skipToken,
     {
-      pollingInterval: transfersActive ? 5_000 : 15_000,
+      pollingInterval: requestsUnavailable ? 0 : pollingInterval,
       refetchOnMountOrArgChange: true,
     },
   )
-  const status = requestErrorStatus(error)
+  serverApi.endpoints.listSyncs.useQuerySubscription(
+    focused ? syncArgs : skipToken,
+    {
+      pollingInterval: syncsUnavailable ? 0 : pollingInterval,
+      refetchOnMountOrArgChange: true,
+    },
+  )
   const refreshed = useRef(new Map<UUID, string>())
   useEffect(() => {
-    if (
-      !focused ||
-      !requests ||
-      status === 401 ||
-      status === 403 ||
-      status === 404
-    )
-      return
+    if (!focused || !visibleRequests) return
 
-    for (const { uuid, bookUuid, ebook, audio, sync } of requests) {
+    for (const { uuid, bookUuid, ebook, audio, sync } of visibleRequests) {
       const readyFormats = [
         ebook.status === "ready" && "ebook",
         audio.status === "ready" && "audio",
@@ -80,27 +140,148 @@ function ServerHomeRequests({
         }
       })
     }
-  }, [dispatch, focused, fulfilledTimeStamp, requests, serverUuid, status])
-  if (
-    !enabled ||
-    !requests?.length ||
-    status === 401 ||
-    status === 403 ||
-    status === 404
-  ) {
-    return null
-  }
+  }, [dispatch, focused, fulfilledTimeStamp, serverUuid, visibleRequests])
+  const activeSyncs = useRef(new Set<UUID>())
+  useEffect(() => {
+    if (!focused || !visibleSyncs || syncError) return
+
+    const remaining = new Set(visibleSyncs.map(({ bookUuid }) => bookUuid))
+    for (const bookUuid of activeSyncs.current) {
+      if (remaining.has(bookUuid)) continue
+      // The feed drops completed jobs; refresh the book so the new read-along
+      // becomes available in the local library without opening the book page.
+      void dispatch(
+        serverApi.endpoints.getBook.initiate(
+          { serverUuid, bookUuid },
+          { forceRefetch: true, subscribe: false },
+        ),
+      )
+    }
+    activeSyncs.current = new Set(
+      visibleSyncs
+        .filter(({ status }) => isActiveNarrationSync(status))
+        .map(({ bookUuid }) => bookUuid),
+    )
+  }, [dispatch, focused, serverUuid, syncError, visibleSyncs])
+  useEffect(() => {
+    reportActivity(account, visibleRequests, visibleSyncs)
+  }, [account, reportActivity, visibleRequests, visibleSyncs])
+  useEffect(
+    () => () => reportActivity(account, undefined, undefined),
+    [account, reportActivity],
+  )
+  return null
+}
+
+function SyncCover({
+  coverPath,
+  server,
+}: {
+  coverPath: ReaderSync["coverPath"]
+  server: Server
+}) {
+  const { currentData: accessToken } = useGetServerAccessTokenQuery(
+    coverPath
+      ? { serverUuid: server.uuid, username: server.username }
+      : skipToken,
+    { refetchOnMountOrArgChange: true },
+  )
+  const url = coverPath ? new URL(coverPath, server.baseUrl) : null
+  const sameOrigin = url?.origin === new URL(server.baseUrl).origin
+  return (
+    <View className="bg-secondary size-full items-center justify-center overflow-hidden rounded">
+      {url && sameOrigin && accessToken ? (
+        <Image
+          style={{ flex: 1, height: "100%", width: "100%" }}
+          alt=""
+          aria-hidden
+          cachePolicy="none"
+          source={{
+            uri: url.toString(),
+            headers: { Authorization: `Bearer ${accessToken}` },
+          }}
+        />
+      ) : (
+        <Icon as={Download} size={18} className="text-muted-foreground" />
+      )}
+    </View>
+  )
+}
+
+function HomeSyncSummary({
+  server,
+  sync,
+  onNavigate,
+}: {
+  server: Server
+  sync: ReaderSync
+  onNavigate: () => void
+}) {
+  const dispatch = useAppDispatch()
+  const args = { serverUuid: server.uuid, bookUuid: sync.bookUuid }
+  const repair = useReadaloudRepairFeedback(args)
+  const feedback = repair?.reason === "sync-failed" ? repair : null
+  const retrying =
+    feedback?.outcome === "requesting" || isReadaloudRepairPending(feedback)
+  const failed = sync.status === "failed"
+  const [openError, setOpenError] = useState<string | null>(null)
+  const message =
+    openError ?? (failed ? (feedback?.message ?? sync.error) : null)
+  const { label, percent } = homeSyncStatus(sync.status, sync)
 
   return (
-    <View className="mr-3 gap-3">
-      {requests.map((request) => (
-        <RequestSummary
-          key={request.uuid}
-          request={request}
-          serverUuid={serverUuid}
-          home
-        />
-      ))}
+    <View className="border-border bg-card gap-1 rounded-xl border p-2">
+      <View className="flex-row items-center gap-2">
+        <View className="h-16 w-11 shrink-0">
+          <SyncCover coverPath={sync.coverPath} server={server} />
+        </View>
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className="font-semibold" numberOfLines={1}>
+            {sync.title}
+          </Text>
+          <Text className="text-muted-foreground text-xs">{label}</Text>
+          {percent !== undefined && (
+            <HomeStripProgress label={label} percent={percent} />
+          )}
+        </View>
+        <View className="shrink-0 flex-row items-center gap-1">
+          {failed && feedback?.outcome !== "unavailable" && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="min-h-11 min-w-11"
+              accessibilityLabel={`Retry narration sync for ${sync.title}`}
+              accessibilityState={{ busy: retrying }}
+              disabled={retrying}
+              onPress={() => {
+                void requestReadaloudRepair(dispatch, {
+                  ...args,
+                  reason: "sync-failed",
+                  fingerprint: null,
+                  downloadAfterRepair: false,
+                })
+              }}
+            >
+              <Icon as={RotateCcw} size={18} />
+            </Button>
+          )}
+          <OpenRequestedBook
+            {...args}
+            label={`Open ${sync.title}`}
+            compact={{ icon: BookOpen, onError: setOpenError }}
+            onOpened={onNavigate}
+          />
+        </View>
+      </View>
+      {message && (
+        <Text
+          className="text-muted-foreground text-xs"
+          accessibilityLiveRegion="polite"
+          numberOfLines={3}
+        >
+          {message}
+        </Text>
+      )}
     </View>
   )
 }
@@ -108,15 +289,129 @@ function ServerHomeRequests({
 export function HomeRequests({ focused }: { focused: boolean }) {
   const foreground = useIsNotBackground()
   const { currentData: servers } = useListServersQuery()
+  const [byAccount, setByAccount] = useState<
+    ReadonlyMap<string, ServerActivity>
+  >(() => new Map())
+  const [open, setOpen] = useState(false)
+  const reportActivity = useCallback<ReportActivity>(
+    (account, requests, syncs) => {
+      setByAccount((previous) => {
+        const existing = previous.get(account)
+        if (existing?.requests === requests && existing?.syncs === syncs) {
+          return previous
+        }
+        const next = new Map(previous)
+        if (requests || syncs) next.set(account, { requests, syncs })
+        else next.delete(account)
+        return next
+      })
+    },
+    [],
+  )
+  const connected = servers?.filter((server) => server.username) ?? []
+  const items = connected.flatMap((server) => {
+    const current = byAccount.get(accountKey(server))
+    return mergeHomeRequestActivity(server, current?.requests, current?.syncs)
+  })
+  const activity = getHomeRequestActivity(items)
+  useEffect(() => {
+    if (!focused || items.length === 0) setOpen(false)
+  }, [focused, items.length])
+
   return (
-    servers
-      ?.filter((server) => server.username)
-      .map((server) => (
+    <>
+      {connected.map((server) => (
         <ServerHomeRequests
-          key={server.uuid}
-          serverUuid={server.uuid}
+          key={accountKey(server)}
+          server={server}
           focused={focused && foreground}
+          reportActivity={reportActivity}
         />
-      )) ?? null
+      ))}
+      {activity && (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Pressable
+              className="border-border bg-card active:bg-accent mr-3 flex-row items-center gap-2 rounded-xl border p-2"
+              accessibilityRole="button"
+              accessibilityLabel={`Open book activity. ${activity.summary}`}
+            >
+              <View className="shrink-0 flex-row items-center">
+                {activity.covers.map((item, index) => (
+                  <View
+                    key={`${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`}
+                    className={
+                      index === 0
+                        ? "z-20 h-12 w-8"
+                        : index === 1
+                          ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
+                          : "border-card -ml-2 h-10 w-7 rounded border"
+                    }
+                  >
+                    {"request" in item ? (
+                      <RequestCover bookUuid={item.request.bookUuid} />
+                    ) : (
+                      <SyncCover
+                        coverPath={item.sync.coverPath}
+                        server={item.server}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+              <View className="min-w-0 flex-1 gap-1">
+                <Text
+                  className="text-sm font-medium"
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
+                >
+                  {activity.heading}
+                </Text>
+                <Text className="text-muted-foreground text-xs">
+                  {activity.label}
+                </Text>
+                {activity.percent !== undefined && (
+                  <HomeStripProgress
+                    label={activity.label}
+                    percent={activity.percent}
+                  />
+                )}
+              </View>
+              <Icon
+                as={ChevronRight}
+                size={16}
+                className="text-muted-foreground"
+              />
+            </Pressable>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogTitle>Book activity</DialogTitle>
+            <ScrollView
+              className="max-h-[60vh]"
+              contentContainerClassName="gap-2"
+            >
+              {items.map((item) =>
+                "request" in item ? (
+                  <RequestSummary
+                    key={`${accountKey(item.server)}:request:${item.request.uuid}`}
+                    request={item.request}
+                    serverUuid={item.server.uuid}
+                    home
+                    onNavigate={() => setOpen(false)}
+                  />
+                ) : (
+                  <HomeSyncSummary
+                    key={`${accountKey(item.server)}:sync:${item.sync.bookUuid}`}
+                    sync={item.sync}
+                    server={item.server}
+                    onNavigate={() => setOpen(false)}
+                  />
+                ),
+              )}
+            </ScrollView>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
   )
 }

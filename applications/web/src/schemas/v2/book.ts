@@ -340,6 +340,9 @@ export const BookSchemaV2 = z.object({
         z.enum(["SPLIT_TRACKS", "TRANSCRIBE_CHAPTERS", "SYNC_CHAPTERS"]),
       ),
       progress: z.number(),
+      overall: z.number().min(0).max(1).optional(),
+      stageLabel: z.string().nullable().optional(),
+      etaSeconds: z.number().nonnegative().nullable().optional(),
       position: z.number(),
       error: z.nullish(z.string()),
       startedAt: z.nullish(z.string()),
@@ -347,6 +350,13 @@ export const BookSchemaV2 = z.object({
       updatedAt: z.string(),
     }),
   ),
+  legacySync: z
+    .object({
+      overall: z.number().min(0).max(1),
+      stageLabel: z.string().nullable(),
+      etaSeconds: z.number().nonnegative().nullable(),
+    })
+    .nullish(),
 })
 
 const CreatorRelationRequestSchemaV2 = z.object({

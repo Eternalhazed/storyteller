@@ -341,6 +341,10 @@ export const GET = withHasPermission<Params>("bookRead", {
       "Last-Modified": new Date(stats.mtime).toISOString(),
       Etag: etag,
       "X-Storyteller-Hash": hash,
+      ...(format === "readaloud" &&
+        book.readaloud?.fingerprint != null && {
+          "X-Readaloud-Fingerprint": book.readaloud.fingerprint,
+        }),
       ...(partialResponse && {
         "Content-Range": `bytes ${start}-${end}/${stats.size}`,
       }),

@@ -33,6 +33,8 @@ import { AudiobookCover } from "./AudiobookCover"
 import { EbookCover } from "./EbookCover"
 import { PlayPause } from "./PlayPause"
 import { ProgressBar } from "./ProgressBar"
+import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
+import { SpeedItem } from "./toolbarItems/SpeedItem"
 import { HideableView } from "./ui/HideableView"
 import { Button } from "./ui/button"
 import { Icon } from "./ui/icon"
@@ -260,11 +262,11 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
             )}
           </View>
 
-          <View className="pr-safe-or-6 pl-safe-or-3 flex-row items-center justify-between gap-3">
+          <View className="flex-row items-center gap-2">
             <TouchableOpacity
               accessibilityLabel={`Open details for ${title}`}
               accessibilityRole="button"
-              className="w-10 p-0"
+              className="w-10 shrink-0 p-0"
               onPress={() => {
                 dispatch(bookDetailPressed({ bookUuid: book.uuid, format }))
               }}
@@ -285,7 +287,7 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
             <TouchableOpacity
               accessibilityLabel={`Open details for ${title}`}
               accessibilityRole="button"
-              className="flex-1 flex-col items-stretch"
+              className="min-w-0 flex-1 flex-col items-stretch"
               onPress={() => {
                 dispatch(bookDetailPressed({ bookUuid: book.uuid, format }))
               }}
@@ -297,15 +299,15 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
               >
                 {title}
               </Text>
-              <View className="grow flex-row justify-between">
+              <View className="flex-row justify-between gap-1">
                 <Text
                   maxFontSizeMultiplier={1.25}
                   numberOfLines={1}
-                  className="text-sm"
+                  className="shrink text-sm"
                 >
                   {formattedProgress}
                 </Text>
-                <Text maxFontSizeMultiplier={1.25} className="text-sm">
+                <Text maxFontSizeMultiplier={1.25} className="shrink-0 text-sm">
                   {Math.round(
                     (locator?.locations?.totalProgression ?? 0) * 100,
                   )}
@@ -313,6 +315,12 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
                 </Text>
               </View>
             </TouchableOpacity>
+            {format === "readaloud" && (
+              <View className="flex-row items-center">
+                <SpeedItem />
+                <SleepTimerItem />
+              </View>
+            )}
           </View>
         </HideableView>
       </View>

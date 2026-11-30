@@ -14,7 +14,11 @@ import {
   releasePrefixAfterSettle,
   suppressPrefix,
 } from "@/assets/library/scanner/write-intent"
-import { getReadaloudFilepath, getXrayFilepath } from "@/assets/paths"
+import {
+  getInternalReadaloudFilepath,
+  getReadaloudFilepath,
+  getXrayFilepath,
+} from "@/assets/paths"
 import {
   type BookRelationsUpdate,
   type BookUpdate,
@@ -49,6 +53,7 @@ import type { JobStats } from "./jobStats"
 import { type RunConfig, buildRunConfig } from "./runConfig"
 import { lookUpSeriesForNewBook } from "./seriesLookup"
 import { STAGE_ORDER } from "./stages"
+import { getSyncStageWeights } from "./syncProgress"
 import type processBook from "./worker"
 import { type XraySourceReader, runXrayJob } from "./xray"
 
@@ -155,8 +160,11 @@ export async function enqueueBookAlign(
   const book = await getBookOrThrow(bookUuid)
   const settings = await getSettings()
   const config = buildRunConfig(settings, book.language ?? null, overrides)
-
-  const effectiveRestart = clampRestart(restart, book)
+  // A repair asks the worker to reuse every completed cache stage, even
+  // when the failed readaloud row does not know which stage completed.
+  const effectiveRestart = config.repairReadaloud
+    ? "sync"
+    : clampRestart(restart, book)
   const startStage = getStartStage(effectiveRestart, book)
 
   const { job, created } = await queueJobForBook({
@@ -367,6 +375,15 @@ async function claimNextJob(
             ? (next.startedAt ?? nowTimestamp())
             : nowTimestamp(),
         error: null,
+        ...(type === "book_align" && {
+          stage: null,
+          progress: 0,
+          progressEstimate: {
+            weights:
+              next.progressEstimate?.weights ?? (await getSyncStageWeights()),
+            startStage: null,
+          },
+        }),
       })
       return { job, resumed: next.startedAt !== null }
     } catch (error) {
@@ -495,8 +512,11 @@ async function runJob(
 
   if (book.ebook?.filepath) {
     try {
-      const settings = await getSettings()
-      toSupress.push(getReadaloudFilepath(book, settings))
+      toSupress.push(
+        job.config?.repairReadaloud
+          ? getInternalReadaloudFilepath(book)
+          : getReadaloudFilepath(book, await getSettings()),
+      )
     } catch (err) {
       logger.warn({
         msg: "Failed to predict readaloud filepath for suppression",
@@ -534,6 +554,7 @@ async function runJob(
       requestId: UUID
       update: BookUpdate | null
       relations: BookRelationsUpdate
+      runStart?: boolean
     }) => {
       refreshSuppression()
 
@@ -552,6 +573,13 @@ async function runJob(
         await updateJob(job.uuid, {
           stage: readaloud.currentStage,
           progress: readaloud.stageProgress,
+          ...(message.runStart &&
+            job.progressEstimate && {
+              progressEstimate: {
+                ...job.progressEstimate,
+                startStage: readaloud.currentStage,
+              },
+            }),
         })
       }
 
@@ -607,7 +635,7 @@ async function runJob(
           },
         ],
       },
-      options: { concurrency: 1 },
+      options: { concurrency: 1, force: true },
       signal: AbortSignal.timeout(10000),
     })
 

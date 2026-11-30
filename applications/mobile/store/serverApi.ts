@@ -5,7 +5,10 @@ import {
 } from "@reduxjs/toolkit/query/react"
 import * as SecureStore from "expo-secure-store"
 
-import { type BookWithRelations } from "@storyteller/web/src/database/books"
+import {
+  type BookDetailsView,
+  type BookWithRelations,
+} from "@storyteller/web/src/database/books"
 import { type Position } from "@storyteller/web/src/database/positions"
 import { type Status } from "@storyteller/web/src/database/statuses"
 import {
@@ -37,12 +40,17 @@ import {
   type RequestInput,
   type RequestKind,
 } from "@storyteller/web/src/requests/types"
+import type { ReaderSync } from "@storyteller/web/src/syncs"
 
 import { upsertServerBooks } from "@/database/serverBooks"
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { type UUID } from "@/uuid"
 
 import { localApi } from "./localApi"
+import type {
+  ReadaloudRepairReason,
+  ReadaloudRepairResult,
+} from "./readaloudRepairState"
 
 interface FetchArgs extends BaseFetchArgs {
   serverUuid: UUID
@@ -99,11 +107,16 @@ function requestTag(serverUuid: UUID, requestUuid?: UUID) {
   }
 }
 
+function syncTag(serverUuid: UUID) {
+  return { type: "Syncs" as const, id: serverUuid }
+}
+
 function changedRequest(result: RequestView | undefined, args: RequestKey) {
   return result
     ? [
         requestTag(args.serverUuid),
         requestTag(args.serverUuid, args.requestUuid),
+        syncTag(args.serverUuid),
       ]
     : []
 }
@@ -117,7 +130,7 @@ function recommendationTag(serverUuid: UUID, key?: UUID | "preferences") {
 
 export const serverApi = createApi({
   reducerPath: "serverApi",
-  tagTypes: ["Requests", "RequestConfig", "Recommendations"],
+  tagTypes: ["Requests", "RequestConfig", "Recommendations", "Syncs"],
   async baseQuery(
     args: FetchArgs,
     baseQueryApi,
@@ -367,6 +380,10 @@ export const serverApi = createApi({
         requestTag(serverUuid),
       ],
     }),
+    listSyncs: build.query<{ syncs: ReaderSync[] }, RequestServer>({
+      query: ({ serverUuid }) => ({ url: "/syncs", serverUuid }),
+      providesTags: (_result, _error, { serverUuid }) => [syncTag(serverUuid)],
+    }),
     getRequest: build.query<RequestDetail, RequestKey>({
       query: ({ serverUuid, requestUuid }) => ({
         url: `/requests/${requestUuid}`,
@@ -395,6 +412,7 @@ export const serverApi = createApi({
         result
           ? [
               requestTag(serverUuid),
+              syncTag(serverUuid),
               ...(input.recommendationUuid
                 ? [
                     recommendationTag(serverUuid),
@@ -483,45 +501,65 @@ export const serverApi = createApi({
     listBooks: build.query<BookWithRelations[], { serverUuid: UUID }>({
       query: ({ serverUuid }) => ({ url: "/books", serverUuid }),
     }),
-    getBook: build.query<
-      BookWithRelations,
-      { serverUuid: UUID; bookUuid: UUID }
+    getBook: build.query<BookDetailsView, { serverUuid: UUID; bookUuid: UUID }>(
+      {
+        query: ({ bookUuid, serverUuid }) => ({
+          url: `/books/${bookUuid}`,
+          serverUuid,
+        }),
+        async transformResponse(book: BookDetailsView, _meta, { serverUuid }) {
+          // Callers opening a just-delivered book need its formats in SQLite
+          // before the existing local book screen mounts.
+          await upsertServerBooks([book], serverUuid)
+          return book
+        },
+        async onQueryStarted(
+          { serverUuid, bookUuid },
+          { queryFulfilled, dispatch },
+        ) {
+          const result = await queryFulfilled.catch(() => null)
+          if (!result) return
+          const { data: book } = result
+          dispatch(
+            serverApi.util.updateQueryData(
+              "listBooks",
+              { serverUuid },
+              (draft) => {
+                const draftBookIndex = draft.findIndex(
+                  (book) => book.uuid === bookUuid,
+                )
+                if (draftBookIndex === -1) {
+                  draft.push(book)
+                  return
+                }
+                draft.splice(draftBookIndex, 1, book)
+              },
+            ),
+          )
+          dispatch(localApi.util.invalidateTags(["Books"]))
+        },
+      },
+    ),
+    repairReadaloud: build.mutation<
+      ReadaloudRepairResult,
+      {
+        serverUuid: UUID
+        bookUuid: UUID
+        reason: ReadaloudRepairReason
+        error?: string
+        fingerprint?: string | null
+      }
     >({
-      query: ({ bookUuid, serverUuid }) => ({
-        url: `/books/${bookUuid}`,
+      query: ({ serverUuid, bookUuid, ...body }) => ({
         serverUuid,
+        url: `/books/${bookUuid}/readaloud/repair`,
+        method: "POST",
+        body,
       }),
-      async transformResponse(book: BookWithRelations, _meta, { serverUuid }) {
-        // Callers opening a just-delivered book need its formats in SQLite
-        // before the existing local book screen mounts.
-        await upsertServerBooks([book], serverUuid)
-        return book
-      },
-      async onQueryStarted(
-        { serverUuid, bookUuid },
-        { queryFulfilled, dispatch },
-      ) {
-        const result = await queryFulfilled.catch(() => null)
-        if (!result) return
-        const { data: book } = result
-        dispatch(
-          serverApi.util.updateQueryData(
-            "listBooks",
-            { serverUuid },
-            (draft) => {
-              const draftBookIndex = draft.findIndex(
-                (book) => book.uuid === bookUuid,
-              )
-              if (draftBookIndex === -1) {
-                draft.push(book)
-                return
-              }
-              draft.splice(draftBookIndex, 1, book)
-            },
-          ),
-        )
-        dispatch(localApi.util.invalidateTags(["Books"]))
-      },
+      invalidatesTags: (result, _error, { serverUuid }) =>
+        result?.outcome === "repairing" || result?.outcome === "fixed"
+          ? [syncTag(serverUuid)]
+          : [],
     }),
     updatePosition: build.mutation<
       null,

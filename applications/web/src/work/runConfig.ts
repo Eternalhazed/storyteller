@@ -48,6 +48,7 @@ export const RunConfigSchema = SettingsSchema.pick(
   },
 ).extend({
   language: z.string().nullable(),
+  repairReadaloud: z.literal(true).optional(),
 })
 
 export type RunConfig = z.infer<typeof RunConfigSchema>
