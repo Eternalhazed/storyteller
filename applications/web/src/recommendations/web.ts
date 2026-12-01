@@ -253,25 +253,33 @@ function clip(text: string, length: number): string {
 }
 
 /**
+ * An edition that is the book itself: "Hunting Party (1 of 2) [Dramatized
+ * Adaptation]" is not the novel a page recommends.
+ */
+function fullEdition(work: CatalogWork): boolean {
+  return (
+    work.abridged !== true &&
+    !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title)
+  )
+}
+
+/**
  * The catalog work a page names. Pages and models shorten author names
- * ("K. Wagers"), and an Open Library record has no series, so when the
- * exact lookup misses or finds only an ebook record, the catalog's title
- * search is tried with initials allowed.
+ * ("K. Wagers"), an Open Library record has no series, and the exact lookup
+ * can land on a dramatized edition, so in those cases the catalog's title
+ * search is tried with initials allowed. Null when no full edition is found.
  */
 async function findWork(title: string, author: string) {
   const catalog = getCatalog()
   const exact: CatalogWork | null =
     (await catalog.resolve({ title, authors: [author] }))?.work ?? null
-  if (exact && !exact.key.startsWith("ol:")) return exact
-  // Only an unabridged, single-voice edition: "Hunting Party (1 of 2)
-  // [Dramatized Adaptation]" is not the book the page recommends.
+  if (exact && fullEdition(exact) && !exact.key.startsWith("ol:")) return exact
   const loose = (await catalog.search({ title, limit: 10 })).find(
     (work) =>
-      work.abridged !== true &&
-      !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title) &&
+      fullEdition(work) &&
       sameWorkAllowingInitials(work, { title, authors: [author] }),
   )
-  return loose ?? exact
+  return loose ?? (exact && fullEdition(exact) ? exact : null)
 }
 
 /**

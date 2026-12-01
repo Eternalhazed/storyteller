@@ -966,7 +966,7 @@ describe("web search", () => {
         {
           url: "https://example.org/list",
           title: "Crew lists",
-          text: "The Gates of Rome by Conn Iggulden is a must. A Pale Light in the Black by K. Wagers is crew competence. Hunting Party by E. Moon too.",
+          text: "The Gates of Rome by Conn Iggulden is a must. A Pale Light in the Black by K. Wagers is crew competence. Also Hunting Party by Elizabeth Moon.",
         },
       ]),
     )
@@ -997,7 +997,13 @@ describe("web search", () => {
         0,
         "A Pale Light in the Black by K. Wagers",
       ),
-      strong("Hunting Party", "E. Moon", 0, "Hunting Party by E. Moon too"),
+      // The exact lookup lands on a dramatized edition: not the novel.
+      strong(
+        "Hunting Party",
+        "Elizabeth Moon",
+        0,
+        "Hunting Party by Elizabeth Moon",
+      ),
     ]
     const { picks } = await wish()
     const gates = picks.find((pick) => pick.work.title === "The Gates of Rome")!
