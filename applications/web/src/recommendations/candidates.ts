@@ -11,7 +11,6 @@ import {
 } from "@/catalog/types"
 
 import { referenceDate, sqlTime } from "./clock"
-import { type Proposal } from "./model"
 import {
   type ProfileSeries,
   type ReaderData,
@@ -20,33 +19,22 @@ import {
 } from "./reader"
 import { type Evidence, type Section } from "./types"
 
-export type CandidateOrigin =
-  | "series"
-  | "to_read"
-  | "owned"
-  | "author"
-  | "similar"
-  | "proposal"
-  | "stretch"
-  | "web"
+/** Where a candidate came from: code (series, lists) or the librarian. */
+export type CandidateOrigin = "series" | "to_read" | "owned" | "pick"
 
 export type Candidate = {
   work: CatalogWork
   identity: string
   section: Section
   origin: CandidateOrigin
-  /** Facts about this candidate the reasons may cite. */
+  /** Facts about this candidate its reason rests on. */
   evidence: Evidence[]
   /** The candidate's main series, when it has one in the catalog. */
   series: { catalog: CatalogSeries; position: number } | null
   pill: "new" | "stretch" | null
   note: string | null
-  /** Subtracted before ranking (e.g. Kindle says it may be read already). */
-  softPenalty: number
-  /** Order hint for code-ranked sections, higher first. */
+  /** Order within its section, higher first. */
   prior: number
-  /** Added to the score: independent web sources recommending it. */
-  boost: number
 }
 
 /** Numbered facts for one round; ids are only meaningful within it. */
@@ -71,18 +59,26 @@ function stars(rating: number): string {
   return `${Math.round(rating * 10) / 10}★`
 }
 
+/** A favourite author, as a fact a reason may cite. */
+export function lovedAuthorFact(
+  author: ReaderProfile["lovedAuthors"][number],
+  evidence: EvidenceBook,
+): Evidence {
+  return evidence.add(
+    "loved-author",
+    `${author.name}: ${author.count} book${author.count === 1 ? "" : "s"} read${
+      author.mean ? `, average ${stars(author.mean)}` : ""
+    }`,
+  )
+}
+
 /** Facts about the reader any reason may cite. */
 export function globalEvidence(
   profile: ReaderProfile,
   evidence: EvidenceBook,
 ): void {
   for (const author of profile.lovedAuthors.slice(0, 10)) {
-    evidence.add(
-      "loved-author",
-      `${author.name}: ${author.count} book${author.count === 1 ? "" : "s"} read${
-        author.mean ? `, average ${stars(author.mean)}` : ""
-      }`,
-    )
+    lovedAuthorFact(author, evidence)
   }
   for (const book of profile.lovedBooks.slice(0, 12)) {
     evidence.add(
@@ -101,6 +97,19 @@ export function globalEvidence(
       )
     }
   }
+}
+
+/** What the reader has read of a series, as a fact a reason may cite. */
+export function seriesProgressFact(
+  series: ProfileSeries,
+  evidence: EvidenceBook,
+): Evidence {
+  return evidence.add(
+    "series-progress",
+    `${series.name}: you read ${describePositions(series.readPositions)}${
+      series.meanRating != null ? `, average ${stars(series.meanRating)}` : ""
+    }`,
+  )
 }
 
 function today(): string {
@@ -251,13 +260,7 @@ export async function seriesCandidates(
       !!entry.work.releaseDate &&
       entry.work.releaseDate > lastActivity.slice(0, 10)
     const read = series.readPositions
-    const fact = evidence.add(
-      "series-progress",
-      `${series.name}: you read ${describePositions(read)}${
-        series.meanRating != null ? `, average ${stars(series.meanRating)}` : ""
-      }`,
-    )
-    const items = [fact]
+    const items = [seriesProgressFact(series, evidence)]
     if (fresh && read.length) {
       items.push(
         evidence.add(
@@ -275,8 +278,6 @@ export async function seriesCandidates(
       series: { catalog: catalogSeries, position: entry.position },
       pill: fresh && read.length ? "new" : null,
       note: null,
-      softPenalty: 0,
-      boost: 0,
       prior:
         (series.meanRating ?? 3.5) * 10 +
         (series.state === "following" ? 10 : 0) +
@@ -286,7 +287,7 @@ export async function seriesCandidates(
   return out
 }
 
-function describePositions(positions: number[]): string {
+export function describePositions(positions: number[]): string {
   if (!positions.length) return "some of it"
   const sorted = [...positions].sort((a, b) => a - b)
   const contiguous = sorted.every(
@@ -309,35 +310,35 @@ function recency(at: string | null): number {
 
 /**
  * The catalog key of each series: from a matched history row, else by
- * looking up the reader's latest book in it.
+ * looking up the reader's latest book in it. Lookups run together.
  */
 async function seriesKeys(
   wanted: ProfileSeries[],
   data: ReaderData,
   catalog: Catalog,
 ): Promise<Map<ProfileSeries, string>> {
-  const out = new Map<ProfileSeries, string>()
-  for (const series of wanted) {
-    if (series.key) {
-      out.set(series, series.key)
-      continue
-    }
-    const book = data.books
-      .filter(
-        (each) =>
-          each.series &&
-          normalizeText(each.series.name) === normalizeText(series.name),
-      )
-      .sort((a, b) => (b.series?.position ?? 0) - (a.series?.position ?? 0))[0]
-    if (!book) continue
-    const resolved = await catalog.resolve({
-      title: book.title,
-      authors: book.authors,
-    })
-    const key = primarySeries(resolved?.work.series ?? [], series.name)?.key
-    if (key) out.set(series, key)
-  }
-  return out
+  const found = await Promise.all(
+    wanted.map(async (series): Promise<[ProfileSeries, string] | null> => {
+      if (series.key) return [series, series.key]
+      const book = data.books
+        .filter(
+          (each) =>
+            each.series &&
+            normalizeText(each.series.name) === normalizeText(series.name),
+        )
+        .sort(
+          (a, b) => (b.series?.position ?? 0) - (a.series?.position ?? 0),
+        )[0]
+      if (!book) return null
+      const resolved = await catalog.resolve({
+        title: book.title,
+        authors: book.authors,
+      })
+      const key = primarySeries(resolved?.work.series ?? [], series.name)?.key
+      return key ? [series, key] : null
+    }),
+  )
+  return new Map(found.filter((entry) => entry !== null))
 }
 
 /** Goodreads to-read and books owned elsewhere but not in the library. */
@@ -386,113 +387,7 @@ export async function listCandidates(
       series: null,
       pill: null,
       note: null,
-      softPenalty: 0,
-      boost: 0,
       prior: recency(book.at),
-    })
-  }
-  return out
-}
-
-/** Unread books by authors the reader rates highly. */
-export async function authorCandidates(
-  profile: ReaderProfile,
-  catalog: Catalog,
-  evidence: EvidenceBook,
-): Promise<Candidate[]> {
-  const loved = profile.lovedAuthors
-    .filter((author) => author.mean >= 4.3 && author.count >= 2)
-    .slice(0, 8)
-  const out: Candidate[] = []
-  for (const author of loved) {
-    const works = await catalog.worksByAuthor(author.name, 20)
-    const fact = evidence.add(
-      "loved-author",
-      `${author.name}: ${author.count} books read, average ${stars(author.mean)}`,
-    )
-    for (const work of works) {
-      if (
-        !work.authors.some((name) => authorKey(name) === authorKey(author.name))
-      )
-        continue
-      out.push({
-        work,
-        identity: workIdentity(work.title, work.authors),
-        section: "discover",
-        origin: "author",
-        evidence: [fact],
-        series: null,
-        pill: null,
-        note: null,
-        softPenalty: 0,
-        boost: 0,
-        prior: author.mean * 10,
-      })
-    }
-  }
-  return out
-}
-
-/** Works the catalog lists as similar to books the reader loved. */
-export async function similarCandidates(
-  seeds: { key: string; title: string; rating: number | null }[],
-  catalog: Catalog,
-  evidence: EvidenceBook,
-  section: Section,
-  perSeed: number,
-): Promise<Candidate[]> {
-  const out: Candidate[] = []
-  for (const seed of seeds) {
-    const fact = evidence.add(
-      "similar",
-      `Listed by the catalog as similar to ${seed.title}${seed.rating != null ? ` (you rated it ${stars(seed.rating)})` : ""}`,
-    )
-    for (const work of await catalog.similar(seed.key, perSeed)) {
-      out.push({
-        work,
-        identity: workIdentity(work.title, work.authors),
-        section,
-        origin: "similar",
-        evidence: [fact],
-        series: null,
-        pill: null,
-        note: null,
-        softPenalty: 0,
-        boost: 0,
-        prior: 0,
-      })
-    }
-  }
-  return out
-}
-
-/** Model proposals that the catalog confirms; the rest are dropped. */
-export async function verifyProposals(
-  proposals: Proposal[],
-  catalog: Catalog,
-  section: Section,
-  extra: (proposal: Proposal) => Evidence[],
-): Promise<Candidate[]> {
-  const out: Candidate[] = []
-  for (const proposal of proposals) {
-    const resolved = await catalog.resolve({
-      title: proposal.title,
-      authors: [proposal.author],
-    })
-    if (!resolved) continue
-    const stretch = proposal.kind === "stretch"
-    out.push({
-      work: resolved.work,
-      identity: workIdentity(resolved.work.title, resolved.work.authors),
-      section,
-      origin: stretch ? "stretch" : "proposal",
-      evidence: extra(proposal),
-      series: null,
-      pill: stretch ? "stretch" : null,
-      note: null,
-      softPenalty: 0,
-      boost: 0,
-      prior: 0,
     })
   }
   return out
@@ -517,63 +412,95 @@ export type FilterContext = {
   restIgnored: boolean
 }
 
+/** Why a book must not be recommended to this reader. */
+export type Rejection =
+  | "read"
+  | "on_shelf"
+  | "requested"
+  | "turned_down"
+  | "resting"
+  | "unreleased"
+  | "other_language"
+  | "avoided_author"
+  | "avoided_subject"
+  | "ignored_twice"
+
+/** The names a work goes by, for matching it against the reader's books. */
+function namesOf(work: CatalogWork): string[] {
+  return [workIdentity(work.title, work.authors), ...alsoKnownAs(work)]
+}
+
 /**
- * Drop what must never be shown: read, owned, requested, turned down,
+ * Why a book must never be shown: read, owned, requested, turned down,
  * resting, unreleased, not in a language the reader reads, by an author they
- * rate low, or in a subject they avoid. "Probably read" (an estimate) only
- * lowers the score and adds a note.
+ * rate low, or in a subject they avoid. Null when it may be.
+ */
+export function rejection(
+  work: CatalogWork,
+  context: FilterContext,
+): Rejection | null {
+  const { data, profile } = context
+  // "The Lord of the Rings: The Fellowship of the Ring" is the same book
+  // as "The Fellowship of the Ring": check both names.
+  const names = namesOf(work)
+  const book = names
+    .map((name) => data.byIdentity.get(name))
+    .find((each) => !!each)
+  if (book && isRead(book)) return "read"
+  if (book?.inLibrary) return "on_shelf"
+  if (names.some((name) => data.requested.has(name))) return "requested"
+  if (names.some((name) => data.notForMe.has(name))) return "turned_down"
+  const rested = data.restedUntil.get(names[0] ?? "")
+  if (rested && rested > sqlTime()) return "resting"
+  if (!isReleased(work)) return "unreleased"
+  if (!readableLanguage(work)) return "other_language"
+  const author = work.authors[0]
+  if (
+    author &&
+    profile.avoidedAuthors.some(
+      (avoided) => authorKey(avoided.name) === authorKey(author),
+    )
+  ) {
+    return "avoided_author"
+  }
+  const avoidSubjects = context.avoidSubjects.map(normalizeText).filter(Boolean)
+  if (
+    work.subjects.some((subject) =>
+      avoidSubjects.some((avoid) => normalizeText(subject).includes(avoid)),
+    )
+  ) {
+    return "avoided_subject"
+  }
+  if (context.restIgnored && names[0] && data.ignoredTwice.has(names[0])) {
+    return "ignored_twice"
+  }
+  return null
+}
+
+/**
+ * Keep what may be shown, once per book. "Probably read" (an estimate)
+ * only adds a note.
  */
 export function filterCandidates(
   candidates: Candidate[],
   context: FilterContext,
 ): { kept: Candidate[]; ignoredTwice: string[] } {
-  const { data, profile } = context
-  const avoided = new Set(
-    profile.avoidedAuthors.map((author) => authorKey(author.name)),
-  )
-  const avoidSubjects = context.avoidSubjects.map(normalizeText).filter(Boolean)
-  const now = sqlTime()
   const kept: Candidate[] = []
   const ignoredTwice: string[] = []
   const seen = new Set<string>()
   for (const candidate of candidates) {
-    const { identity, work } = candidate
-    // "The Lord of the Rings: The Fellowship of the Ring" is the same book
-    // as "The Fellowship of the Ring": check both names.
-    const names = [identity, ...alsoKnownAs(work)]
+    const names = namesOf(candidate.work)
     if (names.some((name) => seen.has(name))) continue
-    const book = names
-      .map((name) => data.byIdentity.get(name))
-      .find((each) => !!each)
-    if (book && (isRead(book) || book.inLibrary)) continue
-    if (names.some((name) => data.requested.has(name))) continue
-    if (names.some((name) => data.notForMe.has(name))) continue
-    const rested = data.restedUntil.get(identity)
-    if (rested && rested > now) continue
-    if (!isReleased(work) || !readableLanguage(work)) continue
-    if (work.authors[0] && avoided.has(authorKey(work.authors[0]))) continue
-    if (
-      avoidSubjects.length &&
-      work.subjects.some((subject) =>
-        avoidSubjects.some((avoid) => normalizeText(subject).includes(avoid)),
-      )
-    ) {
-      continue
-    }
-    if (context.restIgnored && data.ignoredTwice.has(identity)) {
-      ignoredTwice.push(identity)
-      continue
-    }
+    const rejected = rejection(candidate.work, context)
+    if (rejected === "ignored_twice") ignoredTwice.push(candidate.identity)
+    if (rejected) continue
     for (const name of names) seen.add(name)
-    if (book && book.status === "probably_read") {
-      kept.push({
-        ...candidate,
-        softPenalty: candidate.softPenalty + 15,
-        note: "Might be read on Kindle",
-      })
-      continue
-    }
-    kept.push(candidate)
+    const probably = names.some(
+      (name) => context.data.byIdentity.get(name)?.status === "probably_read",
+    )
+    kept.push(
+      probably ? { ...candidate, note: "Might be read on Kindle" } : candidate,
+    )
   }
   return { kept, ignoredTwice }
 }

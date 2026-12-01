@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto"
 
-import { type z } from "zod"
-
-import { type StructuredCallOptions, type TokenUsage } from "@storyteller/xray"
+import { type ModelClient } from "@storyteller/xray"
 
 import { type TestDbContext } from "@/__tests__/harness/testDb"
 import { mainTitle, normalizeText, sameWork } from "@/catalog/normalize"
@@ -240,90 +238,198 @@ export class FakeCatalog implements Catalog {
   }
 }
 
-const USAGE: TokenUsage = {
-  inputTokens: 1000,
-  outputTokens: 200,
-  cacheWriteTokens: 0,
-  cacheReadTokens: 0,
+export type ToolCall = { name: string; input: Record<string, unknown> }
+
+/** One request the stand-in model received. */
+export type SeenRequest = {
+  model: string
+  system: string
+  /** The tools it was offered. */
+  tools: string[]
+  /** Every message's text and tool result, in order. */
+  text: string
+}
+
+type Block =
+  | { type: "text"; text: string }
+  | { type: "tool_result"; content: string }
+  | { type: "tool_use" }
+type Params = {
+  model: string
+  system: { text: string }[]
+  tools: { name: string }[]
+  tool_choice?: { type: string }
+  messages: { role: string; content: string | Block[] }[]
+}
+
+/** A book as a librarian tool describes it. */
+type Described = {
+  key?: string
+  title?: string
+  status?: string
+  facts?: string[]
+}
+
+/** The books the tools described so far, in order, each once. */
+export function describedBooks(text: string): Described[] {
+  const out = new Map<string, Described>()
+  const blocks = text.matchAll(
+    /<data name="(?:check_books|similar_books|author_books)">\n([\s\S]*?)\n<\/data>/g,
+  )
+  for (const [, json] of blocks) {
+    for (const book of JSON.parse(json ?? "[]") as Described[]) {
+      if (book.key && !out.has(book.key)) out.set(book.key, book)
+    }
+  }
+  return [...out.values()]
+}
+
+export function answer(fields: Record<string, unknown> = {}): ToolCall {
+  return {
+    name: "answer",
+    input: {
+      reply: "Here you go.",
+      chips: [],
+      show: "nothing",
+      finished: null,
+      picks: [],
+      ...fields,
+    },
+  }
 }
 
 /**
- * A stand-in for the model. Proposes the titles it is given, scores each
- * candidate from `fits` (default 70) citing its first evidence id, and
- * records every prompt.
+ * A stand-in for the model behind the librarian's tool loop. By default it
+ * checks `candidates` (and looks at `authors`' books, and runs `search`
+ * when web search is offered), then picks every book the tools called
+ * available, citing a fact the tools gave. `script` replaces all of that.
  */
-export class FakeModel {
-  prompts: string[] = []
-  proposals: {
-    title: string
-    author: string
-    kind: "new" | "stretch" | "similar"
-  }[] = []
-  fits = new Map<string, number>()
-  /** Set to make the scoring call cite an id that does not exist. */
+export class FakeLibrarian {
+  requests: SeenRequest[] = []
+  candidates: { title: string; author: string | null }[] = []
+  authors: string[] = []
+  search: { objective: string; queries: string[] } | null = null
+  stretch = new Set<string>()
+  /** Titles picked with a basis that does not exist. */
   citeNothing = new Set<string>()
-  ask: unknown = { intent: "unclear", books: [], wish: null }
-  /** The web search plan; no queries means no search. */
-  plan: {
-    objective: string
-    queries: string[]
-    books: { title: string; author: string | null }[]
-  } = { objective: "", queries: [], books: [] }
-  /** Books the extraction reads from the web search's pages. */
-  webBooks: {
-    title: string
-    author: string
-    series: string | null
-    source: number
-    quote: string
-    strength: "strong" | "mention"
-  }[] = []
-  fail = false
-  /** Answer ids the way the real model sometimes does: "c3: Title", "e1: fact". */
+  /** Cite ids the way the real model sometimes does: "e3: a fact". */
   verboseIds = false
+  script: ((step: number, request: SeenRequest) => ToolCall[]) | null = null
+  /** Answer with no tool call at all. */
+  silent = false
+  fail = false
 
-  caller = <T extends z.ZodType>(options: StructuredCallOptions<T>) => {
-    const text = `${options.system}\n${options.user}`
-    this.prompts.push(text)
-    if (this.fail) return Promise.reject(new Error("model down"))
-    let output: unknown
-    if (options.user.includes("Classify it")) {
-      output = this.ask
-    } else if (options.user.includes("Propose:")) {
-      output = { proposals: this.proposals }
-    } else if (options.user.includes("Plan the web search")) {
-      output = this.plan
-    } else if (options.user.includes('<data name="sources">')) {
-      output = { books: this.webBooks }
-    } else {
-      const block =
-        /<data name="candidates">\n([\s\S]*?)\n<\/data>/.exec(
-          options.user,
-        )?.[1] ?? "[]"
-      const candidates = JSON.parse(block) as {
-        id: string
-        title: string
-        evidence: string[]
-      }[]
-      output = {
-        picks: candidates.map((candidate) => ({
-          candidate: this.verboseIds
-            ? `${candidate.id}: ${candidate.title}`
-            : candidate.id,
-          fit: this.fits.get(candidate.title) ?? 70,
-          reason: `Because of ${candidate.title}`,
-          why: `Why ${candidate.title}.`,
-          evidence: this.citeNothing.has(candidate.title)
-            ? ["e999"]
-            : [
-                this.verboseIds
-                  ? (candidate.evidence[0] ?? "e1: a fact")
-                  : (candidate.evidence[0]?.split(":")[0] ?? "e1"),
-              ],
-        })),
-      }
+  get prompts(): string[] {
+    return this.requests.map((each) => `${each.system}\n${each.text}`)
+  }
+
+  readonly client = {
+    messages: { create: (params: Params) => this.create(params) },
+  } as unknown as ModelClient
+
+  private create(params: Params) {
+    const text = params.messages
+      .flatMap(({ content }) =>
+        typeof content === "string"
+          ? [content]
+          : content.flatMap((block) =>
+              block.type === "text"
+                ? [block.text]
+                : block.type === "tool_result"
+                  ? [block.content]
+                  : [],
+            ),
+      )
+      .join("\n")
+    const seen = {
+      model: params.model,
+      system: params.system.map((block) => block.text).join("\n"),
+      tools: params.tools.map((tool) => tool.name),
+      text,
     }
-    return Promise.resolve({ output: output as z.output<T>, usage: USAGE })
+    this.requests.push(seen)
+    if (this.fail) return Promise.reject(new Error("model down"))
+    const step = params.messages.filter(
+      (each) => each.role === "assistant",
+    ).length
+    const calls = this.silent
+      ? []
+      : params.tool_choice?.type === "tool"
+        ? [this.pick(seen)]
+        : this.script
+          ? this.script(step, seen)
+          : this.plan(step, seen)
+    return Promise.resolve({
+      content: calls.length
+        ? calls.map((call, index) => ({
+            type: "tool_use",
+            id: `call-${step}-${index}`,
+            name: call.name,
+            input: call.input,
+          }))
+        : [{ type: "text", text: "Hello." }],
+      stop_reason: calls.length ? "tool_use" : "end_turn",
+      usage: {
+        input_tokens: 1000,
+        output_tokens: 200,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+    })
+  }
+
+  private plan(step: number, seen: SeenRequest): ToolCall[] {
+    if (step > 0) return [this.pick(seen)]
+    const calls: ToolCall[] = []
+    if (this.search && seen.tools.includes("web_search")) {
+      calls.push({ name: "web_search", input: this.search })
+    }
+    if (this.candidates.length) {
+      calls.push({
+        name: "check_books",
+        input: {
+          books: this.candidates.map((each) => ({
+            ...each,
+            series: null,
+            number: null,
+          })),
+        },
+      })
+    }
+    for (const author of this.authors) {
+      calls.push({ name: "author_books", input: { author } })
+    }
+    return calls.length ? calls : [this.pick(seen)]
+  }
+
+  /** Pick every available book, citing the page that names it if any. */
+  private pick(seen: SeenRequest): ToolCall {
+    const pages = [
+      ...seen.text.matchAll(/<data name="web_search">\n([\s\S]*?)\n<\/data>/g),
+    ].flatMap(
+      ([, json]) =>
+        JSON.parse(json ?? "[]") as { fact: string; excerpt: string }[],
+    )
+    const picks = describedBooks(seen.text)
+      .filter(
+        (book) => book.status === "available" || book.status === "household",
+      )
+      .map((book) => {
+        const title = book.title ?? ""
+        const id = this.citeNothing.has(title)
+          ? "e999"
+          : (pages.find((page) => page.excerpt.includes(title))?.fact ??
+            book.facts?.[0] ??
+            "e1")
+        return {
+          key: book.key,
+          reason: `Because of ${title}`,
+          why: `Why ${title}.`,
+          basis: [this.verboseIds ? `${id}: a fact` : id],
+          stretch: this.stretch.has(title),
+        }
+      })
+    return answer({ show: "picks", picks })
   }
 }
 

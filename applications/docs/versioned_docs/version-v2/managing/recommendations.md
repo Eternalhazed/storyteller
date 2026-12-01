@@ -15,14 +15,15 @@ is hidden.
 
 ## Setting it up
 
-| Setting                             | Meaning                                                                                     |
-| ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| Anthropic API key                   | Shared with X-Ray.                                                                          |
-| Recommendation model                | Picks and ranks books and writes the reasons. Default `claude-sonnet-5-5`.                  |
-| Fast recommendation model           | Reads what readers type and helps match imported history. Default `claude-haiku-5-5`.       |
-| Monthly recommendation budget (USD) | Weekly and automatic picks and the reading helper stop for the month once spent. Default 5. |
-| OpenRouter API key                  | Optional. Turns on dictation (the microphone) in the reading helper.                        |
-| Speech model                        | The OpenRouter transcription model for dictation. Default `microsoft/mai-transcribe-2`.     |
+| Setting                             | Meaning                                                                                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Anthropic API key                   | Shared with X-Ray.                                                                                                                                                                         |
+| Recommendation model                | Runs the reading helper and every set of picks: looks books up, checks them against the reader's library and writes the reasons. Default `claude-sonnet-5-5`.                              |
+| Fast recommendation model           | Helps match imported reading history to the catalog. Default `claude-haiku-5-5`.                                                                                                           |
+| Monthly recommendation budget (USD) | Weekly and automatic picks and the reading helper stop for the month once spent. Default 5.                                                                                                |
+| Parallel API key                    | Optional. Lets the reading helper search the web for books readers recommend for what was asked. Searches carry only the reader's own words and the books they named, never their history. |
+| OpenRouter API key                  | Optional. Turns on dictation (the microphone) in the reading helper.                                                                                                                       |
+| Speech model                        | The OpenRouter transcription model for dictation. Default `microsoft/mai-transcribe-2`.                                                                                                    |
 
 Book data comes from public catalogs (Audible's catalog for audiobooks, series
 and similar titles; Open Library for ISBNs and books without an audiobook). No
@@ -37,39 +38,44 @@ work, even once it is.
 - **Ask / Reading helper**, for what the reader wants right now, from the ask
   box at the top of **Discover** (the button in the Home header) or Search when
   nothing in the library matches. Each reader has one conversation per device:
-  coming back within a day picks it up where it
-  was, and after a day of quiet (or **Start over**) it begins fresh. It opens
-  with a few starting points drawn from the reader's own history ("Next in
-  Aubrey-Maturin", "More like Master and Commander", "Start a new series", "I
-  just finished…"), asks at most a short question at a time with tap-to-answer
-  choices, and then acts: it looks up named books, finds picks for what the
-  reader described, or finds what to read after a finished book. It only talks
+  coming back within a day picks it up where it was, and after a day of quiet
+  (or **Start over**) it begins fresh. It opens with a few starting points drawn
+  from the reader's own history ("Next in Aubrey-Maturin", "More like Master and
+  Commander", "Start a new series", "I just finished…"), asks at most a short
+  question at a time with tap-to-answer choices, and then acts: it looks up
+  named books, finds picks for what the reader described, or finds what to read
+  after a finished book. Picks appear in the conversation a few seconds later
+  and also stay under Discover (For what you asked, or Because you finished …).
+  Every pick is a real catalog book the reader has not read, does not have and
+  has not turned down, with its reason and the facts it rests on. It only talks
   about books and never requests anything by itself. Named books come back as
   cards that say what is already true: on your shelf, on your To read, in the
   library (never whose), requested (with its progress), or Get. "The next book"
   of a series is the one after the furthest the reader has read. A title that
   could mean several books asks which one; a title the catalog does not know
-  says so instead of guessing. Follow-ups such as "the second one in that
-  series" work from the cards already shown, and every answer ends with a few
-  next steps to tap.
+  says so instead of guessing. Follow-ups such as "the second one" or "the next
+  in that series" work from the books already shown, and every answer ends with
+  a few next steps to tap.
 - **Dictation**: with an OpenRouter key set, the helper shows a microphone. The
   reader records up to a minute; the server converts it and sends it to the
   speech model, and the text lands in the message box to edit or send.
   Recordings are not stored.
 - **For you** on Home: six to eight picks, hideable in Customize home. **View
   all** opens Discover.
-- **Discover**: picks in three sections (Missing from your series, From your
-  lists, New to you), plus "For what you asked" after the reader steers the
-  picks and "Because you finished …" after they finish a book. Each pick has a
-  short reason and the facts it rests on. Readers can Get, Save, mark it already
-  read, put it off for eight weeks, or turn it down for good. While picks are
-  being found, a progress card shows each step.
+- **Discover**: picks in three sections, plus "For what you asked" after the
+  reader asks the helper and "Because you finished …" after they finish a book.
+  Missing from your series (the next unread book of each series the reader
+  follows) and From your lists (their to-read and owned books) come straight
+  from their history; New to you is chosen by the recommendation model. Each
+  pick has a short reason and the facts it rests on. Readers can Get, Save, mark
+  it already read, put it off for eight weeks, or turn it down for good. While
+  picks are being found, a progress card shows each step.
 - **Preferences**: the reader's defaults for future picks — subjects, series or
   standalone, one or more series lengths, and format — plus history and
   notification settings. Subjects list the reader's own first, then common
-  genres and moods, and readers can add their own. Series length is a preference,
-  never a filter: a strong shorter series still shows, labeled. Use **Ask** for
-  a one-off change of mood without changing these defaults.
+  genres and moods, and readers can add their own. Series length is a
+  preference, never a filter: a strong shorter series still shows, labeled. Use
+  **Ask** for a one-off change of mood without changing these defaults.
 
 ## When picks refresh
 

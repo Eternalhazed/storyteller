@@ -17,8 +17,7 @@ import {
   getRounds,
   preferencesOf,
 } from "@/database/recommendations"
-import { ask } from "@/recommendations/ask"
-import { setModelCallerForTests } from "@/recommendations/model"
+import { setModelClientForTests } from "@/recommendations/model"
 import { loadReaderData } from "@/recommendations/reader"
 import {
   drainRounds,
@@ -37,14 +36,13 @@ import { type InterviewView, type PickView } from "@/recommendations/types"
 import { buildRecommendationsView } from "@/recommendations/views"
 import {
   type WebSearchRequest,
-  isNonfiction,
   setWebSearchForTests,
 } from "@/recommendations/web"
 import { type UUID } from "@/uuid"
 
 import {
   FakeCatalog,
-  FakeModel,
+  FakeLibrarian,
   privateShelf,
   seedLibraryBook,
   seedReader,
@@ -66,7 +64,7 @@ vi.mock("@/recommendations/ai", () => ({
 
 let ctx: TestDbContext
 let catalog: FakeCatalog
-let model: FakeModel
+let model: FakeLibrarian
 let reader: UUID
 let shelf: UUID
 
@@ -131,29 +129,33 @@ beforeEach(() => {
   ctx = setupTestDb()
   catalog = new FakeCatalog()
   setCatalogForTests(catalog)
-  model = new FakeModel()
-  model.proposals = [
-    { title: "Killer of Men", author: "Christian Cameron", kind: "new" },
-    { title: "The Gates of Rome", author: "Conn Iggulden", kind: "new" },
-    { title: "An Invented Book", author: "Nobody Real", kind: "new" },
-    { title: "Le Livre", author: "Jean Auteur", kind: "new" },
-    { title: "Future Book", author: "Pat Later", kind: "new" },
-    { title: "Gardening Basics", author: "Pat Green", kind: "stretch" },
-    { title: "The Hobbit", author: "J. R. R. Tolkien", kind: "stretch" },
+  model = new FakeLibrarian()
+  model.candidates = [
+    { title: "Killer of Men", author: "Christian Cameron" },
+    { title: "The Gates of Rome", author: "Conn Iggulden" },
+    { title: "An Invented Book", author: "Nobody Real" },
+    { title: "Le Livre", author: "Jean Auteur" },
+    { title: "Future Book", author: "Pat Later" },
+    { title: "Gardening Basics", author: "Pat Green" },
+    { title: "The Hobbit", author: "J. R. R. Tolkien" },
   ]
-  setModelCallerForTests(model.caller)
+  model.stretch = new Set(["Gardening Basics", "The Hobbit"])
+  model.authors = ["Marko Kloos"]
+  setModelClientForTests(model.client)
   seedNavalReader()
 })
 
 afterEach(() => {
   setCatalogForTests(null)
-  setModelCallerForTests(undefined)
+  setModelClientForTests(undefined)
+  setWebSearchForTests(undefined)
+  AI.webSearchKey = null
   globalThis.bookRequestPush = undefined
   ctx[Symbol.dispose]()
 })
 
 describe("a full round", () => {
-  it("shows only verified, unread, released books in the reader's language", async () => {
+  it("shows only checked, unread, released books in the reader's language", async () => {
     await round()
     const current = await view()
     const all = current.sections.flatMap((section) => section.picks)
@@ -163,8 +165,11 @@ describe("a full round", () => {
       "series",
       "discover",
     ])
-    // the next unread Aubrey/Maturin book, not one already read
+    // the next unread Aubrey/Maturin book, by code, not one already read
     expect(titles(current.sections[0]!.picks)).toEqual(["HMS Surprise"])
+    expect(current.sections[0]!.picks[0]!.reason).toBe(
+      "Next in Aubrey/Maturin: book 3",
+    )
     expect(shown).toContain("Killer of Men")
     // Kloos's other series starts at book 1
     expect(shown).toContain("Aftershocks")
@@ -178,14 +183,16 @@ describe("a full round", () => {
     ]) {
       expect(shown).not.toContain(absent)
     }
-    expect(
-      all.filter((pick) => pick.pill === "stretch").length,
-    ).toBeLessThanOrEqual(1)
+    expect(all.filter((pick) => pick.pill === "stretch")).toHaveLength(1)
     expect(current.forYou.length).toBeGreaterThan(0)
     for (const pick of all) expect(pick.evidence.length).toBeGreaterThan(0)
+    // Weekly picks never search the web.
+    expect(
+      model.requests.every((each) => !each.tools.includes("web_search")),
+    ).toBe(true)
   })
 
-  it("reads ids the model answers with their text attached", async () => {
+  it("reads fact ids the model answers with their text attached", async () => {
     model.verboseIds = true
     await round()
     const shown = titles((await view()).sections.flatMap((s) => s.picks))
@@ -213,13 +220,12 @@ describe("a full round", () => {
   })
 
   it("shows one edition when the catalog titles another with its series in front", async () => {
-    model.proposals.push({
+    model.candidates.push({
       title: "The Long War: Killer of Men",
       author: "Christian Cameron",
-      kind: "new",
     })
     await round()
-    const shown = titles((await view()).sections.flatMap((s) => s.picks))
+    const shown = titles(await getAllPicks(reader))
     expect(
       shown.filter((title) => title.includes("Killer of Men")),
     ).toHaveLength(1)
@@ -273,12 +279,7 @@ describe("a full round", () => {
     expect(preferencesOf(await getReader(reader)).seriesLength).toEqual([
       "long",
     ])
-    model.proposals.push({
-      title: "First Watch",
-      author: "Jane Harbor",
-      kind: "new",
-    })
-    model.fits.set("First Watch", 95)
+    model.candidates.unshift({ title: "First Watch", author: "Jane Harbor" })
     await round()
     const pick = (await view()).sections
       .flatMap((section) => section.picks)
@@ -287,7 +288,7 @@ describe("a full round", () => {
     expect(pick?.series?.books).toBe(3)
   })
 
-  it("uses an OR brief for multiple lengths and saves them as the reader's usual", async () => {
+  it("tells the librarian several lengths as alternatives and saves them as the reader's usual", async () => {
     await startRound(reader, "tune", {
       answers: { seriesLength: ["medium", "long"], saveAsUsual: true },
     })
@@ -577,10 +578,11 @@ describe("rounds and restarts", () => {
         rating: 5,
       })
     }
-    model.prompts = []
+    model.authors = []
+    model.requests = []
     await round(reader)
     const mine = model.prompts.join("\n")
-    model.prompts = []
+    model.requests = []
     await round(other)
     const theirs = model.prompts.join("\n")
     expect(theirs).toContain("Secret Orchard")
@@ -744,177 +746,35 @@ describe("the schedule", () => {
   })
 })
 
-describe("Ask", () => {
-  it("turns named books into cards, asks about ambiguous titles and admits what it cannot find", async () => {
-    const other = seedReader(ctx, "reader-b")
-    seedLibraryBook(ctx, {
-      title: "Killer of Men",
-      author: "Christian Cameron",
-      shelf: privateShelf(ctx, other),
-    })
-    model.ask = {
-      intent: "get",
-      books: [
-        {
-          title: "The Gates of Rome",
-          author: null,
-          series: null,
-          number: null,
-        },
-        {
-          title: "Killer of Men",
-          author: "Christian Cameron",
-          series: null,
-          number: null,
-        },
-        { title: "The Hobbit", author: null, series: null, number: null },
-        {
-          title: "A Book Nobody Wrote",
-          author: null,
-          series: null,
-          number: null,
-        },
-        { title: "Emperor", author: null, series: "Emperor", number: 2 },
-        { title: "Post Captain", author: null, series: null, number: null },
-      ],
-      wish: null,
-    }
-    const result = await ask(reader, AI, "anything")
-    if (result.intent !== "get") throw new Error(result.intent)
-    expect(result.cards.map((card) => [card.work.title, card.state])).toEqual([
-      ["The Gates of Rome", "get"],
-      ["Killer of Men", "household"],
-      ["The Death of Kings", "get"],
-      ["Post Captain", "on_shelf"],
-    ])
-    expect(result.questions).toHaveLength(1)
-    expect(
-      result.questions[0]!.choices.map((card) => card.work.authors[0]),
-    ).toEqual(["J. R. R. Tolkien", "Someone Else"])
-    expect(result.notFound).toEqual(["A Book Nobody Wrote"])
-    // a household card names no other reader
-    expect(JSON.stringify(result)).not.toContain("reader-b")
-    expect(await getAllPicks(reader)).toEqual([])
-  })
-
-  it("starts an anchored round for a finished book in the library", async () => {
-    model.ask = {
-      intent: "next",
-      books: [
-        { title: "Post Captain", author: null, series: null, number: null },
-      ],
-      wish: null,
-    }
-    const result = await ask(reader, AI, "I just finished Post Captain")
-    if (result.intent !== "next") throw new Error(result.intent)
-    expect(result.anchor.read).toBe(true)
-    await drainRounds()
-    expect((await getRounds(reader))[0]?.trigger).toBe("finished")
-    expect((await getRounds(reader))[0]?.status).toBe("done")
-  })
-})
-
-describe("web search", () => {
-  const PAGES = [
-    {
-      url: "https://www.goodreads.com/topic/ship-crew",
-      title: "Ship and crew science fiction",
-      text: "Try Quarter Share by Nathan Lowell for shipboard life. To Honor You Call Us is Hornblower in space. Endurance by Alfred Lansing is gripping.",
-    },
-    {
-      url: "https://reddit.com/r/printSF/crew",
-      title: "Crew books",
-      text: "Quarter Share is the best crew book I know.",
-    },
-  ]
+describe("web search in rounds", () => {
   let requests: WebSearchRequest[]
-  const strong = (
-    title: string,
-    author: string,
-    source: number,
-    quote: string,
-  ) =>
-    ({
-      title,
-      author,
-      series: null,
-      source,
-      quote,
-      strength: "strong",
-    }) as const
+  const WISH = "Like Master and Commander, but crew life on a spaceship"
 
   beforeEach(() => {
     AI.webSearchKey = "search-key"
     requests = []
     setWebSearchForTests((_key, request) => {
       requests.push(request)
-      return Promise.resolve(PAGES)
+      return Promise.resolve([
+        {
+          url: "https://www.goodreads.com/topic/ship-crew",
+          title: "Ship and crew science fiction",
+          text: "Try Quarter Share by Nathan Lowell for shipboard life.",
+        },
+      ])
     })
-    for (const each of [
+    catalog.works.set(
+      "audible:QS1",
       work("audible:QS1", "Quarter Share", "Nathan Lowell"),
-      work("audible:TH1", "To Honor You Call Us", "H. Paul Honsinger"),
-      work("audible:EN1", "Endurance", "Alfred Lansing", {
-        subjects: ["History", "Exploration"],
-      }),
-      // In the catalog, so only the quote check keeps it out.
-      work("audible:IN1", "Invented Novel", "Nobody Real"),
-    ]) {
-      catalog.works.set(each.key, each)
-    }
-    catalog.similarTo.set("audible:AM1", ["audible:ST1"])
-    model.plan = {
-      objective:
-        "Novels readers recommend after Master and Commander, set in space",
-      queries: ["books like Master and Commander", "spaceship crew novels"],
-      books: [
-        { title: "Master and Commander", author: "Patrick O'Brian" },
-        // Unread, and proposed by the model: named, so never a pick.
-        { title: "Killer of Men", author: "Christian Cameron" },
-      ],
-    }
-    model.webBooks = [
-      strong(
-        "Quarter Share",
-        "Nathan Lowell",
-        0,
-        "Try Quarter Share by Nathan Lowell for shipboard life",
-      ),
-      strong(
-        "Quarter Share",
-        "Nathan Lowell",
-        1,
-        "Quarter Share is the best crew book",
-      ),
-      strong(
-        "To Honor You Call Us",
-        "H. Paul Honsinger",
-        0,
-        "To Honor You Call Us is Hornblower in space",
-      ),
-      // Nonfiction, and a quote no page contains: neither may be shown.
-      strong(
-        "Endurance",
-        "Alfred Lansing",
-        0,
-        "Endurance by Alfred Lansing is gripping",
-      ),
-      strong("Invented Novel", "Nobody Real", 0, "Invented Novel is wonderful"),
-    ]
-    // Familiar picks fit better; web finds still keep two of the first five.
-    model.fits.set("Quarter Share", 55)
-    model.fits.set("To Honor You Call Us", 55)
-    model.fits.set("First Watch", 85)
-  })
-
-  afterEach(() => {
-    AI.webSearchKey = null
-    setWebSearchForTests(undefined)
+    )
+    model.candidates.unshift({
+      title: "Quarter Share",
+      author: "Nathan Lowell",
+    })
   })
 
   async function wish() {
-    const started = await startRound(reader, "wish", {
-      wish: "Like Master and Commander, but crew life on a spaceship",
-    })
+    const started = await startRound(reader, "wish", { wish: WISH })
     await drainRounds()
     const done = (await getRounds(reader)).find(
       (each) => each.uuid === started.uuid,
@@ -925,97 +785,35 @@ describe("web search", () => {
     return { done, picks }
   }
 
-  it("adds web finds that cite their page and keeps two in the first five", async () => {
+  it("cites the page a pick came from and counts the search with the round", async () => {
+    model.search = {
+      objective: "Novels like Master and Commander set aboard a spaceship",
+      queries: ["books like Master and Commander", "spaceship crew novels"],
+    }
     const { done, picks } = await wish()
     expect(done.status).toBe("done")
-    const shown = picks.map((pick) => pick.work.title)
-    expect(shown.slice(0, 5)).toEqual(
-      expect.arrayContaining(["Quarter Share", "To Honor You Call Us"]),
-    )
-    expect(shown).not.toContain("Endurance")
-    expect(shown).not.toContain("Invented Novel")
-    // The named books are not picks; a named book's catalog neighbour is.
-    expect(shown).not.toContain("Master and Commander")
-    expect(shown).not.toContain("Killer of Men")
-    expect(shown).toContain("First Watch")
+    expect(requests).toHaveLength(1)
     const quarter = picks.find((pick) => pick.work.title === "Quarter Share")!
+    expect(quarter.section).toBe("asked")
     expect(quarter.evidence.map((each) => each.text).join("\n")).toContain(
       "goodreads.com",
     )
-    // Agreeing sites rank it above the single-site find of equal fit.
-    expect(shown.indexOf("Quarter Share")).toBeLessThan(
-      shown.indexOf("To Honor You Call Us"),
-    )
-    // Four model calls at 4,000 µ$ each, plus one search.
-    expect(done.costMicrousd).toBe(21_000)
+    // Two model calls at 4,000 µ$ each, plus one search.
+    expect(done.costMicrousd).toBe(13_000)
   })
 
-  it("sends the search only the request, never the reader's history", async () => {
-    await wish()
-    expect(requests).toHaveLength(1)
-    for (const marker of ['<data name="sources">', "Plan the web search"]) {
-      const prompt = model.prompts.find((each) => each.includes(marker))!
-      expect(prompt).not.toContain("Terms of Enlistment")
-      expect(prompt).not.toContain("rated")
+  it("refuses a search that names the reader's history they did not ask about", async () => {
+    model.search = {
+      objective: "Novels like Terms of Enlistment on a ship",
+      queries: ["Marko Kloos read-alikes"],
     }
+    const { done } = await wish()
+    expect(done.status).toBe("done")
+    expect(requests).toEqual([])
+    expect(model.requests[1]?.text).toContain("Not searched")
   })
 
-  it("keeps a web find's sources when another source names the same book, and reads initials", async () => {
-    setWebSearchForTests(() =>
-      Promise.resolve([
-        {
-          url: "https://example.org/list",
-          title: "Crew lists",
-          text: "The Gates of Rome by Conn Iggulden is a must. A Pale Light in the Black by K. Wagers is crew competence. Also Hunting Party by Elizabeth Moon.",
-        },
-      ]),
-    )
-    catalog.works.set(
-      "audible:PL1",
-      work("audible:PL1", "A Pale Light in the Black", "K. B. Wagers"),
-    )
-    // The catalog lists only a dramatized edition: not the recommended book.
-    catalog.works.set(
-      "audible:HP1",
-      work(
-        "audible:HP1",
-        "Hunting Party (1 of 2) [Dramatized Adaptation]",
-        "Elizabeth Moon",
-      ),
-    )
-    model.webBooks = [
-      // Also proposed by the model.
-      strong(
-        "The Gates of Rome",
-        "Conn Iggulden",
-        0,
-        "The Gates of Rome by Conn Iggulden is a must",
-      ),
-      strong(
-        "A Pale Light in the Black",
-        "K. Wagers",
-        0,
-        "A Pale Light in the Black by K. Wagers",
-      ),
-      // The exact lookup lands on a dramatized edition: not the novel.
-      strong(
-        "Hunting Party",
-        "Elizabeth Moon",
-        0,
-        "Hunting Party by Elizabeth Moon",
-      ),
-    ]
-    const { picks } = await wish()
-    const gates = picks.find((pick) => pick.work.title === "The Gates of Rome")!
-    expect(gates.evidence.map((each) => each.text).join("\n")).toContain(
-      "example.org",
-    )
-    const shown = picks.map((pick) => pick.work.title)
-    expect(shown).toContain("A Pale Light in the Black")
-    expect(shown.join("\n")).not.toContain("Hunting Party")
-  })
-
-  it("searches after a finished book only when the reader asked what next", async () => {
+  it("offers search after a finished book only when the reader asked what next", async () => {
     const book = (
       ctx.sqlite
         .prepare(`SELECT uuid FROM book WHERE title = 'Post Captain'`)
@@ -1023,44 +821,22 @@ describe("web search", () => {
     ).uuid
     await startRound(reader, "finished", { anchorBookUuid: book })
     await drainRounds()
-    expect(requests).toEqual([])
     expect(
-      model.prompts.some((each) => each.includes("Plan the web search")),
+      model.requests.some((each) => each.tools.includes("web_search")),
     ).toBe(false)
     await startRound(reader, "finished", {
       anchorBookUuid: book,
       askedByReader: true,
     })
     await drainRounds()
-    expect(requests).toHaveLength(1)
-    const plan = model.prompts.find((each) =>
-      each.includes("Plan the web search"),
-    )!
-    expect(plan).toContain("Post Captain")
-    expect(plan).not.toContain("rated")
-  })
-
-  it("treats Nonfiction subjects as nonfiction", () => {
-    expect(isNonfiction(["Nonfiction", "History"])).toBe(true)
-    expect(isNonfiction(["Non-fiction", "Biography"])).toBe(true)
-    expect(isNonfiction(["Literature & Fiction", "Historical Fiction"])).toBe(
-      false,
-    )
-    expect(isNonfiction(["History", "Historical Fiction"])).toBe(false)
+    expect(model.requests.at(-1)?.tools).toContain("web_search")
   })
 
   it("keeps the round's other picks when the search fails", async () => {
     setWebSearchForTests(() => Promise.reject(new Error("search down")))
+    model.search = { objective: "Crew novels", queries: ["crew novels"] }
     const { done, picks } = await wish()
     expect(done.status).toBe("done")
-    expect(picks.map((pick) => pick.work.title)).not.toContain("Quarter Share")
-    expect(picks.map((pick) => pick.work.title)).toContain("First Watch")
-  })
-
-  it("searches nothing without a key", async () => {
-    AI.webSearchKey = null
-    const { done } = await wish()
-    expect(done.status).toBe("done")
-    expect(requests).toEqual([])
+    expect(picks.map((pick) => pick.work.title)).toContain("Quarter Share")
   })
 })

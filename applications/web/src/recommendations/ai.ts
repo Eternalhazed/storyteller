@@ -2,9 +2,9 @@ import { getSettings } from "@/database/settings"
 
 export type AiConfig = {
   apiKey: string
-  /** Ranks candidates and writes reasons. */
+  /** The Reading helper and every recommendation round. */
   model: string
-  /** Parses text, matches imports. */
+  /** Matches imported reading history to the catalog. */
   fastModel: string
   monthlyBudgetUsd: number
   /** Parallel Search key; web search is off without one. */

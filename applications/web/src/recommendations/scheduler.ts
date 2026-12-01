@@ -16,8 +16,9 @@ import { type UUID } from "@/uuid"
 import { getAiConfig } from "./ai"
 import { EvidenceBook, filterCandidates, seriesCandidates } from "./candidates"
 import { sqlTime as sqlTimeAt } from "./clock"
+import { toPickWork } from "./lookup"
 import { buildProfile, loadReaderData } from "./reader"
-import { recoverInterruptedRounds, startRound, toPickWork } from "./rounds"
+import { recoverInterruptedRounds, startRound } from "./rounds"
 import { budgetSpent } from "./views"
 
 const TICK_MS = 10 * 60_000

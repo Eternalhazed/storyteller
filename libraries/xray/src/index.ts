@@ -8,6 +8,13 @@ export {
   emptyUsage,
 } from "./structured.ts"
 export type { StructuredCallOptions, TokenUsage } from "./structured.ts"
+export { modelTool, runToolLoop } from "./tools.ts"
+export type {
+  AnyModelTool,
+  ModelClient,
+  ModelTool,
+  ToolLoopOptions,
+} from "./tools.ts"
 export {
   STALE_STATE_MESSAGE,
   UnansweredError,

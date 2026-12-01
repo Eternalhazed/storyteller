@@ -261,6 +261,11 @@ export type AskResult =
   | {
       intent: "next"
       round: RoundView | null
+      /**
+       * The round's picks, ready to show. Absent from answers saved by
+       * older versions, whose round was still running.
+       */
+      picks?: PickView[]
       /** The finished book in the reader's library, to offer Mark as read. */
       anchor: {
         bookUuid: UUID | null
@@ -268,7 +273,7 @@ export type AskResult =
         read: boolean
       }
     }
-  | { intent: "wish"; round: RoundView }
+  | { intent: "wish"; round: RoundView; picks?: PickView[] }
   | { intent: "unclear"; message: string }
 
 export type PickOutcome =

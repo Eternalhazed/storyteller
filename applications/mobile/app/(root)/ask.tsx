@@ -305,7 +305,20 @@ function HelperResult({
         />
       )}
       {(result?.intent === "next" || result?.intent === "wish") &&
-        (result.round ? (
+        (result.picks ? (
+          // Picks come with the answer; only older saved answers poll a round.
+          <View className="gap-2">
+            {result.picks.map((pick) => (
+              <PickCard
+                key={pick.uuid}
+                pick={pick}
+                serverUuid={serverUuid}
+                requestsEnabled={cardProps.requestsEnabled}
+                offline={offline}
+              />
+            ))}
+          </View>
+        ) : result.round ? (
           <AskRound
             key={result.round.uuid}
             initial={result.round}

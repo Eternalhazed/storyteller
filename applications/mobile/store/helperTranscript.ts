@@ -5,6 +5,7 @@ import {
 import {
   type AskCard,
   type AskResult,
+  type PickView,
 } from "@storyteller/web/src/recommendations/types"
 
 import type { ConversationEntry } from "./helperConversation"
@@ -16,17 +17,20 @@ const STATE: Record<AskCard["state"], string> = {
   get: "can be requested",
 }
 
-function describeCard({ work, series, state }: AskCard): string {
+function describeBook({ work, series }: AskCard | PickView): string {
   const author = work.authors[0]
   const place = series ?? work.series
   return [
     work.title,
     author && ` by ${author}`,
     place && ` (${place.name}${place.position ? ` #${place.position}` : ""})`,
-    `, ${STATE[state]}`,
   ]
     .filter(Boolean)
     .join("")
+}
+
+function describeCard(card: AskCard): string {
+  return `${describeBook(card)}, ${STATE[card.state]}`
 }
 
 /** What the reader saw under a helper reply, in words the model can use. */
@@ -42,9 +46,17 @@ function shown(result: AskResult | null): string | null {
         ...result.notFound.map((title) => `not found: ${title}`),
       ].join("; ")
     case "next":
-      return `picks for what to read after ${result.anchor.title}`
-    case "wish":
-      return "picks for this request"
+    case "wish": {
+      const what =
+        result.intent === "next"
+          ? `picks for what to read after ${result.anchor.title}`
+          : "picks for this request"
+      // Numbered, so "the second one" means what the reader saw second.
+      const picks = (result.picks ?? []).map(
+        (pick, index) => `${index + 1}. ${describeBook(pick)}`,
+      )
+      return picks.length ? `${what}: ${picks.join("; ")}` : what
+    }
     default:
       return null
   }

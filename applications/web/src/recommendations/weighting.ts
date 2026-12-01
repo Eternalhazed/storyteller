@@ -10,9 +10,6 @@ export function lengthBucket(books: number | null): SeriesLength | null {
   return "long"
 }
 
-/** Starting penalties; the backtest tunes them. */
-export const PENALTIES = { adjacent: 10, far: 25, shape: 15, format: 20 }
-
 export type ShapeInput = {
   /** Main books in the candidate's series; null for a standalone. */
   seriesBooks: number | null
@@ -28,23 +25,20 @@ export type ShapePrefs = {
 }
 
 /**
- * The score to subtract for crossing the reader's series and format
- * preferences, and the label that says so on the card. A crossed pick is
- * never dropped here; it only ranks lower.
+ * The card's label when a pick crosses the reader's series or format
+ * preferences ("Shorter: 3 books"). Preferences never hide a pick; they
+ * are said out loud instead.
  */
-export function preferencePenalty(
+export function preferenceLabel(
   input: ShapeInput,
   prefs: ShapePrefs,
-): { penalty: number; label: string | null } {
+): string | null {
   const bucket = lengthBucket(input.seriesBooks)
-  let penalty = 0
   const labels: string[] = []
 
   if (bucket === null && prefs.seriesShape === "series") {
-    penalty += PENALTIES.shape
     labels.push("Standalone")
   } else if (bucket !== null && prefs.seriesShape === "standalone") {
-    penalty += PENALTIES.shape
     labels.push(`Part of a series: ${input.seriesBooks} books`)
   }
 
@@ -55,16 +49,13 @@ export function preferencePenalty(
     !prefs.seriesLength.includes(bucket)
   ) {
     const rank = SERIES_LENGTHS.indexOf(bucket)
-    let nearest = Infinity
     let shorter = false
     let longer = false
     for (const preferred of prefs.seriesLength) {
       const difference = rank - SERIES_LENGTHS.indexOf(preferred)
-      nearest = Math.min(nearest, Math.abs(difference))
       shorter ||= difference < 0
       longer ||= difference > 0
     }
-    penalty += nearest === 1 ? PENALTIES.adjacent : PENALTIES.far
     const label =
       shorter && longer
         ? "Between preferred lengths"
@@ -74,12 +65,9 @@ export function preferencePenalty(
     labels.push(`${label}: ${input.seriesBooks} books`)
   }
 
-  if (prefs.needsAudio && !input.hasAudio) {
-    penalty += PENALTIES.format
-    labels.push("Ebook only")
-  }
+  if (prefs.needsAudio && !input.hasAudio) labels.push("Ebook only")
 
-  return { penalty, label: labels.length ? labels.join(" · ") : null }
+  return labels.length ? labels.join(" · ") : null
 }
 
 export type Rankable = {
@@ -114,23 +102,6 @@ export function applyDiversity<T extends Rankable>(
     if (item.seriesKey) taken.series.add(item.seriesKey)
     if (item.stretch) taken.stretch = true
   }
-  return out
-}
-
-/**
- * `rest` and `lane` merged best first, except that lane items scoring too
- * low for the first `within` places are moved to the end of them.
- */
-export function withLane<T extends { score: number }>(
-  rest: T[],
-  lane: T[],
-  within: number,
-): T[] {
-  const merged = [...rest, ...lane].sort((a, b) => b.score - a.score)
-  const late = lane.filter((item) => merged.indexOf(item) >= within)
-  if (!late.length) return merged
-  const out = merged.filter((item) => !late.includes(item))
-  out.splice(Math.max(0, within - late.length), 0, ...late)
   return out
 }
 

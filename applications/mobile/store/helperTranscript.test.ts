@@ -1,7 +1,9 @@
 import { type HelperTurn } from "@storyteller/web/src/recommendations/helper"
+import { type PickView } from "@storyteller/web/src/recommendations/types"
+import { type UUID } from "@storyteller/web/src/uuid"
 import { describe, expect, test } from "vitest"
 
-import { helperHistory } from "./helperTranscript"
+import { helperHistory, helperHistoryText } from "./helperTranscript"
 
 const lookup: HelperTurn = {
   reply: "I'll look that up.",
@@ -49,6 +51,51 @@ describe("helper history", () => {
       role: "reader",
       text: "No, the second one in that series",
     })
+  })
+
+  test("numbers the picks a reply showed, so “the second one” is the second", () => {
+    const card = lookup.result?.intent === "get" ? lookup.result.cards[0] : null
+    if (!card) throw new Error("fixture")
+    const pick = (title: string, author: string, index: number): PickView => ({
+      uuid: `0000000${index}-0000-0000-0000-000000000000` as UUID,
+      roundUuid: "00000000-0000-0000-0000-000000000009" as UUID,
+      section: "asked",
+      work: { ...card.work, title, authors: [author], series: null },
+      reason: "",
+      why: "",
+      evidence: [],
+      label: null,
+      pill: null,
+      note: null,
+      series: null,
+      anchorTitle: null,
+      state: "new",
+      requestUuid: null,
+    })
+    const turn: HelperTurn = {
+      reply: "Two for you.",
+      chips: [],
+      result: {
+        intent: "wish",
+        round: {
+          uuid: "00000000-0000-0000-0000-000000000009" as UUID,
+          trigger: "wish",
+          kind: "full",
+          status: "done",
+          stage: null,
+          error: null,
+          createdAt: "2026-12-01T00:00:00Z",
+          finishedAt: "2026-12-01T00:00:00Z",
+        },
+        picks: [
+          pick("Quarter Share", "Nathan Lowell", 1),
+          pick("Killer of Men", "Christian Cameron", 2),
+        ],
+      },
+    }
+    expect(helperHistoryText(turn)).toBe(
+      "Two for you.\n[Shown: picks for this request: 1. Quarter Share by Nathan Lowell; 2. Killer of Men by Christian Cameron]",
+    )
   })
 
   test("stays within the server's message limits", () => {
