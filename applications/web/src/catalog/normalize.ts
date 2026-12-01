@@ -109,6 +109,19 @@ export function isFullEdition(work: {
   )
 }
 
+const FICTION =
+  /(?<!non-?)fiction|fantasy|novel|thriller|mystery|romance|horror|stories|literature/i
+const NONFICTION =
+  /^(history|biograph|memoir|politics|science|business|health|religion|travel|sports|education|relationships|money|computers|home|true crime|non-?fiction)/i
+
+/** Catalog subjects that say nonfiction and nothing that says fiction. */
+export function isNonfiction(subjects: string[]): boolean {
+  return (
+    !subjects.some((subject) => FICTION.test(subject)) &&
+    subjects.some((subject) => NONFICTION.test(subject))
+  )
+}
+
 type SeriesRefLike = { key: string; name: string; position: number | null }
 
 /**

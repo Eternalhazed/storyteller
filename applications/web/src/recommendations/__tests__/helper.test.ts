@@ -440,7 +440,19 @@ describe("Reading helper", () => {
 })
 
 describe("the librarian's tools", () => {
-  it("checks catalog books against the reader: read, shelved, foreign, unreleased, later in a series", async () => {
+  it("checks catalog books against the reader: read, shelved, foreign, unreleased, nonfiction, later in a series", async () => {
+    const universe = fakeUniverse()
+    setCatalogForTests(
+      new FakeCatalog({
+        ...universe,
+        works: [
+          ...universe.works,
+          work("audible:VB1", "The Voyage of the Beagle", "Charles Darwin", {
+            subjects: ["History", "Science & Engineering"],
+          }),
+        ],
+      }),
+    )
     seedHistory()
     const shelf = privateShelf(ctx, reader)
     seedLibraryBook(ctx, {
@@ -461,6 +473,7 @@ describe("the librarian's tools", () => {
       { title: "Le Livre", author: "Jean Auteur" },
       { title: "Future Book", author: "Pat Later" },
       { title: "Ballistic", author: "Marko Kloos" },
+      { title: "The Voyage of the Beagle", author: "Charles Darwin" },
     ]
     model.script = (step) =>
       step === 0
@@ -481,6 +494,7 @@ describe("the librarian's tools", () => {
       ["Post Captain", "read"],
       ["Killer of Men", "on_shelf"],
       ["Aftershocks", "available"],
+      ["The Voyage of the Beagle", "nonfiction"],
     ])
     // Unreleased and other-language editions are not offered at all.
     for (const asked of [

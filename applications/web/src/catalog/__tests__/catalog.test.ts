@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { setupTestDb, type TestDbContext } from "@/__tests__/harness/testDb"
 import { getCatalog, setCatalogForTests } from "@/catalog"
+import { isNonfiction } from "@/catalog/normalize"
 
 import products from "./fixtures/audible-products.json"
 import relationships from "./fixtures/audible-series.json"
@@ -379,4 +380,15 @@ it("expires negative entries after one day and product hits after 30 days", asyn
   expect(fetch.mock.calls[2]?.[0].searchParams.get("asins")).toBe(
     "B002UZI17C,0000000000",
   )
+})
+
+it("tells nonfiction from novels by their subjects", () => {
+  expect(isNonfiction(["History", "Biographies & Memoirs"])).toBe(true)
+  expect(isNonfiction(["Science & Engineering", "Nature"])).toBe(true)
+  // A history subject alongside a fiction one is a historical novel.
+  expect(isNonfiction(["History", "Historical Fiction"])).toBe(false)
+  expect(isNonfiction(["Literature & Fiction", "History"])).toBe(false)
+  expect(isNonfiction(["Science Fiction & Fantasy"])).toBe(false)
+  // Nothing either way: not a reason to turn a book down.
+  expect(isNonfiction([])).toBe(false)
 })
