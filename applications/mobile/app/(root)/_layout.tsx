@@ -109,6 +109,15 @@ export default function ModalLayout() {
       <Stack.Screen name="author/[uuid]" />
       <Stack.Screen name="series/index" />
       <Stack.Screen
+        name="activity"
+        options={{
+          headerShown: true,
+          headerShadowVisible: false,
+          title: "Book activity",
+          ...javaScriptBackButton(),
+        }}
+      />
+      <Stack.Screen
         name="request/index"
         options={{
           headerShown: true,

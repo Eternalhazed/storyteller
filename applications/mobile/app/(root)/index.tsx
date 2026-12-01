@@ -23,7 +23,6 @@ import { ContinueReading } from "@/components/ContinueReading"
 import { HomeRecommendations } from "@/components/HomeRecommendations"
 import { HomeRequests } from "@/components/HomeRequests"
 import { LooksFinishedCard } from "@/components/LooksFinishedCard"
-import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { Shelf } from "@/components/Shelf"
 import { Group } from "@/components/ui/Group"
 import { Button } from "@/components/ui/button"
@@ -238,7 +237,7 @@ export default function Home() {
       </Group>
       <ScrollView
         className="pl-safe-or-6 pr-safe w-full"
-        contentContainerClassName="gap-6"
+        contentContainerClassName="pb-safe-or-8 gap-6"
         ref={scrollViewRef}
         refreshControl={
           <RefreshControl
@@ -329,10 +328,7 @@ export default function Home() {
             </Text>
           </View>
         )}
-        {/* Spacer for the miniplayer */}
-        <View className="h-40 w-full" />
       </ScrollView>
-      <MiniPlayerWidget />
     </View>
   )
 }

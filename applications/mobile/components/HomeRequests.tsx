@@ -2,14 +2,15 @@ import { skipToken } from "@reduxjs/toolkit/query"
 import type { RequestView } from "@storyteller/web/src/requests/http"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 import { Image } from "expo-image"
+import { Link } from "expo-router"
 import {
   BookOpen,
   ChevronRight,
   Download,
   RotateCcw,
 } from "lucide-react-native"
-import { useCallback, useEffect, useRef, useState } from "react"
-import { Pressable, ScrollView, View } from "react-native"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { Pressable, View } from "react-native"
 
 import type { Server } from "@/database/servers"
 import { useRequestsEnabled } from "@/hooks/useBookRequests"
@@ -42,7 +43,6 @@ import {
 } from "./homeRequestActivity"
 import { homeSyncStatus } from "./homeRequestStatus"
 import { Button } from "./ui/button"
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog"
 import { Icon } from "./ui/icon"
 import { Text } from "./ui/text"
 
@@ -215,7 +215,7 @@ function HomeSyncSummary({
 }: {
   server: Server
   sync: ReaderSync
-  onNavigate: () => void
+  onNavigate?: () => void
 }) {
   const dispatch = useAppDispatch()
   const args = { serverUuid: server.uuid, bookUuid: sync.bookUuid }
@@ -286,13 +286,24 @@ function HomeSyncSummary({
   )
 }
 
-export function HomeRequests({ focused }: { focused: boolean }) {
+type ActivityItem = ReturnType<typeof mergeHomeRequestActivity<Server>>[number]
+
+/**
+ * Polls each signed-in account's open requests and narration syncs while
+ * `focused`, and renders `children` with them merged into one list.
+ */
+function BookActivityFeed({
+  focused,
+  children,
+}: {
+  focused: boolean
+  children: (items: ActivityItem[]) => ReactNode
+}) {
   const foreground = useIsNotBackground()
   const { currentData: servers } = useListServersQuery()
   const [byAccount, setByAccount] = useState<
     ReadonlyMap<string, ServerActivity>
   >(() => new Map())
-  const [open, setOpen] = useState(false)
   const reportActivity = useCallback<ReportActivity>(
     (account, requests, syncs) => {
       setByAccount((previous) => {
@@ -313,10 +324,6 @@ export function HomeRequests({ focused }: { focused: boolean }) {
     const current = byAccount.get(accountKey(server))
     return mergeHomeRequestActivity(server, current?.requests, current?.syncs)
   })
-  const activity = getHomeRequestActivity(items)
-  useEffect(() => {
-    if (!focused || items.length === 0) setOpen(false)
-  }, [focused, items.length])
 
   return (
     <>
@@ -328,90 +335,113 @@ export function HomeRequests({ focused }: { focused: boolean }) {
           reportActivity={reportActivity}
         />
       ))}
-      {activity && (
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Pressable
-              className="border-border bg-card active:bg-accent mr-3 flex-row items-center gap-2 rounded-xl border p-2"
-              accessibilityRole="button"
-              accessibilityLabel={`Open book activity. ${activity.summary}`}
-            >
-              <View className="shrink-0 flex-row items-center">
-                {activity.covers.map((item, index) => (
-                  <View
-                    key={`${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`}
-                    className={
-                      index === 0
-                        ? "z-20 h-12 w-8"
-                        : index === 1
-                          ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
-                          : "border-card -ml-2 h-10 w-7 rounded border"
-                    }
-                  >
-                    {"request" in item ? (
-                      <RequestCover bookUuid={item.request.bookUuid} />
-                    ) : (
-                      <SyncCover
-                        coverPath={item.sync.coverPath}
-                        server={item.server}
-                      />
-                    )}
-                  </View>
-                ))}
-              </View>
-              <View className="min-w-0 flex-1 gap-1">
-                <Text
-                  className="text-sm font-medium"
-                  numberOfLines={1}
-                  ellipsizeMode="middle"
-                >
-                  {activity.heading}
-                </Text>
-                <Text className="text-muted-foreground text-xs">
-                  {activity.label}
-                </Text>
-                {activity.percent !== undefined && (
-                  <HomeStripProgress
-                    label={activity.label}
-                    percent={activity.percent}
-                  />
-                )}
-              </View>
-              <Icon
-                as={ChevronRight}
-                size={16}
-                className="text-muted-foreground"
-              />
-            </Pressable>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogTitle>Book activity</DialogTitle>
-            <ScrollView
-              className="max-h-[60vh]"
-              contentContainerClassName="gap-2"
-            >
-              {items.map((item) =>
-                "request" in item ? (
-                  <RequestSummary
-                    key={`${accountKey(item.server)}:request:${item.request.uuid}`}
-                    request={item.request}
-                    serverUuid={item.server.uuid}
-                    home
-                    onNavigate={() => setOpen(false)}
-                  />
-                ) : (
-                  <HomeSyncSummary
-                    key={`${accountKey(item.server)}:sync:${item.sync.bookUuid}`}
-                    sync={item.sync}
-                    server={item.server}
-                    onNavigate={() => setOpen(false)}
-                  />
-                ),
-              )}
-            </ScrollView>
-          </DialogContent>
-        </Dialog>
-      )}
+      {children(items)}
     </>
+  )
+}
+
+/** Home's one-line strip; it opens the Book activity screen. */
+export function HomeRequests({ focused }: { focused: boolean }) {
+  return (
+    <BookActivityFeed focused={focused}>
+      {(items) => {
+        const activity = getHomeRequestActivity(items)
+        return (
+          activity && (
+            <Link href="/activity" asChild>
+              <Pressable
+                className="border-border bg-card active:bg-accent mr-3 flex-row items-center gap-2 rounded-xl border p-2"
+                accessibilityRole="link"
+                accessibilityLabel={`Open book activity. ${activity.summary}`}
+              >
+                <View className="shrink-0 flex-row items-center">
+                  {activity.covers.map((item, index) => (
+                    <View
+                      key={`${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`}
+                      className={
+                        index === 0
+                          ? "z-20 h-12 w-8"
+                          : index === 1
+                            ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
+                            : "border-card -ml-2 h-10 w-7 rounded border"
+                      }
+                    >
+                      {"request" in item ? (
+                        <RequestCover bookUuid={item.request.bookUuid} />
+                      ) : (
+                        <SyncCover
+                          coverPath={item.sync.coverPath}
+                          server={item.server}
+                        />
+                      )}
+                    </View>
+                  ))}
+                </View>
+                <View className="min-w-0 flex-1 gap-1">
+                  <Text
+                    className="text-sm font-medium"
+                    numberOfLines={1}
+                    ellipsizeMode="middle"
+                  >
+                    {activity.heading}
+                  </Text>
+                  <Text className="text-muted-foreground text-xs">
+                    {activity.label}
+                  </Text>
+                  {activity.percent !== undefined && (
+                    <HomeStripProgress
+                      label={activity.label}
+                      percent={activity.percent}
+                    />
+                  )}
+                </View>
+                <Icon
+                  as={ChevronRight}
+                  size={16}
+                  className="text-muted-foreground"
+                />
+              </Pressable>
+            </Link>
+          )
+        )
+      }}
+    </BookActivityFeed>
+  )
+}
+
+/**
+ * Every request and narration sync in progress, as a full screen: each row's
+ * native menu and the list's scrolling work as on any other screen.
+ */
+export function BookActivity({ focused }: { focused: boolean }) {
+  return (
+    <BookActivityFeed focused={focused}>
+      {(items) =>
+        items.length ? (
+          <View className="gap-2">
+            {items.map((item) =>
+              "request" in item ? (
+                <RequestSummary
+                  key={`${accountKey(item.server)}:request:${item.request.uuid}`}
+                  request={item.request}
+                  serverUuid={item.server.uuid}
+                  home
+                />
+              ) : (
+                <HomeSyncSummary
+                  key={`${accountKey(item.server)}:sync:${item.sync.bookUuid}`}
+                  sync={item.sync}
+                  server={item.server}
+                />
+              ),
+            )}
+          </View>
+        ) : (
+          <Text className="text-muted-foreground">
+            Nothing is downloading or syncing right now.
+          </Text>
+        )
+      }
+    </BookActivityFeed>
   )
 }
