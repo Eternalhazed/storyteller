@@ -8,6 +8,7 @@ import {
 } from "./audible"
 import {
   canonicalAuthor,
+  isFullEdition,
   mainTitle,
   sameWork,
   titleWithoutSubtitle,
@@ -43,7 +44,9 @@ async function findTitle(
   const authors = new Set(query.authors.map(canonicalAuthor).filter(Boolean))
   for (const author of authors) {
     const candidates = await search({ title, author })
-    const match = candidates.find((candidate) => sameWork(candidate, query))
+    const matches = candidates.filter((candidate) => sameWork(candidate, query))
+    // The book itself before a dramatized or abridged edition of it.
+    const match = matches.find(isFullEdition) ?? matches[0]
     if (match) return match
   }
   return null

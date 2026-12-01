@@ -95,6 +95,20 @@ export function sameWorkAllowingInitials(a: WorkName, b: WorkName): boolean {
   return a.authors.some((x) => b.authors.some((y) => samePerson(x, y)))
 }
 
+/**
+ * An edition that is the book itself, not an abridgement or a dramatized
+ * or multi-part adaptation ("Hunting Party (1 of 2) [Dramatized Adaptation]").
+ */
+export function isFullEdition(work: {
+  title: string
+  abridged: boolean | null
+}): boolean {
+  return (
+    work.abridged !== true &&
+    !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title)
+  )
+}
+
 type SeriesRefLike = { key: string; name: string; position: number | null }
 
 /**

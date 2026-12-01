@@ -268,6 +268,21 @@ describe("composite catalog", () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it("resolves to the book itself before a dramatized edition of it", async () => {
+    const dramatized = {
+      ...postCaptain,
+      asin: "0000000009",
+      title: "Post Captain (1 of 2) [Dramatized Adaptation]",
+    }
+    mockCatalog(() => ({ products: [dramatized, postCaptain] }))
+    expect(
+      await getCatalog().resolve({
+        title: "Post Captain",
+        authors: ["Patrick O'Brian"],
+      }),
+    ).toMatchObject({ work: { key: "audible:B002UZI17C" } })
+  })
+
   it("falls back to Open Library only accepting a matching title and author", async () => {
     const sameTitleWrongAuthor = {
       ...postCaptain,

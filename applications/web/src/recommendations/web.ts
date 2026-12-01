@@ -4,6 +4,7 @@ import { type TokenUsage, addUsage, emptyUsage } from "@storyteller/xray"
 
 import { getCatalog } from "@/catalog"
 import {
+  isFullEdition,
   mainTitle,
   normalizeText,
   sameWorkAllowingInitials,
@@ -253,17 +254,6 @@ function clip(text: string, length: number): string {
 }
 
 /**
- * An edition that is the book itself: "Hunting Party (1 of 2) [Dramatized
- * Adaptation]" is not the novel a page recommends.
- */
-function fullEdition(work: CatalogWork): boolean {
-  return (
-    work.abridged !== true &&
-    !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title)
-  )
-}
-
-/**
  * The catalog work a page names. Pages and models shorten author names
  * ("K. Wagers"), an Open Library record has no series, and the exact lookup
  * can land on a dramatized edition, so in those cases the catalog's title
@@ -273,13 +263,15 @@ async function findWork(title: string, author: string) {
   const catalog = getCatalog()
   const exact: CatalogWork | null =
     (await catalog.resolve({ title, authors: [author] }))?.work ?? null
-  if (exact && fullEdition(exact) && !exact.key.startsWith("ol:")) return exact
+  if (exact && isFullEdition(exact) && !exact.key.startsWith("ol:")) {
+    return exact
+  }
   const loose = (await catalog.search({ title, limit: 10 })).find(
     (work) =>
-      fullEdition(work) &&
+      isFullEdition(work) &&
       sameWorkAllowingInitials(work, { title, authors: [author] }),
   )
-  return loose ?? (exact && fullEdition(exact) ? exact : null)
+  return loose ?? (exact && isFullEdition(exact) ? exact : null)
 }
 
 /**
