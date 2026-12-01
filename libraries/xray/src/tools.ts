@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk"
-import { z } from "zod"
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod"
+import type { z } from "zod"
 
 import {
   StructuredCallError,
@@ -35,7 +36,7 @@ export interface ToolLoopOptions<F extends z.ZodType> {
   tools: AnyModelTool[]
   /** The tool whose call ends the loop; its validated input is the answer. */
   finish: Omit<ModelTool<F>, "run">
-  /** Model calls at most; the last one must call `finish`. */
+  /** Model calls at most; the last one gives the answer. */
   maxSteps?: number
   maxTokens?: number
   client?: ModelClient
@@ -43,15 +44,17 @@ export interface ToolLoopOptions<F extends z.ZodType> {
 
 const CACHE = { type: "ephemeral" } as const
 
+/**
+ * Strict tools: the model's input always fits the schema's shape. Limits the
+ * schema cannot express (lengths, counts) are still checked on arrival.
+ */
 function toolParam(tool: Omit<AnyModelTool, "run">): Anthropic.Tool {
-  const { $schema: _, ...schema } = z.toJSONSchema(tool.schema) as Record<
-    string,
-    unknown
-  >
   return {
     name: tool.name,
     description: tool.description,
-    input_schema: schema as Anthropic.Tool.InputSchema,
+    input_schema: zodOutputFormat(tool.schema)
+      .schema as Anthropic.Tool.InputSchema,
+    strict: true,
   }
 }
 
@@ -63,10 +66,12 @@ function problemText(error: z.ZodError): string {
 }
 
 /**
- * Let a Claude model call tools until it calls `finish`. Every step must
- * call a tool; inputs are validated, and an invalid one goes back to the
- * model as an error to correct. The system prompt and tools are cached, and
- * so is the conversation so far at each step.
+ * Let a Claude model call tools until it calls `finish`. Inputs are
+ * validated, and an invalid one goes back to the model as an error to
+ * correct. Newer models cannot be forced to call a tool, so when the model
+ * replies in prose instead, or the last step comes, it is asked for the
+ * answer as structured output in `finish`'s shape. The system prompt and
+ * tools are cached, and so is the conversation so far at each step.
  */
 export async function runToolLoop<F extends z.ZodType>(
   options: ToolLoopOptions<F>,
@@ -80,17 +85,20 @@ export async function runToolLoop<F extends z.ZodType>(
   const messages: Anthropic.MessageParam[] = [
     { role: "user", content: [{ type: "text", text: options.user }] },
   ]
+  let wrapUp = false
 
   for (let step = 1; step <= maxSteps; step++) {
+    const last = wrapUp || step === maxSteps
     const response = await client.messages.create({
       model: options.model,
-      max_tokens: options.maxTokens ?? 3000,
+      // Thinking counts against this too.
+      max_tokens: options.maxTokens ?? 8000,
       system: [{ type: "text", text: options.system, cache_control: CACHE }],
       tools: params,
-      tool_choice:
-        step === maxSteps
-          ? { type: "tool", name: options.finish.name }
-          : { type: "any" },
+      tool_choice: last ? { type: "none" } : { type: "auto" },
+      ...(last && {
+        output_config: { format: zodOutputFormat(options.finish.schema) },
+      }),
       messages: withCacheMark(messages),
     })
     addUsage(usage, {
@@ -99,14 +107,24 @@ export async function runToolLoop<F extends z.ZodType>(
       cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
       cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
     })
+    if (last) {
+      return {
+        answer: structuredAnswer(options.finish.schema, response, usage),
+        usage,
+        steps: step,
+      }
+    }
+
     const calls = response.content.filter(
       (block): block is Anthropic.ToolUseBlock => block.type === "tool_use",
     )
     if (!calls.length) {
-      throw new StructuredCallError(
-        `the model stopped without a tool call (${response.stop_reason ?? "unknown"})`,
-        usage,
+      messages.push(
+        { role: "assistant", content: response.content },
+        { role: "user", content: [{ type: "text", text: ANSWER_NOW }] },
       )
+      wrapUp = true
+      continue
     }
 
     const results: Anthropic.ToolResultBlockParam[] = []
@@ -134,6 +152,37 @@ export async function runToolLoop<F extends z.ZodType>(
     )
   }
   throw new StructuredCallError("the model never gave an answer", usage)
+}
+
+const ANSWER_NOW = "Give your answer now."
+
+/** The answer a step without tools returned as JSON text. */
+function structuredAnswer<F extends z.ZodType>(
+  schema: F,
+  response: Anthropic.Message,
+  usage: TokenUsage,
+): z.output<F> {
+  const text = response.content.find((block) => block.type === "text")
+  if (response.stop_reason !== "end_turn" || !text) {
+    throw new StructuredCallError(
+      `the model stopped early (${response.stop_reason ?? "unknown"})`,
+      usage,
+    )
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(text.text)
+  } catch {
+    throw new StructuredCallError("the answer was not JSON", usage)
+  }
+  const parsed = schema.safeParse(json)
+  if (!parsed.success) {
+    throw new StructuredCallError(
+      `the answer did not fit: ${problemText(parsed.error)}`,
+      usage,
+    )
+  }
+  return parsed.data
 }
 
 async function runCall(

@@ -354,11 +354,10 @@ describe("Reading helper", () => {
   })
 
   it("charges the usage of a failed answer", async () => {
+    // A reply in prose, then a structured answer that is not JSON.
     model.silent = true
-    await expect(send("Try a new series")).rejects.toThrow(
-      "without a tool call",
-    )
-    expect(await spentMicroUsdSince("2000-01-01")).toBe(CALL_MICRO_USD)
+    await expect(send("Try a new series")).rejects.toThrow("not JSON")
+    expect(await spentMicroUsdSince("2000-01-01")).toBe(2 * CALL_MICRO_USD)
   })
 
   it("has no side effects for an off-topic message and never injects a second reader’s history", async () => {

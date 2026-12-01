@@ -5,7 +5,9 @@ import { StructuredCallError } from "./structured.ts"
 import { type ModelClient, modelTool, runToolLoop } from "./tools.ts"
 
 type Request = {
-  tool_choice: { type: string; name?: string }
+  tool_choice: { type: string }
+  tools: { name: string; strict?: boolean }[]
+  output_config?: { format?: { type: string } }
   system: { cache_control?: unknown }[]
   messages: {
     role: string
@@ -18,21 +20,28 @@ type Request = {
   }[]
 }
 
-/** A model that makes the given tool calls, one list per step. */
-function scripted(steps: { name: string; input: unknown }[][]) {
+/**
+ * A model that answers each step in turn: a list of tool calls, or text
+ * (prose, or JSON when asked for structured output).
+ */
+function scripted(steps: ({ name: string; input: unknown }[] | string)[]) {
   const requests: Request[] = []
   const client = {
     messages: {
       create: (request: Request) => {
-        requests.push(structuredClone(request))
-        const calls = steps[requests.length - 1] ?? steps.at(-1) ?? []
+        // As sent: JSON, so the format's parse function drops away.
+        requests.push(JSON.parse(JSON.stringify(request)) as Request)
+        const step = steps[requests.length - 1] ?? steps.at(-1) ?? []
         return Promise.resolve({
-          content: calls.map((call, index) => ({
-            type: "tool_use",
-            id: `call-${requests.length}-${index}`,
-            ...call,
-          })),
-          stop_reason: "tool_use",
+          content:
+            typeof step === "string"
+              ? [{ type: "text", text: step }]
+              : step.map((call, index) => ({
+                  type: "tool_use",
+                  id: `call-${requests.length}-${index}`,
+                  ...call,
+                })),
+          stop_reason: typeof step === "string" ? "end_turn" : "tool_use",
           usage: { input_tokens: 100, output_tokens: 10 },
         })
       },
@@ -100,21 +109,28 @@ describe("runToolLoop", () => {
     })
   })
 
-  it("caches the prompt and the newest turn, and forces the answer on the last step", async () => {
+  it("caches the prompt and the newest turn, and asks for a structured answer on the last step", async () => {
     const { client, requests } = scripted([
       [{ name: "echo", input: { word: "one" } }],
-      [{ name: "answer", input: { text: "done" } }],
+      '{"text":"done"}',
     ])
-    await runToolLoop({
+    const result = await runToolLoop({
       ...base,
       tools: [echo([])],
       finish,
       client,
       maxSteps: 2,
     })
+    expect(result.answer).toEqual({ text: "done" })
     expect(requests.map((each) => each.tool_choice)).toEqual([
-      { type: "any" },
-      { type: "tool", name: "answer" },
+      { type: "auto" },
+      { type: "none" },
+    ])
+    expect(requests[0]!.output_config).toBeUndefined()
+    expect(requests[1]!.output_config?.format?.type).toBe("json_schema")
+    expect(requests[0]!.tools.map((tool) => [tool.name, tool.strict])).toEqual([
+      ["echo", true],
+      ["answer", true],
     ])
     for (const request of requests) {
       expect(request.system[0]?.cache_control).toEqual({ type: "ephemeral" })
@@ -125,8 +141,30 @@ describe("runToolLoop", () => {
     }
   })
 
+  it("asks for the answer in shape when the model replies in prose", async () => {
+    const { client, requests } = scripted([
+      "Here is what I found: done.",
+      '{"text":"done"}',
+    ])
+    const result = await runToolLoop({
+      ...base,
+      tools: [echo([])],
+      finish,
+      client,
+    })
+    expect(result).toMatchObject({ answer: { text: "done" }, steps: 2 })
+    expect(requests[1]!.tool_choice).toEqual({ type: "none" })
+    expect(requests[1]!.messages.at(-1)!.content[0]).toMatchObject({
+      type: "text",
+      text: "Give your answer now.",
+    })
+  })
+
   it("reports what a loop that never answers spent", async () => {
-    const { client } = scripted([[{ name: "echo", input: { word: "again" } }]])
+    const { client } = scripted([
+      [{ name: "echo", input: { word: "again" } }],
+      "I could not decide.",
+    ])
     const failure = runToolLoop({
       ...base,
       tools: [echo([])],

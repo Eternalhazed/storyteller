@@ -262,6 +262,13 @@ type Params = {
   messages: { role: string; content: string | Block[] }[]
 }
 
+const USAGE_PER_CALL = {
+  input_tokens: 1000,
+  output_tokens: 200,
+  cache_creation_input_tokens: 0,
+  cache_read_input_tokens: 0,
+}
+
 /** A book as a librarian tool describes it. */
 type Described = {
   key?: string
@@ -352,13 +359,26 @@ export class FakeLibrarian {
     const step = params.messages.filter(
       (each) => each.role === "assistant",
     ).length
+    if (params.tool_choice?.type === "none") {
+      // Asked for the answer as structured output, not a tool call.
+      return Promise.resolve({
+        content: [
+          {
+            type: "text",
+            text: this.silent
+              ? "Hello."
+              : JSON.stringify(this.pick(seen).input),
+          },
+        ],
+        stop_reason: "end_turn",
+        usage: USAGE_PER_CALL,
+      })
+    }
     const calls = this.silent
       ? []
-      : params.tool_choice?.type === "tool"
-        ? [this.pick(seen)]
-        : this.script
-          ? this.script(step, seen)
-          : this.plan(step, seen)
+      : this.script
+        ? this.script(step, seen)
+        : this.plan(step, seen)
     return Promise.resolve({
       content: calls.length
         ? calls.map((call, index) => ({
@@ -369,12 +389,7 @@ export class FakeLibrarian {
           }))
         : [{ type: "text", text: "Hello." }],
       stop_reason: calls.length ? "tool_use" : "end_turn",
-      usage: {
-        input_tokens: 1000,
-        output_tokens: 200,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
-      },
+      usage: USAGE_PER_CALL,
     })
   }
 
