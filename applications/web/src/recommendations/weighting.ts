@@ -117,6 +117,23 @@ export function applyDiversity<T extends Rankable>(
   return out
 }
 
+/**
+ * `rest` and `lane` merged best first, except that lane items scoring too
+ * low for the first `within` places are moved to the end of them.
+ */
+export function withLane<T extends { score: number }>(
+  rest: T[],
+  lane: T[],
+  within: number,
+): T[] {
+  const merged = [...rest, ...lane].sort((a, b) => b.score - a.score)
+  const late = lane.filter((item) => merged.indexOf(item) >= within)
+  if (!late.length) return merged
+  const out = merged.filter((item) => !late.includes(item))
+  out.splice(Math.max(0, within - late.length), 0, ...late)
+  return out
+}
+
 export type DiversityState = {
   identities: Set<string>
   authors: Map<string, number>

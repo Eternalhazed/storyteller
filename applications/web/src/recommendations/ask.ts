@@ -1,8 +1,8 @@
 import { getCatalog } from "@/catalog"
 import {
-  authorKey,
   mainTitle,
   normalizeText,
+  surnameKey,
   workIdentity,
 } from "@/catalog/normalize"
 import { type CatalogSeries, type CatalogWork } from "@/catalog/types"
@@ -170,14 +170,6 @@ async function seriesBook(
   }
 }
 
-function surname(author: string | undefined): string {
-  return (
-    authorKey(author ?? "")
-      .split(" ")
-      .at(-1) ?? ""
-  )
-}
-
 /**
  * The book a typed title names. With an author, the catalog must agree on
  * both. Without one, a single work by that title is the answer; several
@@ -206,7 +198,9 @@ async function titleBook(book: AskParse["books"][number]): Promise<Found> {
   const exact = hits.filter((work) => mainTitle(work.title) === wanted)
   // Editions under one surname are one book ("Rafael" and "Raphael"
   // Sabatini, or a full-cast edition listing its adapter second).
-  const surnames = new Set(exact.map((work) => surname(work.authors[0])))
+  const surnames = new Set(
+    exact.map((work) => surnameKey(work.authors[0] ?? "")),
+  )
   const [only] = exact
   if (only && surnames.size === 1) {
     return { kind: "card", work: only, series: null }
@@ -328,6 +322,7 @@ export async function recommendationsAfterBook(
     await clearFinishWindow(userId).catch(() => undefined)
     const round = await startRound(userId, "finished", {
       anchorBookUuid: mine.bookUuid,
+      askedByReader: true,
     })
     return { intent: "next", round: toRoundView(round), anchor: mine }
   }

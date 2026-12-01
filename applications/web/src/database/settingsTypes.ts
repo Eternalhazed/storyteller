@@ -279,6 +279,7 @@ export const ENCRYPTED_SETTING_KEYS = [
   "deepgramApiKey",
   "xrayAnthropicApiKey",
   "openRouterApiKey",
+  "parallelApiKey",
   "ctcServerApiKey",
   "hardcoverApiToken",
 ] as const
@@ -356,6 +357,8 @@ export const SettingsSchema = z.object({
   recommendationModel: z.string().trim().min(1),
   recommendationFastModel: z.string().trim().min(1),
   recommendationMonthlyBudgetUsd: z.number().min(0),
+  // Optional web search for recommendations
+  parallelApiKey: z.string().nullable(),
   // Reading Helper dictation (independent of audiobook transcription)
   openRouterApiKey: z.string().nullable(),
   speechModel: z.string().trim().min(1),
@@ -488,6 +491,8 @@ export const SETTINGS_DEFAULTS = {
   recommendationModel: "claude-sonnet-5-5",
   recommendationFastModel: "claude-haiku-5-5",
   recommendationMonthlyBudgetUsd: 5,
+  // Matches the default seeded by migration 136_recommendation_web_search.sql.
+  parallelApiKey: null,
   // Match the defaults seeded by migration 133_helper.sql.
   openRouterApiKey: null,
   speechModel: "microsoft/mai-transcribe-2",

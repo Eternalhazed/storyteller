@@ -1,4 +1,5 @@
 import {
+  StructuredCallError,
   type TokenUsage,
   addUsage,
   costMicroUsd,
@@ -6,7 +7,12 @@ import {
 } from "@storyteller/xray"
 
 import { getCatalog } from "@/catalog"
-import { primarySeries, seriesFamily, workIdentity } from "@/catalog/normalize"
+import {
+  mainTitle,
+  primarySeries,
+  seriesFamily,
+  workIdentity,
+} from "@/catalog/normalize"
 import { type CatalogWork } from "@/catalog/types"
 import { getBook } from "@/database/books"
 import {
@@ -60,9 +66,16 @@ import {
   normalizeSeriesLengths,
 } from "./types"
 import {
+  SEARCH_COST_MICRO_USD,
+  planSearch,
+  searchWeb,
+  webCandidates,
+} from "./web"
+import {
   applyDiversity,
   newDiversityState,
   preferencePenalty,
+  withLane,
 } from "./weighting"
 
 /** What started a round, stored with it. */
@@ -72,6 +85,11 @@ export type RoundInput = {
   anchorBookUuid?: UUID
   /** Set on the automatic retry of a round a restart interrupted. */
   retryOf?: UUID
+  /**
+   * The reader asked what to read after the anchor book. The automatic
+   * round after a finished book never searches the web.
+   */
+  askedByReader?: boolean
 }
 
 /** Picks below this fit are not worth a card (the model writes no reason for them). */
@@ -86,6 +104,12 @@ const SECTION_LIMITS: Record<Section, number> = {
   discover: 6,
 }
 const DAY_MS = 86_400_000
+/** Web finds that keep a place among the first five of an asked section. */
+const WEB_LANE = 2
+const WEB_LANE_WITHIN = 5
+
+/** What a round spends outside the model, in millionths of a dollar. */
+type Spend = { searchMicroUsd: number }
 
 export class RoundError extends Error {
   constructor(message: string) {
@@ -355,6 +379,117 @@ async function anchorOf(
   }
 }
 
+function skipped(step: string, error: unknown, usage: TokenUsage): void {
+  if (error instanceof StructuredCallError) addUsage(usage, error.usage)
+  logger.warn({
+    msg: `Recommendation ${step} skipped`,
+    error: error instanceof Error ? error.message : String(error),
+  })
+}
+
+/** What `lookFurther` adds: candidates, and the books the request named. */
+type Further = { candidates: Candidate[]; named: Set<string> }
+
+/**
+ * What the books the reader names and the open web add to a round that
+ * answers a request. Neighbours of each named book come from the catalog;
+ * with a search key set, so do the books web pages recommend for it. Never
+ * fails the round: on any error the round keeps its other sources.
+ */
+async function lookFurther(
+  ai: AiConfig,
+  brief: Brief,
+  data: ReaderData,
+  evidence: EvidenceBook,
+  section: Section,
+  usage: TokenUsage,
+  spend: Spend,
+  seedNamedBooks: boolean,
+): Promise<Further> {
+  const catalog = getCatalog()
+  const candidates: Candidate[] = []
+  const named = new Set<string>()
+  let plan
+  try {
+    const planned = await planSearch(ai, brief)
+    addUsage(usage, planned.usage)
+    plan = planned.plan
+  } catch (error) {
+    skipped("search plan", error, usage)
+    return { candidates, named }
+  }
+  try {
+    for (const book of plan.books) {
+      const work = book.author
+        ? (await catalog.resolve({ title: book.title, authors: [book.author] }))
+            ?.work
+        : (await catalog.search({ title: book.title, limit: 5 })).find(
+            (each) => mainTitle(each.title) === mainTitle(book.title),
+          )
+      if (!work) continue
+      const identity = workIdentity(work.title, work.authors)
+      named.add(identity)
+      if (!seedNamedBooks) continue
+      const neighbours = await similarCandidates(
+        [
+          {
+            key: work.key,
+            title: work.title,
+            rating: data.byIdentity.get(identity)?.rating ?? null,
+          },
+        ],
+        catalog,
+        evidence,
+        section,
+        8,
+      )
+      // Ahead of neighbours of the reader's general favourites.
+      candidates.push(
+        ...neighbours.map((candidate) => ({ ...candidate, prior: 1 })),
+      )
+    }
+  } catch (error) {
+    skipped("named-book seeds", error, usage)
+  }
+  if (!ai.webSearchKey || !plan.objective || !plan.queries.length) {
+    return { candidates, named }
+  }
+  try {
+    spend.searchMicroUsd += SEARCH_COST_MICRO_USD
+    const { findings, usage: used } = await searchWeb(
+      ai,
+      ai.webSearchKey,
+      brief,
+      plan,
+    )
+    addUsage(usage, used)
+    candidates.push(
+      ...(await webCandidates(findings, evidence, section, named)),
+    )
+  } catch (error) {
+    skipped("web search", error, usage)
+  }
+  return { candidates, named }
+}
+
+/**
+ * The round's request on its own, for the web search: no saved
+ * preferences and no ratings, only what the reader asked this time.
+ */
+function requestBrief(
+  brief: Brief,
+  answers: InterviewAnswers | undefined,
+): Brief {
+  return {
+    ...brief,
+    seriesShape: "either",
+    seriesLength: [],
+    favorSubjects: answers?.subjects ?? [],
+    avoidSubjects: answers?.avoidSubjects ?? [],
+    anchor: brief.anchor && { ...brief.anchor, rating: null },
+  }
+}
+
 /** Gather candidates for the round's kind. */
 async function gather(
   round: RoundRow,
@@ -364,6 +499,7 @@ async function gather(
   prefs: RecommendationPreferences,
   evidence: EvidenceBook,
   usage: TokenUsage,
+  spend: Spend,
 ): Promise<{
   candidates: Candidate[]
   brief: Brief
@@ -383,7 +519,13 @@ async function gather(
     )
     .map((book) => `${book.title} — ${book.authors[0] ?? ""}`)
 
-  const candidates: Candidate[] = []
+  const request = requestBrief(brief, round.input.answers)
+  // Series continuations first, then what the request found on the web and
+  // from the books it names, then the rest: filtering keeps the first copy
+  // of a book, so a web find keeps its sources and boost.
+  const first: Candidate[] = []
+  const rest: Candidate[] = []
+  let further: Promise<Further> | null = null
 
   if (round.kind === "anchored") {
     if (!anchor)
@@ -392,122 +534,175 @@ async function gather(
       "finished",
       `You finished ${anchor.title}${anchor.rating != null ? ` and rated it ${anchor.rating}★` : ""}`,
     )
-    if (anchor.seriesName) {
-      const next = await seriesCandidates(
+    further =
+      ai.webSearchKey && round.input.askedByReader
+        ? lookFurther(
+            ai,
+            request,
+            data,
+            evidence,
+            "finished",
+            usage,
+            spend,
+            false,
+          )
+        : null
+    try {
+      if (anchor.seriesName) {
+        const next = await seriesCandidates(
+          profile,
+          data,
+          catalog,
+          evidence,
+          (series) => series.name === anchor.seriesName,
+        )
+        for (const candidate of next) {
+          first.push({
+            ...candidate,
+            section: "finished",
+            evidence: [...candidate.evidence, fact],
+            prior: 1000,
+          })
+        }
+      }
+      if (anchor.work) {
+        rest.push(
+          ...(await similarCandidates(
+            [
+              {
+                key: anchor.work.key,
+                title: anchor.title,
+                rating: anchor.rating,
+              },
+            ],
+            catalog,
+            evidence,
+            "finished",
+            15,
+          )),
+        )
+      }
+      const { proposals, usage: used } = await proposeBooks(
+        ai,
+        profile,
+        brief,
+        { new: 0, stretch: 0, similar: 15 },
+        exclude,
+      )
+      addUsage(usage, used)
+      await setRoundStage(round.uuid, "verifying")
+      rest.push(
+        ...(await verifyProposals(proposals, catalog, "finished", () => [
+          fact,
+        ])),
+      )
+    } catch (error) {
+      // Let the search finish so what it spent is counted with the round.
+      await further
+      throw error
+    }
+    const found = await further
+    return {
+      candidates: [...first, ...(found?.candidates ?? []), ...rest],
+      brief,
+      anchorTitle: anchor.title,
+    }
+  }
+
+  const section = (natural: Section): Section => (asked ? "asked" : natural)
+  if (asked && goal !== "continue") {
+    further = lookFurther(
+      ai,
+      request,
+      data,
+      evidence,
+      "asked",
+      usage,
+      spend,
+      true,
+    )
+  }
+  try {
+    if (!asked || goal === "continue" || goal === null || goal === "surprise") {
+      for (const candidate of await seriesCandidates(
         profile,
         data,
         catalog,
         evidence,
-        (series) => series.name === anchor.seriesName,
-      )
-      for (const candidate of next) {
-        candidates.push({
-          ...candidate,
-          section: "finished",
-          evidence: [...candidate.evidence, fact],
-          prior: 1000,
-        })
+      )) {
+        first.push({ ...candidate, section: section("series") })
       }
     }
-    if (anchor.work) {
-      candidates.push(
-        ...(await similarCandidates(
-          [
-            {
-              key: anchor.work.key,
-              title: anchor.title,
-              rating: anchor.rating,
-            },
-          ],
+    if (!asked || goal !== "continue") {
+      for (const candidate of await listCandidates(data, catalog, evidence)) {
+        rest.push({ ...candidate, section: section("lists") })
+      }
+      for (const candidate of await authorCandidates(
+        profile,
+        catalog,
+        evidence,
+      )) {
+        rest.push({ ...candidate, section: section("discover") })
+      }
+      const seeds = data.books
+        .flatMap((book) =>
+          book.catalogKey && (book.rating ?? 0) >= 4.5
+            ? [
+                {
+                  key: book.catalogKey,
+                  title: book.title,
+                  rating: book.rating,
+                  at: book.at,
+                },
+              ]
+            : [],
+        )
+        .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))
+        .slice(0, 3)
+      for (const candidate of await similarCandidates(
+        seeds,
+        catalog,
+        evidence,
+        "discover",
+        8,
+      )) {
+        rest.push({ ...candidate, section: section("discover") })
+      }
+      const { proposals, usage: used } = await proposeBooks(
+        ai,
+        profile,
+        brief,
+        { new: asked ? 20 : 18, stretch: asked ? 0 : 3, similar: 0 },
+        exclude,
+      )
+      addUsage(usage, used)
+      await setRoundStage(round.uuid, "verifying")
+      rest.push(
+        ...(await verifyProposals(
+          proposals,
           catalog,
-          evidence,
-          "finished",
-          15,
+          section("discover"),
+          () => [],
         )),
       )
+    } else {
+      await setRoundStage(round.uuid, "verifying")
     }
-    const { proposals, usage: used } = await proposeBooks(
-      ai,
-      profile,
-      brief,
-      { new: 0, stretch: 0, similar: 15 },
-      exclude,
-    )
-    addUsage(usage, used)
-    await setRoundStage(round.uuid, "verifying")
-    candidates.push(
-      ...(await verifyProposals(proposals, catalog, "finished", () => [fact])),
-    )
-    return { candidates, brief, anchorTitle: anchor.title }
+  } catch (error) {
+    // Let the search finish so what it spent is counted with the round.
+    await further
+    throw error
   }
-
-  const section = (natural: Section): Section => (asked ? "asked" : natural)
-  if (!asked || goal === "continue" || goal === null || goal === "surprise") {
-    for (const candidate of await seriesCandidates(
-      profile,
-      data,
-      catalog,
-      evidence,
-    )) {
-      candidates.push({ ...candidate, section: section("series") })
-    }
+  const found = await further
+  const named = found?.named ?? new Set<string>()
+  return {
+    // The books the reader asked for more like are not picks themselves.
+    candidates: [...first, ...(found?.candidates ?? []), ...rest].filter(
+      (candidate) => !named.has(candidate.identity),
+    ),
+    brief,
+    anchorTitle: null,
   }
-  if (!asked || goal !== "continue") {
-    for (const candidate of await listCandidates(data, catalog, evidence)) {
-      candidates.push({ ...candidate, section: section("lists") })
-    }
-    for (const candidate of await authorCandidates(
-      profile,
-      catalog,
-      evidence,
-    )) {
-      candidates.push({ ...candidate, section: section("discover") })
-    }
-    const seeds = data.books
-      .flatMap((book) =>
-        book.catalogKey && (book.rating ?? 0) >= 4.5
-          ? [
-              {
-                key: book.catalogKey,
-                title: book.title,
-                rating: book.rating,
-                at: book.at,
-              },
-            ]
-          : [],
-      )
-      .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))
-      .slice(0, 3)
-    for (const candidate of await similarCandidates(
-      seeds,
-      catalog,
-      evidence,
-      "discover",
-      8,
-    )) {
-      candidates.push({ ...candidate, section: section("discover") })
-    }
-    const { proposals, usage: used } = await proposeBooks(
-      ai,
-      profile,
-      brief,
-      { new: asked ? 20 : 18, stretch: asked ? 0 : 3, similar: 0 },
-      exclude,
-    )
-    addUsage(usage, used)
-    await setRoundStage(round.uuid, "verifying")
-    candidates.push(
-      ...(await verifyProposals(
-        proposals,
-        catalog,
-        section("discover"),
-        () => [],
-      )),
-    )
-  } else {
-    await setRoundStage(round.uuid, "verifying")
-  }
-  return { candidates, brief, anchorTitle: null }
 }
 
 /** Keep the most promising candidates for the one scoring call. */
@@ -524,6 +719,7 @@ function shortlist(candidates: Candidate[]): Candidate[] {
     ...byOrigin("author", 6),
     ...byOrigin("similar", 6),
     ...byOrigin("stretch", 2),
+    ...byOrigin("web", 8),
     ...byOrigin("proposal", 18),
   ]
   return picked.slice(0, MAX_CANDIDATES)
@@ -534,6 +730,7 @@ export async function runRound(uuid: UUID): Promise<void> {
   const round = await getRound(uuid)
   if (!round || round.status !== "running") return
   const usage = emptyUsage()
+  const spend: Spend = { searchMicroUsd: 0 }
   const ai = await getAiConfig()
   try {
     if (!ai) throw new RoundError("Recommendations need an Anthropic API key")
@@ -558,6 +755,7 @@ export async function runRound(uuid: UUID): Promise<void> {
       prefs,
       evidence,
       usage,
+      spend,
     )
 
     const placed = await placeInSeries(gathered.candidates, getCatalog(), data)
@@ -614,6 +812,8 @@ export async function runRound(uuid: UUID): Promise<void> {
       authors: string[]
       seriesKey: string | null
       stretch: boolean
+      /** Score lost to the reader's series and format preferences. */
+      penalty: number
     }
     const scored: Scored[] = []
     const dropped = { noEvidence: 0, lowFit: 0, unknown: 0 }
@@ -660,6 +860,7 @@ export async function runRound(uuid: UUID): Promise<void> {
           fit -
           penalty -
           candidate.softPenalty +
+          candidate.boost +
           (candidate.section === "finished" ? candidate.prior / 100 : 0),
         reason: score.reason.slice(0, 140),
         why: score.why.slice(0, 1000),
@@ -674,6 +875,7 @@ export async function runRound(uuid: UUID): Promise<void> {
           return name ? seriesFamily(name) : null
         })(),
         stretch: candidate.origin === "stretch",
+        penalty,
       })
     }
 
@@ -687,11 +889,29 @@ export async function runRound(uuid: UUID): Promise<void> {
     const placedPicks: NewPick[] = []
     for (const section of order) {
       const inSection = scored.filter((item) => item.section === section)
-      for (const [index, item] of applyDiversity(
-        inSection,
-        SECTION_LIMITS[section],
+      // Up to two web finds that fit and match the reader's preferences
+      // keep a place among the first five of an answer to a request, even
+      // when familiar picks score higher.
+      const lane =
+        section === "asked" || section === "finished"
+          ? applyDiversity(
+              inSection.filter(
+                (item) => item.origin === "web" && item.penalty === 0,
+              ),
+              WEB_LANE,
+              taken,
+            )
+          : []
+      const rest = applyDiversity(
+        inSection.filter((item) => !lane.includes(item)),
+        SECTION_LIMITS[section] - lane.length,
         taken,
-      ).entries()) {
+      )
+      for (const item of withLane(
+        rest,
+        lane,
+        Math.min(WEB_LANE_WITHIN, SECTION_LIMITS[section]),
+      )) {
         placedPicks.push({
           workKey: item.work.key,
           workIdentity: item.identity,
@@ -709,7 +929,6 @@ export async function runRound(uuid: UUID): Promise<void> {
           series: toPickSeries(item),
           anchorTitle: section === "finished" ? gathered.anchorTitle : null,
         })
-        void index
       }
     }
 
@@ -721,7 +940,7 @@ export async function runRound(uuid: UUID): Promise<void> {
     await completeRound(uuid, round.userId, placedPicks, {
       model: ai.model,
       ...usage,
-      costMicroUsd: costMicroUsd(ai.model, usage),
+      costMicroUsd: costMicroUsd(ai.model, usage) + spend.searchMicroUsd,
     })
     if (ignoredTwice.length) await restIgnored(round.userId, ignoredTwice)
     if (
@@ -765,7 +984,7 @@ export async function runRound(uuid: UUID): Promise<void> {
     if (ai) {
       await recordRoundCost(uuid, {
         model: ai.model,
-        costMicroUsd: costMicroUsd(ai.model, usage),
+        costMicroUsd: costMicroUsd(ai.model, usage) + spend.searchMicroUsd,
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
       })

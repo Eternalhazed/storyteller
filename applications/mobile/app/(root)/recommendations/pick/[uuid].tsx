@@ -4,9 +4,10 @@ import {
   type PickView,
   type ReaderPickState,
 } from "@storyteller/web/src/recommendations/types"
+import * as Linking from "expo-linking"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { useEffect, useState } from "react"
-import { Pressable, View } from "react-native"
+import { Alert, Pressable, View } from "react-native"
 
 import {
   PickBadges,
@@ -22,7 +23,9 @@ import {
   blocksCachedRecommendations,
   useRecommendationConfig,
 } from "@/hooks/useRecommendations"
+import { logger } from "@/logger"
 import {
+  goodreadsReviewsUrl,
   recommendationLength,
   recommendationsHref,
   resolvedWorkHref,
@@ -42,6 +45,25 @@ const REASONS: readonly (readonly [NotForMeReason, string])[] = [
 const RATINGS = ["1", "2", "3", "4", "5"].map(
   (rating) => [rating, `${rating} ★`] as const,
 )
+
+function GoodreadsLink({ work }: { work: PickView["work"] }) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => {
+        Linking.openURL(goodreadsReviewsUrl(work)).catch(() => {
+          logger.error("Failed to open Goodreads")
+          Alert.alert(
+            "Could not open Goodreads",
+            "Check that a browser can open web links, then try again.",
+          )
+        })
+      }}
+    >
+      <Text className="text-primary text-sm">Reviews on Goodreads</Text>
+    </Pressable>
+  )
+}
 
 function PickDetails({
   pick,
@@ -125,23 +147,28 @@ function PickDetails({
           <Text className="text-muted-foreground italic">{pick.note}</Text>
         )}
       </View>
-      {pick.work.description && (
+      {pick.work.description ? (
         <View className="gap-2">
           <Text variant="h4">About this book</Text>
           <Text numberOfLines={aboutOpen ? undefined : 4}>
             {pick.work.description}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setAboutOpen((open) => !open)
-            }}
-          >
-            <Text className="text-primary text-sm">
-              {aboutOpen ? "Less" : "More"}
-            </Text>
-          </Pressable>
+          <View className="flex-row flex-wrap gap-x-4 gap-y-2">
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setAboutOpen((open) => !open)
+              }}
+            >
+              <Text className="text-primary text-sm">
+                {aboutOpen ? "Less" : "More"}
+              </Text>
+            </Pressable>
+            {aboutOpen && <GoodreadsLink work={pick.work} />}
+          </View>
         </View>
+      ) : (
+        <GoodreadsLink work={pick.work} />
       )}
       {offline && (
         <Text className="text-muted-foreground">

@@ -35,6 +35,11 @@ import { setPickState } from "@/recommendations/state"
 import { bookStatusChanged } from "@/recommendations/triggers"
 import { type InterviewView, type PickView } from "@/recommendations/types"
 import { buildRecommendationsView } from "@/recommendations/views"
+import {
+  type WebSearchRequest,
+  isNonfiction,
+  setWebSearchForTests,
+} from "@/recommendations/web"
 import { type UUID } from "@/uuid"
 
 import {
@@ -44,6 +49,7 @@ import {
   seedLibraryBook,
   seedReader,
   statusUuid,
+  work,
 } from "./fixtures"
 
 const AI = {
@@ -51,6 +57,7 @@ const AI = {
   model: "claude-sonnet-5-5",
   fastModel: "claude-haiku-5-5",
   monthlyBudgetUsd: 5,
+  webSearchKey: null as string | null,
 }
 
 vi.mock("@/recommendations/ai", () => ({
@@ -804,5 +811,240 @@ describe("Ask", () => {
     await drainRounds()
     expect((await getRounds(reader))[0]?.trigger).toBe("finished")
     expect((await getRounds(reader))[0]?.status).toBe("done")
+  })
+})
+
+describe("web search", () => {
+  const PAGES = [
+    {
+      url: "https://www.goodreads.com/topic/ship-crew",
+      title: "Ship and crew science fiction",
+      text: "Try Quarter Share by Nathan Lowell for shipboard life. To Honor You Call Us is Hornblower in space. Endurance by Alfred Lansing is gripping.",
+    },
+    {
+      url: "https://reddit.com/r/printSF/crew",
+      title: "Crew books",
+      text: "Quarter Share is the best crew book I know.",
+    },
+  ]
+  let requests: WebSearchRequest[]
+  const strong = (
+    title: string,
+    author: string,
+    source: number,
+    quote: string,
+  ) =>
+    ({
+      title,
+      author,
+      series: null,
+      source,
+      quote,
+      strength: "strong",
+    }) as const
+
+  beforeEach(() => {
+    AI.webSearchKey = "search-key"
+    requests = []
+    setWebSearchForTests((_key, request) => {
+      requests.push(request)
+      return Promise.resolve(PAGES)
+    })
+    for (const each of [
+      work("audible:QS1", "Quarter Share", "Nathan Lowell"),
+      work("audible:TH1", "To Honor You Call Us", "H. Paul Honsinger"),
+      work("audible:EN1", "Endurance", "Alfred Lansing", {
+        subjects: ["History", "Exploration"],
+      }),
+      // In the catalog, so only the quote check keeps it out.
+      work("audible:IN1", "Invented Novel", "Nobody Real"),
+    ]) {
+      catalog.works.set(each.key, each)
+    }
+    catalog.similarTo.set("audible:AM1", ["audible:ST1"])
+    model.plan = {
+      objective:
+        "Novels readers recommend after Master and Commander, set in space",
+      queries: ["books like Master and Commander", "spaceship crew novels"],
+      books: [
+        { title: "Master and Commander", author: "Patrick O'Brian" },
+        // Unread, and proposed by the model: named, so never a pick.
+        { title: "Killer of Men", author: "Christian Cameron" },
+      ],
+    }
+    model.webBooks = [
+      strong(
+        "Quarter Share",
+        "Nathan Lowell",
+        0,
+        "Try Quarter Share by Nathan Lowell for shipboard life",
+      ),
+      strong(
+        "Quarter Share",
+        "Nathan Lowell",
+        1,
+        "Quarter Share is the best crew book",
+      ),
+      strong(
+        "To Honor You Call Us",
+        "H. Paul Honsinger",
+        0,
+        "To Honor You Call Us is Hornblower in space",
+      ),
+      // Nonfiction, and a quote no page contains: neither may be shown.
+      strong(
+        "Endurance",
+        "Alfred Lansing",
+        0,
+        "Endurance by Alfred Lansing is gripping",
+      ),
+      strong("Invented Novel", "Nobody Real", 0, "Invented Novel is wonderful"),
+    ]
+    // Familiar picks fit better; web finds still keep two of the first five.
+    model.fits.set("Quarter Share", 55)
+    model.fits.set("To Honor You Call Us", 55)
+    model.fits.set("First Watch", 85)
+  })
+
+  afterEach(() => {
+    AI.webSearchKey = null
+    setWebSearchForTests(undefined)
+  })
+
+  async function wish() {
+    const started = await startRound(reader, "wish", {
+      wish: "Like Master and Commander, but crew life on a spaceship",
+    })
+    await drainRounds()
+    const done = (await getRounds(reader)).find(
+      (each) => each.uuid === started.uuid,
+    )!
+    const picks = (await getAllPicks(reader))
+      .filter((pick) => pick.roundUuid === started.uuid)
+      .sort((a, b) => a.rank - b.rank)
+    return { done, picks }
+  }
+
+  it("adds web finds that cite their page and keeps two in the first five", async () => {
+    const { done, picks } = await wish()
+    expect(done.status).toBe("done")
+    const shown = picks.map((pick) => pick.work.title)
+    expect(shown.slice(0, 5)).toEqual(
+      expect.arrayContaining(["Quarter Share", "To Honor You Call Us"]),
+    )
+    expect(shown).not.toContain("Endurance")
+    expect(shown).not.toContain("Invented Novel")
+    // The named books are not picks; a named book's catalog neighbour is.
+    expect(shown).not.toContain("Master and Commander")
+    expect(shown).not.toContain("Killer of Men")
+    expect(shown).toContain("First Watch")
+    const quarter = picks.find((pick) => pick.work.title === "Quarter Share")!
+    expect(quarter.evidence.map((each) => each.text).join("\n")).toContain(
+      "goodreads.com",
+    )
+    // Agreeing sites rank it above the single-site find of equal fit.
+    expect(shown.indexOf("Quarter Share")).toBeLessThan(
+      shown.indexOf("To Honor You Call Us"),
+    )
+    // Four model calls at 4,000 µ$ each, plus one search.
+    expect(done.costMicrousd).toBe(21_000)
+  })
+
+  it("sends the search only the request, never the reader's history", async () => {
+    await wish()
+    expect(requests).toHaveLength(1)
+    for (const marker of ['<data name="sources">', "Plan the web search"]) {
+      const prompt = model.prompts.find((each) => each.includes(marker))!
+      expect(prompt).not.toContain("Terms of Enlistment")
+      expect(prompt).not.toContain("rated")
+    }
+  })
+
+  it("keeps a web find's sources when another source names the same book, and reads initials", async () => {
+    setWebSearchForTests(() =>
+      Promise.resolve([
+        {
+          url: "https://example.org/list",
+          title: "Crew lists",
+          text: "The Gates of Rome by Conn Iggulden is a must. A Pale Light in the Black by K. Wagers is crew competence.",
+        },
+      ]),
+    )
+    catalog.works.set(
+      "audible:PL1",
+      work("audible:PL1", "A Pale Light in the Black", "K. B. Wagers"),
+    )
+    model.webBooks = [
+      // Also proposed by the model.
+      strong(
+        "The Gates of Rome",
+        "Conn Iggulden",
+        0,
+        "The Gates of Rome by Conn Iggulden is a must",
+      ),
+      strong(
+        "A Pale Light in the Black",
+        "K. Wagers",
+        0,
+        "A Pale Light in the Black by K. Wagers",
+      ),
+    ]
+    const { picks } = await wish()
+    const gates = picks.find((pick) => pick.work.title === "The Gates of Rome")!
+    expect(gates.evidence.map((each) => each.text).join("\n")).toContain(
+      "example.org",
+    )
+    expect(picks.map((pick) => pick.work.title)).toContain(
+      "A Pale Light in the Black",
+    )
+  })
+
+  it("searches after a finished book only when the reader asked what next", async () => {
+    const book = (
+      ctx.sqlite
+        .prepare(`SELECT uuid FROM book WHERE title = 'Post Captain'`)
+        .get() as { uuid: UUID }
+    ).uuid
+    await startRound(reader, "finished", { anchorBookUuid: book })
+    await drainRounds()
+    expect(requests).toEqual([])
+    expect(
+      model.prompts.some((each) => each.includes("Plan the web search")),
+    ).toBe(false)
+    await startRound(reader, "finished", {
+      anchorBookUuid: book,
+      askedByReader: true,
+    })
+    await drainRounds()
+    expect(requests).toHaveLength(1)
+    const plan = model.prompts.find((each) =>
+      each.includes("Plan the web search"),
+    )!
+    expect(plan).toContain("Post Captain")
+    expect(plan).not.toContain("rated")
+  })
+
+  it("treats Nonfiction subjects as nonfiction", () => {
+    expect(isNonfiction(["Nonfiction", "History"])).toBe(true)
+    expect(isNonfiction(["Non-fiction", "Biography"])).toBe(true)
+    expect(isNonfiction(["Literature & Fiction", "Historical Fiction"])).toBe(
+      false,
+    )
+    expect(isNonfiction(["History", "Historical Fiction"])).toBe(false)
+  })
+
+  it("keeps the round's other picks when the search fails", async () => {
+    setWebSearchForTests(() => Promise.reject(new Error("search down")))
+    const { done, picks } = await wish()
+    expect(done.status).toBe("done")
+    expect(picks.map((pick) => pick.work.title)).not.toContain("Quarter Share")
+    expect(picks.map((pick) => pick.work.title)).toContain("First Watch")
+  })
+
+  it("searches nothing without a key", async () => {
+    AI.webSearchKey = null
+    const { done } = await wish()
+    expect(done.status).toBe("done")
+    expect(requests).toEqual([])
   })
 })

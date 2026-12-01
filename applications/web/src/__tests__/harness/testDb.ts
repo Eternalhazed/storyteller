@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS: Settings = {
   recommendationFastModel: "claude-haiku-5-5",
   recommendationMonthlyBudgetUsd: 5,
   openRouterApiKey: null,
+  parallelApiKey: null,
   speechModel: "microsoft/mai-transcribe-2",
   syncNarrationAutomatically: false,
   parallelTranscodes: 1,

@@ -33,6 +33,7 @@ const AI = {
   model: "claude-sonnet-5-5",
   fastModel: "claude-haiku-5-5",
   monthlyBudgetUsd: 5,
+  webSearchKey: null,
 }
 const USAGE = {
   inputTokens: 1000,

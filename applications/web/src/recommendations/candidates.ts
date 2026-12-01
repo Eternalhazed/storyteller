@@ -28,6 +28,7 @@ export type CandidateOrigin =
   | "similar"
   | "proposal"
   | "stretch"
+  | "web"
 
 export type Candidate = {
   work: CatalogWork
@@ -44,6 +45,8 @@ export type Candidate = {
   softPenalty: number
   /** Order hint for code-ranked sections, higher first. */
   prior: number
+  /** Added to the score: independent web sources recommending it. */
+  boost: number
 }
 
 /** Numbered facts for one round; ids are only meaningful within it. */
@@ -273,6 +276,7 @@ export async function seriesCandidates(
       pill: fresh && read.length ? "new" : null,
       note: null,
       softPenalty: 0,
+      boost: 0,
       prior:
         (series.meanRating ?? 3.5) * 10 +
         (series.state === "following" ? 10 : 0) +
@@ -383,6 +387,7 @@ export async function listCandidates(
       pill: null,
       note: null,
       softPenalty: 0,
+      boost: 0,
       prior: recency(book.at),
     })
   }
@@ -420,6 +425,7 @@ export async function authorCandidates(
         pill: null,
         note: null,
         softPenalty: 0,
+        boost: 0,
         prior: author.mean * 10,
       })
     }
@@ -452,6 +458,7 @@ export async function similarCandidates(
         pill: null,
         note: null,
         softPenalty: 0,
+        boost: 0,
         prior: 0,
       })
     }
@@ -484,6 +491,7 @@ export async function verifyProposals(
       pill: stretch ? "stretch" : null,
       note: null,
       softPenalty: 0,
+      boost: 0,
       prior: 0,
     })
   }

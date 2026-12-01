@@ -7,6 +7,8 @@ export type AiConfig = {
   /** Parses text, matches imports. */
   fastModel: string
   monthlyBudgetUsd: number
+  /** Parallel Search key; web search is off without one. */
+  webSearchKey: string | null
 }
 
 /**
@@ -22,5 +24,6 @@ export async function getAiConfig(): Promise<AiConfig | null> {
     model: settings.recommendationModel,
     fastModel: settings.recommendationFastModel,
     monthlyBudgetUsd: settings.recommendationMonthlyBudgetUsd,
+    webSearchKey: settings.parallelApiKey?.trim() || null,
   }
 }

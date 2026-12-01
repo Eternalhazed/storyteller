@@ -55,7 +55,10 @@ export const POST = withHasPermission("bookRead")(async (request) => {
     let round
     if (anchorBookUuid) {
       await clearFinishWindow(userId).catch(() => undefined)
-      round = await startRound(userId, "finished", { anchorBookUuid })
+      round = await startRound(userId, "finished", {
+        anchorBookUuid,
+        askedByReader: true,
+      })
     } else if (answers) {
       round = await startRound(userId, "tune", { answers })
     } else if (wish) {

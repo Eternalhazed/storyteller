@@ -1283,6 +1283,22 @@ export function XraySection() {
           )}
         />
         <SettingsFormField
+          name="parallelApiKey"
+          label={t("parallelApiKey")}
+          description={t("parallelApiKeyDescription")}
+          render={(field, fieldState, isLocked) => (
+            <Input
+              id="parallelApiKey"
+              type="password"
+              autoComplete="off"
+              disabled={isLocked}
+              {...field}
+              value={field.value ?? ""}
+              aria-invalid={fieldState.invalid}
+            />
+          )}
+        />
+        <SettingsFormField
           name="openRouterApiKey"
           label={t("openRouterApiKey")}
           description={t("openRouterApiKeyDescription")}

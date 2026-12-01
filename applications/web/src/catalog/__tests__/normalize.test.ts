@@ -5,6 +5,7 @@ import {
   mainTitle,
   normalizeText,
   sameWork,
+  sameWorkAllowingInitials,
   workIdentity,
 } from "@/catalog/normalize"
 
@@ -53,6 +54,31 @@ describe("work identity", () => {
     )
     expect(
       sameWork({ ...work, authors: [""] }, { ...work, authors: [" "] }),
+    ).toBe(false)
+  })
+
+  it("lets initials stand for a given name, but not a different one", () => {
+    const work = {
+      title: "A Pale Light in the Black",
+      authors: ["K. B. Wagers"],
+    }
+    expect(
+      sameWorkAllowingInitials(work, { ...work, authors: ["K. Wagers"] }),
+    ).toBe(true)
+    expect(
+      sameWorkAllowingInitials(work, { ...work, authors: ["Wagers, K."] }),
+    ).toBe(true)
+    expect(
+      sameWorkAllowingInitials(work, { ...work, authors: ["Jane Wagers"] }),
+    ).toBe(false)
+    expect(
+      sameWorkAllowingInitials(work, { ...work, authors: ["Wagers"] }),
+    ).toBe(false)
+    expect(
+      sameWorkAllowingInitials(work, {
+        title: "Other",
+        authors: ["K. Wagers"],
+      }),
     ).toBe(false)
   })
 })

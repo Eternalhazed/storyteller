@@ -56,7 +56,7 @@ const LENGTH_LABELS: Record<SeriesLength, string> = {
   long: "long (10+ books)",
 }
 
-function briefBlock(brief: Brief): string {
+export function briefBlock(brief: Brief): string {
   const lines = [
     brief.wish ? `Reader asked for: ${brief.wish}` : null,
     ...brief.answers,

@@ -68,6 +68,33 @@ export function sameWork(a: WorkName, b: WorkName): boolean {
   return b.authors.some((author) => authors.has(authorKey(author)))
 }
 
+/** The name an author is filed under: "K. Wagers" and "Wagers, K. B." agree. */
+export function surnameKey(name: string): string {
+  return authorKey(name).split(" ").at(-1) ?? ""
+}
+
+/**
+ * One person under a shortened or fuller name: the same surname, and given
+ * names that agree or where one is initials of the other ("K." and "K. B.").
+ */
+function samePerson(a: string, b: string): boolean {
+  const x = authorKey(a).split(" ")
+  const y = authorKey(b).split(" ")
+  if (x.length < 2 || y.length < 2 || x.at(-1) !== y.at(-1)) return false
+  const [first = "", other = ""] = [x[0], y[0]]
+  return (
+    first === other ||
+    (first[0] === other[0] && Math.min(first.length, other.length) <= 2)
+  )
+}
+
+/** Like `sameWork`, but an author written with initials still agrees. */
+export function sameWorkAllowingInitials(a: WorkName, b: WorkName): boolean {
+  const title = mainTitle(a.title)
+  if (!title || title !== mainTitle(b.title)) return false
+  return a.authors.some((x) => b.authors.some((y) => samePerson(x, y)))
+}
+
 type SeriesRefLike = { key: string; name: string; position: number | null }
 
 /**

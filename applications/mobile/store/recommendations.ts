@@ -91,6 +91,18 @@ export function resolvedWorkHref(
   })
 }
 
+/**
+ * A pick's Goodreads search, for reviews, ratings and the series page.
+ * Searched by title and author because catalog ISBNs are often audio
+ * editions Goodreads does not list.
+ */
+export function goodreadsReviewsUrl(
+  work: Pick<PickWork, "title" | "authors">,
+): string {
+  const query = [work.title, work.authors[0]].filter(Boolean).join(" ")
+  return `https://www.goodreads.com/search?q=${encodeURIComponent(query)}`
+}
+
 export function toggleSeriesLength(
   current: SeriesLength[],
   length: SeriesLength | "any",

@@ -1058,6 +1058,8 @@
             "recommendationModel": "Recommendation model",
             "recommendationFastModel": "Fast recommendation model",
             "recommendationMonthlyBudgetUsd": "Monthly recommendation budget (USD)",
+            "parallelApiKey": "Parallel API key (recommendation web search)",
+            "parallelApiKeyDescription": "Optional. When set, requests for something specific also search the web for books readers recommend. Only the request and the books it names are sent, never your reading history.",
             "openRouterApiKey": "OpenRouter API key (Reading helper dictation)",
             "openRouterApiKeyDescription": "Optional. Voice recordings are sent to OpenRouter only when you use the microphone in Reading helper.",
             "speechModel": "Reading helper speech-to-text model",

@@ -263,6 +263,21 @@ export class FakeModel {
   /** Set to make the scoring call cite an id that does not exist. */
   citeNothing = new Set<string>()
   ask: unknown = { intent: "unclear", books: [], wish: null }
+  /** The web search plan; no queries means no search. */
+  plan: {
+    objective: string
+    queries: string[]
+    books: { title: string; author: string | null }[]
+  } = { objective: "", queries: [], books: [] }
+  /** Books the extraction reads from the web search's pages. */
+  webBooks: {
+    title: string
+    author: string
+    series: string | null
+    source: number
+    quote: string
+    strength: "strong" | "mention"
+  }[] = []
   fail = false
   /** Answer ids the way the real model sometimes does: "c3: Title", "e1: fact". */
   verboseIds = false
@@ -276,6 +291,10 @@ export class FakeModel {
       output = this.ask
     } else if (options.user.includes("Propose:")) {
       output = { proposals: this.proposals }
+    } else if (options.user.includes("Plan the web search")) {
+      output = this.plan
+    } else if (options.user.includes('<data name="sources">')) {
+      output = { books: this.webBooks }
     } else {
       const block =
         /<data name="candidates">\n([\s\S]*?)\n<\/data>/.exec(
