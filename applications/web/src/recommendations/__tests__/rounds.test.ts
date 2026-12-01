@@ -966,13 +966,22 @@ describe("web search", () => {
         {
           url: "https://example.org/list",
           title: "Crew lists",
-          text: "The Gates of Rome by Conn Iggulden is a must. A Pale Light in the Black by K. Wagers is crew competence.",
+          text: "The Gates of Rome by Conn Iggulden is a must. A Pale Light in the Black by K. Wagers is crew competence. Hunting Party by E. Moon too.",
         },
       ]),
     )
     catalog.works.set(
       "audible:PL1",
       work("audible:PL1", "A Pale Light in the Black", "K. B. Wagers"),
+    )
+    // The catalog lists only a dramatized edition: not the recommended book.
+    catalog.works.set(
+      "audible:HP1",
+      work(
+        "audible:HP1",
+        "Hunting Party (1 of 2) [Dramatized Adaptation]",
+        "Elizabeth Moon",
+      ),
     )
     model.webBooks = [
       // Also proposed by the model.
@@ -988,15 +997,16 @@ describe("web search", () => {
         0,
         "A Pale Light in the Black by K. Wagers",
       ),
+      strong("Hunting Party", "E. Moon", 0, "Hunting Party by E. Moon too"),
     ]
     const { picks } = await wish()
     const gates = picks.find((pick) => pick.work.title === "The Gates of Rome")!
     expect(gates.evidence.map((each) => each.text).join("\n")).toContain(
       "example.org",
     )
-    expect(picks.map((pick) => pick.work.title)).toContain(
-      "A Pale Light in the Black",
-    )
+    const shown = picks.map((pick) => pick.work.title)
+    expect(shown).toContain("A Pale Light in the Black")
+    expect(shown.join("\n")).not.toContain("Hunting Party")
   })
 
   it("searches after a finished book only when the reader asked what next", async () => {

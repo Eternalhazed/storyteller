@@ -463,9 +463,15 @@ async function lookFurther(
       plan,
     )
     addUsage(usage, used)
-    candidates.push(
-      ...(await webCandidates(findings, evidence, section, named)),
-    )
+    const found = await webCandidates(findings, evidence, section, named)
+    candidates.push(...found)
+    // Counts only: never the request, titles or pages.
+    logger.info({
+      msg: "Recommendation web search",
+      queries: plan.queries.length,
+      findings: findings.length,
+      candidates: found.length,
+    })
   } catch (error) {
     skipped("web search", error, usage)
   }

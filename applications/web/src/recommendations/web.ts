@@ -263,8 +263,13 @@ async function findWork(title: string, author: string) {
   const exact: CatalogWork | null =
     (await catalog.resolve({ title, authors: [author] }))?.work ?? null
   if (exact && !exact.key.startsWith("ol:")) return exact
-  const loose = (await catalog.search({ title, limit: 10 })).find((work) =>
-    sameWorkAllowingInitials(work, { title, authors: [author] }),
+  // Only an unabridged, single-voice edition: "Hunting Party (1 of 2)
+  // [Dramatized Adaptation]" is not the book the page recommends.
+  const loose = (await catalog.search({ title, limit: 10 })).find(
+    (work) =>
+      work.abridged !== true &&
+      !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title) &&
+      sameWorkAllowingInitials(work, { title, authors: [author] }),
   )
   return loose ?? exact
 }
