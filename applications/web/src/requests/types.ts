@@ -117,7 +117,21 @@ export type Release = {
 export type ChosenRelease = Pick<
   Release,
   "source" | "id" | "kind" | "title" | "seeders" | "size" | "facts"
->
+> & {
+  /**
+   * The requested book's files inside a collection: only they are downloaded
+   * and imported. Absent or null for the whole release.
+   */
+  selection?: ReleaseFile[] | null
+}
+
+/** A file of a torrent in the download client. */
+export type TorrentFile = ReleaseFile & {
+  /** 0 to 1, when the client reports it. */
+  progress?: number
+  /** False for a file left out of the download; absent from older adapters. */
+  wanted?: boolean
+}
 
 /** A torrent as the adapter's download client reports it. */
 export type TorrentStatus = {
@@ -133,5 +147,5 @@ export type TorrentStatus = {
    */
   folder: string | null
   /** Paths relative to `folder`. */
-  files: ReleaseFile[]
+  files: TorrentFile[]
 }

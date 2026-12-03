@@ -209,3 +209,35 @@ export async function countRequestDownloads(sinceMs: number): Promise<number> {
     .executeTakeFirst()
   return (row?.ebook ?? 0) + (row?.audio ?? 0)
 }
+
+/**
+ * Every file the household's requests want from one torrent, so a second
+ * book taken from a collection adds to the first instead of replacing it.
+ * Null when some request wants the whole torrent.
+ */
+export async function getWantedFiles(
+  infohash: string,
+): Promise<string[] | null> {
+  const rows = await db
+    .selectFrom("bookRequest")
+    .select(["ebookInfohash", "ebookRelease", "audioInfohash", "audioRelease"])
+    .where((eb) =>
+      eb.or([
+        eb("ebookInfohash", "=", infohash),
+        eb("audioInfohash", "=", infohash),
+      ]),
+    )
+    .execute()
+  const paths = new Set<string>()
+  for (const row of rows) {
+    for (const release of [
+      row.ebookInfohash === infohash ? row.ebookRelease : null,
+      row.audioInfohash === infohash ? row.audioRelease : null,
+    ]) {
+      if (!release) continue
+      if (!release.selection) return null
+      for (const file of release.selection) paths.add(file.path)
+    }
+  }
+  return paths.size ? [...paths].toSorted() : null
+}

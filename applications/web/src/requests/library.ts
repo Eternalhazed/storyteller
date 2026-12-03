@@ -7,7 +7,7 @@ import {
 import { addBooksToCollections } from "@/database/collections"
 import { type UUID } from "@/uuid"
 
-import { normalize } from "./ranking"
+import { normalize } from "./matching"
 import { RequestError, getRequestCollection } from "./service"
 import { type ChosenWork } from "./types"
 

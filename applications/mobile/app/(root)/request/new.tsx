@@ -51,9 +51,11 @@ const FLAG_LABEL: Record<ReleaseFlag, string> = {
   abridged: "Abridged",
   dramatized: "Dramatized",
   pack: "Multi-book pack",
+  "from-collection": "One book from a collection",
   "few-seeders": "Few seeders",
   "narrator-unverified": "Narrator not verified",
   "title-differs": "Different title",
+  "author-differs": "Different author",
 }
 
 type Picks = Record<RequestFormat, RankedRelease | null>
@@ -84,6 +86,13 @@ function sizeLabel(bytes: number | null) {
   if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} KB`
   if (bytes < 1_000_000_000) return `${Math.round(bytes / 1_000_000)} MB`
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`
+}
+
+/** What a pick downloads: the book's own files when it comes from a collection. */
+function downloadSize(release: RankedRelease) {
+  return release.selection
+    ? release.selection.reduce((sum, file) => sum + file.size, 0)
+    : release.size
 }
 
 function usableCopy(copies: LibraryCopy[] | undefined) {
@@ -187,7 +196,7 @@ function ReleaseOptions({
                 narrators(release),
                 fileTypes(release),
                 lengthLabel(release.facts.durationSeconds?.value),
-                sizeLabel(release.size),
+                sizeLabel(downloadSize(release)),
                 `${release.seeders} ${release.seeders === 1 ? "seeder" : "seeders"}`,
                 release.source,
               ].join(" · ")}

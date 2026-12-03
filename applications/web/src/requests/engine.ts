@@ -1,4 +1,6 @@
-import { dirname, resolve, sep } from "node:path"
+import { createHash } from "node:crypto"
+import { copyFile, mkdir, readdir, rm, rmdir, stat } from "node:fs/promises"
+import { dirname, join, relative, resolve, sep } from "node:path"
 
 import {
   DeliveryError,
@@ -12,20 +14,27 @@ import {
   type BookRequestUpdate,
   type RequestEventInput,
   getOpenBookRequests,
+  getWantedFiles,
   updateBookRequest,
 } from "@/database/bookRequests"
 import { getBook } from "@/database/books"
 import { getJob, getLatestJobForBook } from "@/database/jobs"
+import { CACHE_DIR } from "@/directories"
 import { type JobStatus } from "@/jobStatuses"
 import { logger } from "@/logging"
 import { enqueueBookAlign } from "@/work/distributor"
 
-import { type AcquisitionAdapter, type ReleaseRef } from "./adapter"
+import {
+  type AcquisitionAdapter,
+  AdapterError,
+  type ReleaseRef,
+} from "./adapter"
 import {
   type AlignStatus,
   type ChosenRelease,
   type FormatStatus,
   type Milestone,
+  type ReleaseFile,
   type RequestFormat,
   type TorrentStatus,
 } from "./types"
@@ -44,6 +53,8 @@ export type EngineDeps = {
   seedDir: string
   notify: RequestNotifier
   now?: () => number
+  /** Where a book's tracks are copied apart from a shared folder. */
+  stagingDir?: string
 }
 
 type FormatFields = {
@@ -128,12 +139,76 @@ function inSeedDir(seedDir: string, ...parts: string[]): string {
   return path
 }
 
-/** The file or folder to import for a finished download. */
+/** How far one request's own files are, in a torrent that may hold more. */
+export function selectionProgress(
+  torrent: TorrentStatus,
+  selection: ReleaseFile[] | null,
+): {
+  progress: number
+  bytesDone: number
+  /** Some chosen file is left out of the download. */
+  unwanted: boolean
+  /** Some chosen file is not in the torrent at all. */
+  missing: boolean
+} {
+  const whole = {
+    progress: torrent.progress,
+    bytesDone: torrent.bytesDone,
+    unwanted: false,
+    missing: false,
+  }
+  // Wanting a whole torrent that another request trimmed means all its files.
+  const chosen =
+    selection ??
+    (torrent.files.some((file) => file.wanted === false) ? torrent.files : null)
+  if (!chosen) return whole
+  const byPath = new Map(torrent.files.map((file) => [file.path, file]))
+  const mine = chosen.map((file) => byPath.get(file.path))
+  if (mine.some((file) => !file)) return { ...whole, missing: true }
+  const files = mine.filter((file) => !!file)
+  const unwanted = files.some((file) => file.wanted === false)
+  // An adapter that reports no per-file progress only has the torrent's own.
+  if (files.some((file) => file.progress === undefined)) {
+    return { ...whole, unwanted }
+  }
+  const total = files.reduce((sum, file) => sum + file.size, 0)
+  const done = files.reduce(
+    (sum, file) => sum + file.size * (file.progress ?? 0),
+    0,
+  )
+  const complete =
+    torrent.state !== "checking" &&
+    torrent.state !== "error" &&
+    files.every((file) => file.size === 0 || file.progress === 1)
+  return {
+    progress: complete ? 1 : total ? Math.min(done / total, 0.999999) : 0,
+    bytesDone: Math.round(done),
+    unwanted,
+    missing: false,
+  }
+}
+
+/** Where a finished download is imported from. */
+export type DeliveryPlan = {
+  /** The EPUB file, or the folder holding the audiobook's tracks. */
+  path: string
+  /**
+   * The book's tracks, when other books' tracks share that folder: a folder
+   * is imported whole, so these are copied apart first.
+   */
+  apart: string[] | null
+}
+
+/**
+ * The file or folder to import for a finished download: the chosen files
+ * when the request took one book out of a collection.
+ */
 export function deliverySource(
   seedDir: string,
   format: RequestFormat,
   torrent: TorrentStatus,
-): string {
+  selection: ReleaseFile[] | null = null,
+): DeliveryPlan {
   if (torrent.folder === null) {
     throw new DeliveryError(
       "The download keeps its files outside the seed folder",
@@ -142,15 +217,20 @@ export function deliverySource(
   }
   const root = inSeedDir(seedDir, torrent.folder)
 
+  const chosen = selection && new Set(selection.map((file) => file.path))
+  const files = chosen
+    ? torrent.files.filter((file) => chosen.has(file.path))
+    : torrent.files
+
   if (format === "ebook") {
-    const [epub] = torrent.files
+    const [epub] = files
       .filter((file) => /\.epub$/i.test(file.path))
       .toSorted((a, b) => b.size - a.size)
     if (!epub) throw new DeliveryError("The download has no EPUB file", false)
-    return inSeedDir(root, epub.path)
+    return { path: inSeedDir(root, epub.path), apart: null }
   }
 
-  const tracks = torrent.files.filter((file) => isAudioFile(file.path))
+  const tracks = files.filter((file) => isAudioFile(file.path))
   if (!tracks.length) {
     throw new DeliveryError("The download has no audio files", false)
   }
@@ -166,7 +246,55 @@ export function deliverySource(
     shared = i
   }
   // Every track is inside the download's folder, so this never goes above it.
-  return first.slice(0, shared).join(sep)
+  const folder = first.slice(0, shared).join(sep)
+  const sharesFolder =
+    !!chosen &&
+    torrent.files.some(
+      (file) =>
+        isAudioFile(file.path) &&
+        !chosen.has(file.path) &&
+        inSeedDir(root, file.path).startsWith(`${folder}${sep}`),
+    )
+  return {
+    path: folder,
+    apart: sharesFolder
+      ? tracks.map((track) => inSeedDir(root, track.path))
+      : null,
+  }
+}
+
+/**
+ * Copy a book's tracks out of a folder it shares with other books. A copy
+ * left by an earlier attempt is kept when every track is there in full, so
+ * a retried import does not copy the book again.
+ */
+async function setApart(plan: DeliveryPlan, folder: string): Promise<string> {
+  const tracks = (plan.apart ?? []).map((track) => ({
+    track,
+    target: join(folder, relative(plan.path, track)),
+  }))
+  const sizes = await Promise.all(
+    tracks.map(async ({ track, target }) => {
+      const [source, copy] = await Promise.all([
+        stat(track),
+        stat(target).catch(() => null),
+      ])
+      return copy?.size === source.size
+    }),
+  )
+  if (sizes.every(Boolean)) return folder
+  await rm(folder, { recursive: true, force: true })
+  for (const { track, target } of tracks) {
+    await mkdir(dirname(target), { recursive: true })
+    await copyFile(track, target)
+  }
+  return folder
+}
+
+/** Remove a book's copy, and its download's folder once nothing else is in it. */
+async function dropStaging(folder: string): Promise<void> {
+  await rm(folder, { recursive: true, force: true })
+  await rmdir(dirname(folder)).catch(() => undefined)
 }
 
 const ALIGN_STATUS_BY_JOB: Record<JobStatus, AlignStatus> = {
@@ -180,9 +308,11 @@ const ALIGN_STATUS_BY_JOB: Record<JobStatus, AlignStatus> = {
 
 export class RequestEngine {
   private readonly now: () => number
+  private readonly stagingDir: string
 
   constructor(private readonly deps: EngineDeps) {
     this.now = deps.now ?? Date.now
+    this.stagingDir = deps.stagingDir ?? join(CACHE_DIR, "request-staging")
   }
 
   private async update(
@@ -221,6 +351,7 @@ export class RequestEngine {
   /** Advance every open request by whatever steps are possible now. */
   async tick(): Promise<void> {
     const requests = await getOpenBookRequests()
+    await this.sweepStaging(requests)
     if (!requests.length) return
 
     const hashes = new Set<string>()
@@ -297,13 +428,45 @@ export class RequestEngine {
       )
     }
     const now = this.now()
-    const torrent = torrents.get(fields.infohash)
+    const infohash = fields.infohash
+    const torrent = torrents.get(infohash)
     const ref: ReleaseRef = {
       source: fields.release.source,
       id: fields.release.id,
       kind: format,
     }
-    const folder = seedFolderFor(fields.release, fields.infohash)
+    const folder = seedFolderFor(fields.release, infohash)
+    const selection = fields.release.selection ?? null
+    // Every file the household wants from this torrent; null for all of it,
+    // or every path when a whole download was trimmed for another request.
+    const wanted = async (): Promise<string[] | "all" | null> => {
+      const union = selection ? await getWantedFiles(infohash) : null
+      if (union) return union
+      return torrent?.files.some((file) => file.wanted === false) ? "all" : null
+    }
+    // The adapter refusing this add (not a passing failure) will refuse it
+    // again: the format fails instead of asking the source every check.
+    const add = async () => {
+      try {
+        return await this.deps.adapter.add(
+          ref,
+          infohash,
+          folder,
+          await wanted(),
+        )
+      } catch (error) {
+        if (
+          error instanceof AdapterError &&
+          error.status !== null &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          error.status !== 429
+        ) {
+          return error
+        }
+        throw error
+      }
+    }
 
     if (!torrent) {
       // Not in the download client: never added, or added before a crash
@@ -323,7 +486,14 @@ export class RequestEngine {
         )
         return await this.reach(request, `${format}-choosing`)
       }
-      const added = await this.deps.adapter.add(ref, fields.infohash, folder)
+      const added = await add()
+      if (added instanceof AdapterError) {
+        return await this.failFormat(
+          request,
+          format,
+          `${name}: ${added.message}`,
+        )
+      }
       return await this.update(
         request,
         prefixed(format, {
@@ -341,23 +511,39 @@ export class RequestEngine {
       )
     }
 
+    const own = selectionProgress(torrent, selection)
+    if (own.missing) {
+      return await this.failFormat(
+        request,
+        format,
+        `${name}: the download no longer holds this book's files`,
+      )
+    }
     // Nothing here pauses a download, so a paused one is an add the adapter
-    // did not finish setting up; adding again is safe and finishes it.
-    if (torrent.state === "paused" && torrent.progress < 1) {
-      await this.deps.adapter.add(ref, fields.infohash, folder)
+    // did not finish setting up; adding again is safe and finishes it. A book
+    // from a collection another request started is added to its download.
+    if ((torrent.state === "paused" && own.progress < 1) || own.unwanted) {
+      const added = await add()
+      if (added instanceof AdapterError) {
+        return await this.failFormat(
+          request,
+          format,
+          `${name}: ${added.message}`,
+        )
+      }
     }
     // In the client although this request never added it (another request's
     // download, or a lost response to our own add): it costs no new download.
     const firstSeen: FormatPatch =
       fields.addedAt === null ? { addedAt: now, reused: true } : {}
 
-    if (torrent.progress >= 1) {
+    if (own.progress >= 1) {
       return await this.update(
         request,
         prefixed(format, {
           status: "importing",
           progress: 1,
-          bytesDone: torrent.bytesDone,
+          bytesDone: own.bytesDone,
           progressAt: now,
           ...firstSeen,
           error: null,
@@ -366,13 +552,13 @@ export class RequestEngine {
       )
     }
 
-    if (torrent.bytesDone > fields.bytesDone) {
+    if (own.bytesDone > fields.bytesDone) {
       return await this.update(
         request,
         prefixed(format, {
           status: "downloading",
-          progress: torrent.progress,
-          bytesDone: torrent.bytesDone,
+          progress: own.progress,
+          bytesDone: own.bytesDone,
           progressAt: now,
           ...firstSeen,
           error: null,
@@ -417,8 +603,15 @@ export class RequestEngine {
     if (!torrent) return request
 
     const name = FORMAT_NAMES[format]
+    const selection = fields.release?.selection ?? null
+    // where this book's tracks are copied apart, when they share a folder
+    const staging = selection
+      ? this.stagingFolder(fields.infohash, selection)
+      : null
     try {
-      const source = deliverySource(this.deps.seedDir, format, torrent)
+      const plan = deliverySource(this.deps.seedDir, format, torrent, selection)
+      const source =
+        plan.apart && staging ? await setApart(plan, staging) : plan.path
       const delivered = await deliverFormat({
         bookUuid: request.bookUuid,
         collectionUuid: request.collectionUuid,
@@ -426,6 +619,7 @@ export class RequestEngine {
         format: format === "ebook" ? "ebook" : "audiobook",
         source,
       })
+      if (staging) await dropStaging(staging)
       request = await this.update(
         request,
         {
@@ -443,6 +637,7 @@ export class RequestEngine {
       return await this.reach(request, "readable")
     } catch (error) {
       if (error instanceof DeliveryError && !error.retryable) {
+        if (staging) await dropStaging(staging)
         return await this.failFormat(
           request,
           format,
@@ -458,6 +653,58 @@ export class RequestEngine {
       })
       return await this.update(request, prefixed(format, { error: message }))
     }
+  }
+
+  /**
+   * Remove copies set apart for imports no open request still waits for: a
+   * request dismissed mid-import leaves its copy behind otherwise.
+   */
+  private async sweepStaging(requests: BookRequest[]): Promise<void> {
+    const keep = new Set(
+      requests.flatMap((request) =>
+        (["ebook", "audio"] as const).flatMap((format) => {
+          const fields = formatFields(request, format)
+          const selection = fields.release?.selection
+          return fields.status === "importing" && fields.infohash && selection
+            ? [this.stagingFolder(fields.infohash, selection)]
+            : []
+        }),
+      ),
+    )
+    try {
+      for (const hash of await readdir(this.stagingDir).catch(() => [])) {
+        const folder = join(this.stagingDir, hash)
+        for (const book of await readdir(folder)) {
+          const copy = join(folder, book)
+          if (!keep.has(copy)) await rm(copy, { recursive: true, force: true })
+        }
+        if (!(await readdir(folder)).length)
+          await rm(folder, { recursive: true })
+      }
+    } catch (error) {
+      logger.warn({
+        msg: "Could not clear copies set apart for book requests",
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  /**
+   * A folder named for the download and the book: the same book from the
+   * same collection always lands in the same place, so a second reader's
+   * request finds the first import.
+   */
+  private stagingFolder(infohash: string, selection: ReleaseFile[]): string {
+    const book = createHash("sha256")
+      .update(
+        selection
+          .map((file) => file.path)
+          .toSorted()
+          .join("\n"),
+      )
+      .digest("hex")
+      .slice(0, 16)
+    return join(this.stagingDir, infohash, book)
   }
 
   private async failFormat(

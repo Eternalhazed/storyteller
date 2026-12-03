@@ -11,8 +11,13 @@ import {
   getBookRequest,
   getBookRequestEvents,
 } from "@/database/bookRequests"
-import { type AcquisitionAdapter } from "@/requests/adapter"
-import { RequestEngine, STALL_MS, deliverySource } from "@/requests/engine"
+import { type AcquisitionAdapter, AdapterError } from "@/requests/adapter"
+import {
+  RequestEngine,
+  STALL_MS,
+  deliverySource,
+  selectionProgress,
+} from "@/requests/engine"
 import {
   HOUSEHOLD_DAILY_DOWNLOADS,
   RequestError,
@@ -82,9 +87,19 @@ class MemoryAdapter implements AcquisitionAdapter {
     return Promise.resolve(found)
   }
 
-  add(_ref: unknown, infohash: string, folder: string) {
+  /** The files each add asked for; null for the whole torrent. */
+  addedFiles: (string[] | "all" | null)[] = []
+
+  add(
+    ref: { id: string },
+    infohash: string,
+    folder: string,
+    files?: string[] | "all" | null,
+  ) {
     const alreadyPresent = this.torrents.has(infohash)
+    const before = this.torrents.get(infohash)?.files ?? []
     this.added.push(infohash)
+    this.addedFiles.push(files ?? null)
     this.torrents.set(infohash, {
       infohash,
       progress: 0,
@@ -92,7 +107,11 @@ class MemoryAdapter implements AcquisitionAdapter {
       seedersConnected: 0,
       state: "downloading",
       folder,
-      files: [],
+      files: (this.releases.get(ref.id)?.files ?? []).map((file) => ({
+        ...file,
+        progress: before.find((each) => each.path === file.path)?.progress ?? 0,
+        wanted: !files || files === "all" || files.includes(file.path),
+      })),
     })
     return Promise.resolve({ infohash, alreadyPresent })
   }
@@ -362,6 +381,149 @@ describe("delivery engine", () => {
   })
 })
 
+describe("one book from a collection", () => {
+  const omnibus = (): Release => ({
+    ...release("omnibus", "ebook"),
+    title: "The Young Hornblower Omnibus",
+    authors: ["C S Forester"],
+    files: [
+      {
+        path: "Omnibus/mr_midshipman_hornblower_hornblower_saga_.epub",
+        size: 800,
+      },
+      { path: "Omnibus/hornblower_and_the_hotspur.epub", size: 300 },
+      { path: "Omnibus/lieutenant_hornblower.epub", size: 300 },
+    ],
+    facts: {
+      ...release("omnibus", "ebook").facts,
+      pack: { value: true, source: "field" },
+    },
+  })
+  const ask = (userId: UUID, adapter: AcquisitionAdapter, title: string) =>
+    createRequest(
+      userId,
+      {
+        kind: "title",
+        input: { text: title },
+        work: { title, authors: ["C. S. Forester"] },
+        ebook: { source: "src", id: "omnibus", kind: "ebook" },
+      },
+      adapter,
+    )
+
+  it("downloads only the requested book, and adds a second reader's book to the same download", async () => {
+    using ctx = setupTestDb()
+    const [first, second] = household(ctx)
+    await setRequestCollection(first, giveShelf(ctx, first))
+    await setRequestCollection(second, giveShelf(ctx, second))
+    const adapter = new MemoryAdapter([omnibus()])
+    const { engine: run } = engine(adapter, { now: 0 })
+
+    const lieutenant = await ask(first, adapter, "Lieutenant Hornblower")
+    assert.deepStrictEqual(
+      lieutenant.ebookRelease?.selection?.map((file) => file.path),
+      ["Omnibus/lieutenant_hornblower.epub"],
+    )
+    await run.tick()
+    assert.deepStrictEqual(adapter.addedFiles, [
+      ["Omnibus/lieutenant_hornblower.epub"],
+    ])
+
+    const midshipman = await ask(second, adapter, "Mr. Midshipman Hornblower")
+    await run.tick()
+    assert.deepStrictEqual(adapter.addedFiles.at(-1), [
+      "Omnibus/lieutenant_hornblower.epub",
+      "Omnibus/mr_midshipman_hornblower_hornblower_saga_.epub",
+    ])
+
+    // the first book is in; the second is not, and waits for its own file
+    const hash = lieutenant.ebookInfohash!
+    const torrent = adapter.torrents.get(hash)!
+    adapter.torrents.set(hash, {
+      ...torrent,
+      files: torrent.files.map((file) => ({
+        ...file,
+        progress: file.path.includes("lieutenant") ? 1 : 0,
+      })),
+    })
+    await run.tick()
+    const events = async (uuid: UUID) =>
+      (await getBookRequestEvents(uuid)).map((event) => event.kind)
+    assert.ok((await events(lieutenant.uuid)).includes("ebook-downloaded"))
+    assert.ok(!(await events(midshipman.uuid)).includes("ebook-downloaded"))
+  })
+
+  it("fails a format the adapter refuses, instead of asking again every check", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([release("e1", "ebook")])
+    const request = await requestEbook(reader, adapter)
+    adapter.add = () =>
+      Promise.reject(
+        new AdapterError("Release does not contain the requested format", 422),
+      )
+    const { engine: run, sent } = engine(adapter, { now: 0 })
+    await run.tick()
+    const stored = await getBookRequest(request.uuid)
+    assert.ok(stored)
+    assert.strictEqual(stored.ebookStatus, "failed")
+    assert.strictEqual(
+      stored.ebookError,
+      "Ebook: Release does not contain the requested format",
+    )
+    assert.deepStrictEqual(sent, ["ebook-failed"])
+  })
+
+  it("asks for every file again when another request trimmed a whole download", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const whole = {
+      ...release("e1", "ebook"),
+      files: [
+        { path: "Book/book.epub", size: 10 },
+        { path: "Book/cover.jpg", size: 10 },
+      ],
+    }
+    const adapter = new MemoryAdapter([whole])
+    const request = await requestEbook(reader, adapter)
+    const { engine: run } = engine(adapter, { now: 0 })
+    await run.tick()
+    const hash = request.ebookInfohash!
+    const torrent = adapter.torrents.get(hash)!
+    adapter.torrents.set(hash, {
+      ...torrent,
+      files: torrent.files.map((file, index) => ({
+        ...file,
+        wanted: index === 0,
+      })),
+    })
+    await run.tick()
+    assert.deepStrictEqual(adapter.addedFiles, [null, "all"])
+  })
+
+  it("refuses a collection that keeps every book in one file", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([
+      {
+        ...omnibus(),
+        files: [
+          { path: "Omnibus/The Young Hornblower Omnibus.epub", size: 700 },
+        ],
+      },
+    ])
+    await assert.rejects(
+      ask(reader, adapter, "Lieutenant Hornblower"),
+      (error) =>
+        error instanceof RequestError &&
+        error.message.includes("All the books are in one file"),
+    )
+  })
+})
+
 describe("deliverySource", () => {
   const torrent = (folder: string | null, paths: string[]): TorrentStatus => ({
     infohash: "0".repeat(40),
@@ -383,7 +545,7 @@ describe("deliverySource", () => {
           "Book/CD2/01.mp3",
           "Book/cover.jpg",
         ]),
-      ),
+      ).path,
       join(SEED, "src", "h", "Book"),
     )
   })
@@ -395,7 +557,7 @@ describe("deliverySource", () => {
       { path: "Book/book.epub", size: 9 },
     ]
     assert.strictEqual(
-      deliverySource(SEED, "ebook", status),
+      deliverySource(SEED, "ebook", status).path,
       join(SEED, "src", "h", "Book", "book.epub"),
     )
   })
@@ -411,5 +573,85 @@ describe("deliverySource", () => {
         (error) => error instanceof DeliveryError && !error.retryable,
       )
     }
+  })
+
+  it("takes only the chosen files out of a collection", () => {
+    const status = torrent("src/h", [])
+    status.files = [
+      { path: "Pack/Book One.epub", size: 1 },
+      { path: "Pack/Book Two.epub", size: 9 },
+      { path: "Pack/One/01.mp3", size: 5 },
+      { path: "Pack/Two/01.mp3", size: 5 },
+    ]
+    assert.deepStrictEqual(
+      deliverySource(SEED, "ebook", status, [
+        { path: "Pack/Book One.epub", size: 1 },
+      ]),
+      { path: join(SEED, "src", "h", "Pack", "Book One.epub"), apart: null },
+    )
+    assert.deepStrictEqual(
+      deliverySource(SEED, "audio", status, [
+        { path: "Pack/Two/01.mp3", size: 5 },
+      ]),
+      { path: join(SEED, "src", "h", "Pack", "Two"), apart: null },
+    )
+  })
+
+  it("sets a book's tracks apart when other books share its folder", () => {
+    const status = torrent("src/h", ["Pack/One.m4b", "Pack/Two.m4b"])
+    assert.deepStrictEqual(
+      deliverySource(SEED, "audio", status, [
+        { path: "Pack/One.m4b", size: 1 },
+      ]),
+      {
+        path: join(SEED, "src", "h", "Pack"),
+        apart: [join(SEED, "src", "h", "Pack", "One.m4b")],
+      },
+    )
+  })
+})
+
+describe("selectionProgress", () => {
+  const status = (files: TorrentStatus["files"]): TorrentStatus => ({
+    infohash: "0".repeat(40),
+    progress: 0.5,
+    bytesDone: 50,
+    seedersConnected: 1,
+    state: "downloading",
+    folder: "src/h",
+    files,
+  })
+
+  it("counts only the request's own files", () => {
+    const torrent = status([
+      { path: "a.epub", size: 100, progress: 1, wanted: true },
+      { path: "b.epub", size: 300, progress: 0.5, wanted: true },
+    ])
+    assert.deepStrictEqual(
+      selectionProgress(torrent, [{ path: "a.epub", size: 100 }]),
+      {
+        progress: 1,
+        bytesDone: 100,
+        unwanted: false,
+        missing: false,
+      },
+    )
+    const second = selectionProgress(torrent, [{ path: "b.epub", size: 300 }])
+    assert.strictEqual(second.bytesDone, 150)
+    assert.ok(second.progress < 1)
+    assert.strictEqual(
+      selectionProgress(torrent, [{ path: "c.epub", size: 1 }]).missing,
+      true,
+    )
+  })
+
+  it("treats a whole download another request trimmed as unfinished", () => {
+    const torrent = status([
+      { path: "a.epub", size: 100, progress: 1, wanted: true },
+      { path: "b.epub", size: 300, progress: 0, wanted: false },
+    ])
+    const whole = selectionProgress({ ...torrent, progress: 1 }, null)
+    assert.strictEqual(whole.unwanted, true)
+    assert.ok(whole.progress < 1)
   })
 })

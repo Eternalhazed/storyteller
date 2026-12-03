@@ -1,20 +1,40 @@
-import { mergeInitials, titleWithoutSubtitle } from "@/catalog/normalize"
-
-import { type ChosenWork, type Release, type RequestFormat } from "./types"
+import {
+  AUDIO_FILE,
+  findBookInRelease,
+  isCollection,
+  isPartialRelease,
+  namesSeveralBooks,
+  normalize,
+  releaseByAuthor,
+  releaseNamesWork,
+} from "./matching"
+import {
+  type ChosenWork,
+  type Release,
+  type ReleaseFile,
+  type RequestFormat,
+} from "./types"
 
 /** Shown next to a release so the reader knows what they are picking. */
 export type ReleaseFlag =
   | "abridged"
   | "dramatized"
   | "pack"
+  | "from-collection"
   | "few-seeders"
   | "narrator-unverified"
   | "title-differs"
+  | "author-differs"
 
 export type RankedRelease = Release & {
   flags: ReleaseFlag[]
   /** Why it can never be recommended, or null. Still listed when set. */
   excluded: string | null
+  /**
+   * The files of the requested book when the release is a collection, so
+   * only they are downloaded; null for the whole release.
+   */
+  selection: ReleaseFile[] | null
 }
 
 export type RankingContext = {
@@ -36,39 +56,12 @@ const FEW_SEEDERS = 3
 /** Audio this thin or thinner is not worth listening to. */
 const MIN_BITRATE_KBPS = 32
 
-/**
- * Compares titles and names: case, accents, apostrophes and punctuation
- * aside, and "H.M.S." the same as "HMS".
- */
-export function normalize(text: string): string {
-  return mergeInitials(
-    text
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/['’]/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim(),
-  )
-}
-
 function namesMatch(a: string, b: string): boolean {
   return normalize(a) === normalize(b)
 }
 
-/**
- * The release names the confirmed work, or one of its other titles. A catalog
- * title often carries a subtitle or edition ("Moby-Dick: Annotated Edition")
- * that release names leave out, so the title before it counts too.
- */
-function matchesWork(release: Release, work: ChosenWork): boolean {
-  const title = ` ${normalize(release.title)} `
-  return [work.title, ...(work.altTitles ?? [])]
-    .flatMap((name) => [name, titleWithoutSubtitle(name)])
-    .some((name) => {
-      const wanted = normalize(name)
-      return !!wanted && title.includes(` ${wanted} `)
-    })
+function audioFiles(release: Release): ReleaseFile[] | null {
+  return release.files?.filter((file) => AUDIO_FILE.test(file.path)) ?? null
 }
 
 function hasFileType(release: Release, type: string): boolean | null {
@@ -90,30 +83,47 @@ function narratorMatches(release: Release, narrators: string[]): boolean {
   )
 }
 
-function isSingleM4b(release: Release): boolean {
+function isSingleM4b(release: RankedRelease): boolean {
   if (hasFileType(release, "m4b") !== true) return false
-  const audioFiles = release.files?.filter((file) =>
-    /\.(m4b|m4a|mp3|mp4|aac|ogg|opus|flac)$/i.test(file.path),
-  )
-  return audioFiles ? audioFiles.length === 1 : true
+  const tracks = release.selection ?? audioFiles(release)
+  return tracks ? tracks.length === 1 : true
 }
 
-function annotate(release: Release, context: RankingContext): RankedRelease {
+/** One release judged as the request picker shows it: flags, exclusion, files. */
+export function annotateRelease(
+  release: Release,
+  work: ChosenWork,
+): RankedRelease {
   const flags: ReleaseFlag[] = []
   let excluded: string | null = null
+  let selection: ReleaseFile[] | null = null
   const { facts } = release
+  const namesWork = releaseNamesWork(release, work)
 
   if (facts.abridged?.value) flags.push("abridged")
   if (facts.dramatized?.value) flags.push("dramatized")
-  if (facts.pack?.value) {
-    flags.push("pack")
-    excluded = "Contains more than one book"
+  if (isCollection(release, work)) {
+    const book = findBookInRelease(release, work)
+    if (book.files) {
+      selection = book.files
+      flags.push("from-collection")
+    } else if (!namesWork || namesSeveralBooks(release)) {
+      // A pack named for this very work is the work, however it is tagged,
+      // unless its name says several books ("Foundation Books 1-3").
+      flags.push("pack")
+      excluded = book.reason
+    }
   }
   if (release.seeders < FEW_SEEDERS) flags.push("few-seeders")
   if (release.kind === "audio" && facts.narrators?.source !== "field") {
     flags.push("narrator-unverified")
   }
-  if (!matchesWork(release, context.work)) flags.push("title-differs")
+  // a pack's name lists several books; its own flag already says so
+  if (!selection && !namesWork && !flags.includes("pack")) {
+    flags.push("title-differs")
+  }
+  if (releaseByAuthor(release, work) === false) flags.push("author-differs")
+  if (isPartialRelease(release)) excluded = "Only part of the book"
 
   if (release.kind === "ebook" && hasFileType(release, "epub") === false) {
     excluded = "No EPUB file"
@@ -127,7 +137,7 @@ function annotate(release: Release, context: RankingContext): RankedRelease {
   }
   // Both are BCP 47 tags; "en" and "en-GB" are the same language here.
   const primary = (tag: string) => tag.toLowerCase().split(/[-_]/)[0]
-  const language = context.work.language
+  const language = work.language
   if (
     language &&
     facts.language &&
@@ -136,7 +146,7 @@ function annotate(release: Release, context: RankingContext): RankedRelease {
     excluded = `In another language (${facts.language.value})`
   }
 
-  return { ...release, flags, excluded }
+  return { ...release, flags, excluded, selection }
 }
 
 /**
@@ -153,6 +163,7 @@ function compare(
   const rules: ((release: RankedRelease) => number)[] = [
     (release) => (release.excluded ? 0 : 1),
     (release) => (release.flags.includes("title-differs") ? 0 : 1),
+    (release) => (release.flags.includes("author-differs") ? 0 : 1),
     (release) => (narratorMatches(release, context.editionNarrators) ? 1 : 0),
     // unabridged when known, then unknown, then abridged
     (release) =>
@@ -161,6 +172,8 @@ function compare(
         : release.facts.abridged.value
           ? 0
           : 2,
+    // a book of its own over one taken out of a collection
+    (release) => (release.selection ? 0 : 1),
     (release) => (isSingleM4b(release) ? 1 : 0),
     (release) => release.seeders,
   ]
@@ -182,13 +195,18 @@ export function rankReleases(
 ): RankedRelease[] {
   return releases
     .filter((release) => release.kind === kind && release.seeders > 0)
-    .map((release) => annotate(release, context))
+    .map((release) => annotateRelease(release, context.work))
     .toSorted((a, b) => compare(a, b, context))
 }
 
 function recommendable(ranked: RankedRelease[]): RankedRelease | null {
   const [best] = ranked
-  if (!best || best.excluded || best.flags.includes("title-differs")) {
+  if (
+    !best ||
+    best.excluded ||
+    best.flags.includes("title-differs") ||
+    best.flags.includes("author-differs")
+  ) {
     return null
   }
   return best

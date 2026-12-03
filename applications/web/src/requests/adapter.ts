@@ -27,11 +27,15 @@ export interface AcquisitionAdapter {
   /**
    * Add the release to the download client, saving into `folder` under the
    * seed root. Adding one that is already there returns its infohash.
+   * `files` lists every file any request wants from it, when that is not
+   * all of it; the client downloads exactly those. "all" undoes an earlier
+   * choice of files.
    */
   add(
     release: ReleaseRef,
     infohash: string,
     folder: string,
+    files?: string[] | "all" | null,
   ): Promise<{ infohash: string; alreadyPresent: boolean }>
   /** Torrents the client has, of the given hashes; unknown ones are left out. */
   status(infohashes: string[]): Promise<TorrentStatus[]>
@@ -104,10 +108,17 @@ const TorrentStatusSchema = z.object({
     "queued",
   ]),
   folder: z.string().nullable(),
-  files: z.array(FileSchema),
+  files: z.array(
+    FileSchema.extend({
+      progress: z.number().min(0).max(1).optional(),
+      wanted: z.boolean().optional(),
+    }),
+  ),
 }) satisfies z.ZodType<TorrentStatus>
 
 const TIMEOUT_MS = 30_000
+/** A search may open several collections to read their file lists. */
+const SEARCH_TIMEOUT_MS = 60_000
 
 /** Talks to the adapter over HTTP with a shared secret. */
 export class HttpAcquisitionAdapter implements AcquisitionAdapter {
@@ -121,6 +132,7 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
     path: string,
     body: unknown,
     schema: T,
+    timeoutMs = TIMEOUT_MS,
   ): Promise<z.output<T>> {
     const url = new URL(
       path,
@@ -135,7 +147,7 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
           Authorization: `Bearer ${this.secret}`,
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (error) {
       throw new AdapterError(
@@ -143,8 +155,15 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
       )
     }
     if (!response.ok) {
+      // the adapter says why in plain words: "Release does not contain the
+      // requested format"
+      const said = z
+        .object({ message: z.string() })
+        .safeParse(await response.json().catch(() => null))
       throw new AdapterError(
-        `The acquisition adapter answered ${response.status} to ${path}`,
+        said.success
+          ? said.data.message
+          : `The acquisition adapter answered ${response.status} to ${path}`,
         response.status,
       )
     }
@@ -162,6 +181,7 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
       "v1/search",
       { work, kind },
       z.object({ releases: z.array(ReleaseSchema) }),
+      SEARCH_TIMEOUT_MS,
     )
     return releases
   }
@@ -179,10 +199,13 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
     release: ReleaseRef,
     infohash: string,
     folder: string,
+    files?: string[] | "all" | null,
   ): Promise<{ infohash: string; alreadyPresent: boolean }> {
     return await this.call(
       "v1/add",
-      { release, infohash, folder },
+      files
+        ? { release, infohash, folder, files }
+        : { release, infohash, folder },
       z.object({
         infohash: z.string().transform((hash) => hash.toLowerCase()),
         alreadyPresent: z.boolean(),

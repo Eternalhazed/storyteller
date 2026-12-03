@@ -18,10 +18,12 @@ import { type UUID } from "@/uuid"
 import { enqueueBookAlign } from "@/work/distributor"
 
 import { type AcquisitionAdapter, type ReleaseRef } from "./adapter"
+import { annotateRelease } from "./ranking"
 import {
   type ChosenRelease,
   type ChosenWork,
   type Release,
+  type ReleaseFile,
   type RequestFormat,
   type RequestInput,
   type RequestKind,
@@ -90,7 +92,9 @@ export async function setRequestCollection(
   await setUserSetting(userId, REQUEST_COLLECTION_SETTING, collectionUuid)
 }
 
-function toChosenRelease(release: Release): ChosenRelease {
+function toChosenRelease(
+  release: Release & { selection: ReleaseFile[] | null },
+): ChosenRelease {
   return {
     source: release.source,
     id: release.id,
@@ -99,14 +103,19 @@ function toChosenRelease(release: Release): ChosenRelease {
     seeders: release.seeders,
     size: release.size,
     facts: release.facts,
+    selection: release.selection,
   }
 }
 
-/** Fresh details for a chosen release; refuses one nobody is sharing. */
+/**
+ * Fresh details for a chosen release, and the files to take when it is a
+ * collection; refuses one nobody is sharing or one that cannot be this book.
+ */
 async function inspectChosen(
   adapter: AcquisitionAdapter,
   ref: ReleaseRef,
-): Promise<Release & { infohash: string }> {
+  work: ChosenWork,
+): Promise<Release & { infohash: string; selection: ReleaseFile[] | null }> {
   const fresh = await adapter.inspect(ref)
   if (fresh.seeders < 1) {
     throw new RequestError(
@@ -122,7 +131,17 @@ async function inspectChosen(
       "no-infohash",
     )
   }
-  return { ...fresh, infohash: fresh.infohash }
+  // The reader's app only offers what the search allowed; judge it again
+  // with the fresh file list rather than trust the choice.
+  const judged = annotateRelease(fresh, work)
+  if (judged.excluded) {
+    throw new RequestError(
+      `That version can't be used: ${judged.excluded}`,
+      409,
+      `excluded-${ref.kind}`,
+    )
+  }
+  return { ...fresh, infohash: fresh.infohash, selection: judged.selection }
 }
 
 /** Hashes some request already uses: downloading them again costs nothing. */
@@ -216,8 +235,12 @@ export async function createRequest(
     bookUuid = body.bookUuid
   }
 
-  const ebook = chosen.ebook ? await inspectChosen(adapter, chosen.ebook) : null
-  const audio = chosen.audio ? await inspectChosen(adapter, chosen.audio) : null
+  const ebook = chosen.ebook
+    ? await inspectChosen(adapter, chosen.ebook, body.work)
+    : null
+  const audio = chosen.audio
+    ? await inspectChosen(adapter, chosen.audio, body.work)
+    : null
 
   await creation.lock()
   try {
@@ -293,7 +316,7 @@ export async function chooseRelease(
       "kind",
     )
   }
-  const fresh = await inspectChosen(adapter, ref)
+  const fresh = await inspectChosen(adapter, ref, request.chosenWork)
 
   await creation.lock()
   try {
