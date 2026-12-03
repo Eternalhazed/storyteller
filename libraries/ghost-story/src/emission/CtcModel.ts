@@ -160,7 +160,9 @@ export async function loadCtcModel(
       loadBackend(run, getModelPackageDir(run.package, modelDir), modelDir),
     )
   } catch (error) {
-    if ((run.device !== "webgpu" && run.device !== "dml") || signal?.aborted) {
+    // A GPU runtime that cannot load (a missing CUDA library, a Vulkan driver
+    // that will not start) should cost speed, not the whole sync
+    if (run.device === "cpu" || run.device === "mlx" || signal?.aborted) {
       throw error
     }
     console.warn(
