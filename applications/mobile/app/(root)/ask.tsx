@@ -15,11 +15,7 @@ import {
   RecommendationCover,
   RoundProgress,
 } from "@/components/RecommendationCards"
-import {
-  DictationButton,
-  DictationStatus,
-  withDictation,
-} from "@/components/Dictation"
+import { DictationButton, DictationStatus } from "@/components/Dictation"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { OpenRequestedBook } from "@/components/RequestSummary"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
@@ -40,7 +36,7 @@ import {
   loadConversation,
   saveConversation,
 } from "@/store/helperConversation"
-import { helperHistory } from "@/store/helperTranscript"
+import { helperHistory, withDictation } from "@/store/helperTranscript"
 import { useListStatusesQuery, useUpdateStatusMutation } from "@/store/localApi"
 import { getRequestCard } from "@/store/requestCard"
 import { resolvedWorkHref, seriesLine } from "@/store/recommendations"

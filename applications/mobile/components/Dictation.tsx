@@ -6,14 +6,6 @@ import { Icon } from "@/components/ui/icon"
 import { Text } from "@/components/ui/text"
 import { type HelperDictation } from "@/hooks/useHelperDictation"
 
-/** The draft with what was said added to the end, within the field's limit. */
-export function withDictation(draft: string, said: string, maxLength: number) {
-  return [draft.trim(), said.trim()]
-    .filter(Boolean)
-    .join(" ")
-    .slice(0, maxLength)
-}
-
 /** Errors and the recording clock, shown with the box being dictated into. */
 export function DictationStatus({ dictation }: { dictation: HelperDictation }) {
   return (

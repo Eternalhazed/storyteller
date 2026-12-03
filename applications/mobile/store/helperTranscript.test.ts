@@ -3,7 +3,11 @@ import { type PickView } from "@storyteller/web/src/recommendations/types"
 import { type UUID } from "@storyteller/web/src/uuid"
 import { describe, expect, test } from "vitest"
 
-import { helperHistory, helperHistoryText } from "./helperTranscript"
+import {
+  helperHistory,
+  helperHistoryText,
+  withDictation,
+} from "./helperTranscript"
 
 const lookup: HelperTurn = {
   reply: "I'll look that up.",
@@ -108,5 +112,18 @@ describe("helper history", () => {
     const history = helperHistory(entries)
     expect(history).toHaveLength(20)
     expect(Math.max(...history.map((each) => each.text.length))).toBe(1000)
+  })
+})
+
+describe("withDictation", () => {
+  test("adds what was said after the typed draft", () => {
+    expect(
+      withDictation("Something like  ", " Master and Commander. ", 100),
+    ).toBe("Something like Master and Commander.")
+    expect(withDictation("", "A new series", 100)).toBe("A new series")
+  })
+
+  test("keeps the box within its limit", () => {
+    expect(withDictation("abc", "defgh", 6)).toBe("abc de")
   })
 })

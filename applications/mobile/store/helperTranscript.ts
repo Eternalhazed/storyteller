@@ -83,3 +83,11 @@ export function helperHistory(entries: ConversationEntry[]): HelperMessage[] {
         : { role: "reader", text: entry.text },
     )
 }
+
+/** The draft with what was said added to the end, within the field's limit. */
+export function withDictation(draft: string, said: string, maxLength: number) {
+  return [draft.trim(), said.trim()]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, maxLength)
+}

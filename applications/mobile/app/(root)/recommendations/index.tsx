@@ -2,11 +2,7 @@ import { Link, useLocalSearchParams, useRouter } from "expo-router"
 import { useState } from "react"
 import { View } from "react-native"
 
-import {
-  DictationButton,
-  DictationStatus,
-  withDictation,
-} from "@/components/Dictation"
+import { DictationButton, DictationStatus } from "@/components/Dictation"
 import { PickCard, RoundProgress } from "@/components/RecommendationCards"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { Button } from "@/components/ui/button"
@@ -19,6 +15,7 @@ import {
   useRecommendationConfig,
   useRecommendationFeed,
 } from "@/hooks/useRecommendations"
+import { withDictation } from "@/store/helperTranscript"
 import { requestErrorCode, requestErrorStatus } from "@/store/requestErrors"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
