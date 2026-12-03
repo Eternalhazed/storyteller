@@ -10,7 +10,6 @@ import {
   miniPlayerSliderChapterPositionChanged,
   nextFragmentPressed,
   playerPositionSeeked,
-  playerTotalPositionSeeked,
   previousFragmentPressed,
 } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
@@ -31,6 +30,7 @@ import {
 
 import { AudiobookCover } from "./AudiobookCover"
 import { EbookCover } from "./EbookCover"
+import { bookProgressFraction, formatBookPercent } from "./miniPlayerProgress"
 import { PlayPause } from "./PlayPause"
 import { ProgressBar } from "./ProgressBar"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
@@ -84,44 +84,28 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
     )
   }, [positions, locator?.href])
 
-  const progress = useMemo(() => {
-    if (bookPrefs?.detailView?.mode === "audio") {
-      if (bookPrefs?.detailView?.scope === "book") {
-        return bookPosition
-      }
-      return position
-    }
-    if (bookPrefs?.detailView?.scope === "book") {
-      const position =
-        locator?.locations?.position ??
-        positions?.findIndex(
-          (position) =>
-            (position.locations?.totalProgression ?? 0) >=
-            (locator?.locations?.totalProgression ?? 0),
-        ) ??
-        0
+  const scope = bookPrefs?.detailView?.scope === "book" ? "book" : "chapter"
+  const bookFraction = bookProgressFraction(
+    locator?.locations?.totalProgression,
+  )
 
-      return position === -1 ? (positions?.length ?? 1) : position + 1
-    }
-    const chapterPosition =
-      chapterPositions.findIndex(
-        (position) =>
-          (position.locations?.progression ?? 0) >=
-          (locator?.locations?.progression ?? 0),
-      ) ?? 0
+  // Chapter scope only: the bar covers the current track or chapter. In book
+  // scope the bar shows bookFraction, the same number as the percentage.
+  const chapterProgress = useMemo(() => {
+    if (bookPrefs?.detailView?.mode === "audio") return position
+    const chapterPosition = chapterPositions.findIndex(
+      (position) =>
+        (position.locations?.progression ?? 0) >=
+        (locator?.locations?.progression ?? 0),
+    )
 
     return chapterPosition === -1
-      ? (chapterPositions.length ?? 1)
+      ? chapterPositions.length
       : chapterPosition + 1
   }, [
-    positions,
     bookPrefs?.detailView?.mode,
-    bookPrefs?.detailView?.scope,
     chapterPositions,
-    locator?.locations?.position,
     locator?.locations?.progression,
-    locator?.locations?.totalProgression,
-    bookPosition,
     position,
   ])
 
@@ -130,12 +114,12 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
       if (bookPrefs.detailView.scope === "book") {
         return {
           title: book.title,
-          formattedProgress: `${formatTimeHuman(bookDuration - progress, rate)} left`,
+          formattedProgress: `${formatTimeHuman(bookDuration - bookPosition, rate)} left`,
         }
       }
       return {
         title: `Track ${currentTrackIndex + 1} of ${trackCount}`,
-        formattedProgress: `${formatTimeHuman(trackDuration - progress, rate)} left`,
+        formattedProgress: `${formatTimeHuman(trackDuration - position, rate)} left`,
       }
     }
     if (bookPrefs?.detailView?.scope === "book") {
@@ -158,7 +142,8 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
     )
 
     return {
-      title: chapterTitle,
+      // Front matter before the first contents entry has no chapter title
+      title: chapterTitle ?? book.title,
       formattedProgress: `pg. ${positionToPageCount(chapterPosition === -1 ? chapterPositions.length : chapterPosition + 1) || 1} / ${positionToPageCount(chapterPositions.length)}`,
     }
   }, [
@@ -169,7 +154,8 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
     currentTrackIndex,
     trackCount,
     trackDuration,
-    progress,
+    position,
+    bookPosition,
     rate,
     book.title,
     bookDuration,
@@ -179,16 +165,11 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
     positions,
   ])
 
-  const progressStart = bookPrefs?.detailView?.mode === "audio" ? 0 : 1
-
-  const progressEnd =
+  const chapterStart = bookPrefs?.detailView?.mode === "audio" ? 0 : 1
+  const chapterEnd =
     bookPrefs?.detailView?.mode === "audio"
-      ? bookPrefs?.detailView?.scope === "book"
-        ? bookDuration
-        : trackDuration
-      : bookPrefs?.detailView?.scope === "book"
-        ? positions?.length
-        : chapterPositions.length
+      ? trackDuration
+      : chapterPositions.length
 
   return (
     bookPrefs && (
@@ -208,21 +189,15 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
             <ProgressBar
               accessibilityLabel="Mini player progress"
               className="grow"
-              start={progressStart}
-              stop={progressEnd ?? 0}
-              progress={progress}
+              start={scope === "book" ? 0 : chapterStart}
+              stop={scope === "book" ? 1 : chapterEnd}
+              progress={scope === "book" ? bookFraction : chapterProgress}
               onProgressChange={
-                bookPrefs?.detailView?.scope === "book"
+                scope === "book"
                   ? undefined
                   : (value) => {
                       if (bookPrefs?.detailView?.mode === "audio") {
-                        if (bookPrefs?.detailView?.scope === "book") {
-                          dispatch(
-                            playerTotalPositionSeeked({ progress: value }),
-                          )
-                        } else {
-                          dispatch(playerPositionSeeked({ progress: value }))
-                        }
+                        dispatch(playerPositionSeeked({ progress: value }))
                       } else {
                         const nextLocator = chapterPositions[value - 1]
                         if (nextLocator === undefined) return
@@ -242,16 +217,24 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
                 <Button
                   accessibilityLabel="Previous section"
                   variant="ghost"
+                  size="icon"
+                  className="h-10 w-12 sm:h-9 sm:w-11"
                   onPress={() => {
                     dispatch(previousFragmentPressed())
                   }}
                 >
                   <Icon as={Rewind} size={20} />
                 </Button>
-                <PlayPause automaticRewind={false} buttonSize="default" />
+                {/* Every control in both rows takes the same column width,
+                    so speed and sleep timer sit under play and next. */}
+                <View className="w-12 items-center sm:w-11">
+                  <PlayPause automaticRewind={false} tonal />
+                </View>
                 <Button
                   accessibilityLabel="Next section"
                   variant="ghost"
+                  size="icon"
+                  className="h-10 w-12 sm:h-9 sm:w-11"
                   onPress={() => {
                     dispatch(nextFragmentPressed())
                   }}
@@ -299,24 +282,16 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
               >
                 {title}
               </Text>
-              <View className="flex-row justify-between gap-1">
-                <Text
-                  maxFontSizeMultiplier={1.25}
-                  numberOfLines={1}
-                  className="shrink text-sm"
-                >
-                  {formattedProgress}
-                </Text>
-                <Text maxFontSizeMultiplier={1.25} className="shrink-0 text-sm">
-                  {Math.round(
-                    (locator?.locations?.totalProgression ?? 0) * 100,
-                  )}
-                  %
-                </Text>
-              </View>
+              <Text
+                maxFontSizeMultiplier={1.25}
+                numberOfLines={1}
+                className="text-sm"
+              >
+                {formattedProgress} · {formatBookPercent(bookFraction, scope)}
+              </Text>
             </TouchableOpacity>
             {format === "readaloud" && (
-              <View className="flex-row items-center">
+              <View className="-mr-3 flex-row items-center">
                 <SpeedItem />
                 <SleepTimerItem />
               </View>

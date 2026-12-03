@@ -1,6 +1,6 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { router } from "expo-router"
-import { Gauge, MinusCircle, PlusCircle } from "lucide-react-native"
+import { MinusCircle, PlusCircle } from "lucide-react-native"
 
 import { Group } from "@/components/ui/Group"
 import { Stack } from "@/components/ui/Stack"
@@ -174,18 +174,16 @@ export function SpeedItem() {
         })
       }}
     >
-      {currentSpeed === 1 ? (
-        <Icon as={Gauge} size={24} />
-      ) : (
-        <Text
-          numberOfLines={1}
-          minimumFontScale={1}
-          maxFontSizeMultiplier={1}
-          className="px-2 text-xs font-bold"
-        >
-          {currentSpeed}x
-        </Text>
-      )}
+      {/* The value, not a dial: a gauge icon reads as a second clock beside
+          the sleep timer. */}
+      <Text
+        numberOfLines={1}
+        minimumFontScale={1}
+        maxFontSizeMultiplier={1}
+        className="px-2 text-xs font-bold"
+      >
+        {currentSpeed}x
+      </Text>
     </Button>
   )
 }

@@ -1,7 +1,9 @@
 import { Pause, Play } from "lucide-react-native"
 import { ActivityIndicator } from "react-native"
+import { useCSSVariable } from "uniwind"
 
 import { useColorTheme } from "@/hooks/useColorTheme"
+import { cn } from "@/lib/utils"
 import { Storyteller } from "@/modules/readium"
 import { useAppSelector } from "@/store/appState"
 import {
@@ -16,12 +18,18 @@ type Props = {
   size?: number | undefined
   automaticRewind?: boolean
   buttonSize?: ButtonProps["size"]
+  /**
+   * A soft circle of the accent colour behind an accent icon, so play stands
+   * out from the controls around it without a solid fill.
+   */
+  tonal?: boolean
 }
 
 export function PlayPause({
   size = 24,
   automaticRewind = true,
   buttonSize = "icon",
+  tonal = false,
 }: Props) {
   const isPlaying = useAppSelector(getIsPlaying)
   const isLoading = useAppSelector(getIsAudioLoading)
@@ -31,6 +39,9 @@ export function PlayPause({
         bookshelf.currentlyPlayingBookUuid && passage.navigation.preview,
   )
   const { foreground } = useColorTheme()
+  const primary = useCSSVariable("--color-primary") as string
+  const iconColor = tonal ? primary : foreground
+  const buttonClassName = cn(tonal && "bg-primary/15 rounded-full")
 
   if (isLoading) {
     return (
@@ -47,11 +58,17 @@ export function PlayPause({
       accessibilityLabel="Pause"
       variant="ghost"
       size={buttonSize}
+      className={buttonClassName}
       onPress={() => {
         Storyteller.pause()
       }}
     >
-      <Icon as={Pause} fill={foreground} size={size} />
+      <Icon
+        as={Pause}
+        fill={iconColor}
+        className={cn(tonal && "text-primary")}
+        size={size}
+      />
     </Button>
   ) : (
     <Button
@@ -64,14 +81,15 @@ export function PlayPause({
       disabled={preview}
       variant="ghost"
       size={buttonSize}
+      className={buttonClassName}
       onPress={() => {
         Storyteller.play(automaticRewind)
       }}
     >
       <Icon
         as={Play}
-        fill={foreground}
-        className="bg-transparent"
+        fill={iconColor}
+        className={cn("bg-transparent", tonal && "text-primary")}
         size={size}
       />
     </Button>
