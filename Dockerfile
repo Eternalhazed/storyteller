@@ -44,7 +44,8 @@ RUN yarn install --inline-builds
 # the CUDA 12.9 runtime and cuDNN 9 for CUDA 12 for onnxruntime
 # (scripts/install-cuda.sh), so both CUDA variants take the CUDA 12 build from
 # onnxruntime's own feed. The ldd check fails the build when the provider
-# cannot load, instead of every sync failing at runtime.
+# cannot load, instead of every sync failing at runtime; libcuda.so.1 is the
+# driver, which the NVIDIA container runtime mounts when the container starts.
 ARG BASE_TAG
 RUN case "$BASE_TAG" in \
       cuda-12*|cuda-13*) ORT_FEED=https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/nuget/v3/flat2 ;; \
@@ -57,7 +58,7 @@ RUN case "$BASE_TAG" in \
         -o /tmp/ort.nupkg "$ORT_FEED/microsoft.ml.onnxruntime.gpu.linux/$ORT_VERSION/microsoft.ml.onnxruntime.gpu.linux.$ORT_VERSION.nupkg" && \
       python3 -c "import sys, zipfile; z = zipfile.ZipFile('/tmp/ort.nupkg'); [open(sys.argv[1] + '/' + name, 'wb').write(z.read('runtimes/linux-x64/native/' + name)) for name in ('libonnxruntime_providers_cuda.so', 'libonnxruntime_providers_shared.so')]" "$ORT_TARGET" && \
       rm /tmp/ort.nupkg && \
-      if ldd "$ORT_TARGET/libonnxruntime_providers_cuda.so" | grep "not found"; then \
+      if ldd "$ORT_TARGET/libonnxruntime_providers_cuda.so" | grep "not found" | grep -v "libcuda.so.1"; then \
         echo "onnxruntime's CUDA provider is missing the libraries above" >&2 && exit 1; \
       fi; \
     fi
