@@ -19,6 +19,7 @@ import {
   getReadaloudFilepath,
   getXrayFilepath,
 } from "@/assets/paths"
+import { fillCoversForNewBook } from "@/coverAutoFill"
 import {
   type BookRelationsUpdate,
   type BookUpdate,
@@ -295,10 +296,12 @@ export async function backfillXray(): Promise<void> {
 }
 
 // A new book first gets its series (so it lands in the right series, or
-// starts one), then its X-Ray.
+// starts one), then its X-Ray. A cover for any side that came without one is
+// looked up alongside, without holding up the scan.
 setEbookImportHandler(async (bookUuid) => {
   await lookUpSeriesForNewBook(bookUuid)
   await maybeEnqueueBookXray(bookUuid)
+  void fillCoversForNewBook(bookUuid)
 })
 
 /** Restarts a sync may be running through before it is failed instead. */

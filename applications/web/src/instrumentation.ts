@@ -29,6 +29,7 @@ export async function register() {
   // Load the server-only worker inside register, outside the edge runtime.
   const { backfillXray, pump, recoverInterruptedAlignJobs } =
     await import("./work/distributor")
+  const { backfillCovers } = await import("./coverAutoFill")
   // Registers the post-scan hook before the watcher can scan anything.
   const { syncNarrationAutomatically } = await import("./work/autoSync")
   const { getReadiumService } = await import("./services/readiumService")
@@ -102,6 +103,7 @@ export async function register() {
     // it waits for it.
     void pump()
     void backfillXray()
+    void backfillCovers()
     void syncNarrationAutomatically()
   } catch (err) {
     logger.error("Failed to restart processing queue")
