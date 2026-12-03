@@ -7,7 +7,7 @@ import {
   LibrarySquare,
   Tag,
 } from "lucide-react-native"
-import { Fragment, useState } from "react"
+import { Fragment, memo, useState } from "react"
 import { RefreshControl, ScrollView, View } from "react-native"
 
 import { BackButton } from "@/components/BackButton"
@@ -73,6 +73,13 @@ import type { UUID } from "@/uuid"
 
 /** The status picker's extra choice: "To read", and on the Shortlist. */
 const SHORTLIST_OPTION = "shortlist"
+
+// Expo re-sends a DOM component's props to its web view on every render, and
+// one that lands while the view is detached rejects ("Unable to find ...
+// DomWebView"). Re-rendering only when the description itself changes, with
+// a stable `dom` prop, keeps those sends to the ones that matter.
+const Description = memo(BookDescription)
+const MATCH_CONTENTS = { matchContents: true }
 
 export default function BookDetailsScreen() {
   const router = useRouter()
@@ -615,10 +622,10 @@ export default function BookDetailsScreen() {
             )}
           </Stack>
           <View className="pb-safe px-safe-or-8">
-            <BookDescription
+            <Description
               description={book.description}
               textColor={foreground}
-              dom={{ matchContents: true }}
+              dom={MATCH_CONTENTS}
             />
           </View>
         </Stack>

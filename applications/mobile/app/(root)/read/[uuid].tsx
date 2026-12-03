@@ -1,6 +1,8 @@
+import { NavigationBar } from "expo-navigation-bar"
 import { useLocalSearchParams, useSegments } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 import { useEffect } from "react"
+import { Platform } from "react-native"
 
 import { Epub } from "@/components/Epub"
 import { FinishPrompt } from "@/components/FinishPrompt"
@@ -86,6 +88,17 @@ export default function BookScreen() {
       )
     }
   }, [dispatch, format, showEpub])
+
+  // Immersive reading on Android: the page and the player run to the bottom
+  // edge, and a swipe up from the edge shows the system buttons for a moment.
+  // Leaving the reader, or the app going to the background, brings them back.
+  useEffect(() => {
+    if (Platform.OS !== "android" || !showEpub) return
+    NavigationBar.setHidden(true)
+    return () => {
+      NavigationBar.setHidden(false)
+    }
+  }, [showEpub])
 
   const spansFold = useSpansFold()
 

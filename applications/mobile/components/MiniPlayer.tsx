@@ -189,9 +189,11 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
             <ProgressBar
               accessibilityLabel="Mini player progress"
               className="grow"
+              // In percent, not a 0-1 fraction: Android reads the range as
+              // whole numbers, so TalkBack would say 0% until the end
               start={scope === "book" ? 0 : chapterStart}
-              stop={scope === "book" ? 1 : chapterEnd}
-              progress={scope === "book" ? bookFraction : chapterProgress}
+              stop={scope === "book" ? 100 : chapterEnd}
+              progress={scope === "book" ? bookFraction * 100 : chapterProgress}
               onProgressChange={
                 scope === "book"
                   ? undefined

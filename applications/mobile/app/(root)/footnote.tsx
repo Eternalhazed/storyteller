@@ -1,5 +1,5 @@
 import { useNavigation } from "expo-router"
-import { useEffect, useState } from "react"
+import { memo, useEffect, useState } from "react"
 import { Platform, View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 
@@ -13,6 +13,11 @@ import { PortalHost } from "@/components/ui/portal-context"
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
+
+// See the book page: Expo re-sends a DOM component's props on every render,
+// and a send that lands while the web view is detached rejects.
+const FootnoteContent = memo(Footnote)
+const MATCH_CONTENTS = { matchContents: true }
 
 export default function FootnoteScreen() {
   const { foreground } = useColorTheme()
@@ -59,14 +64,14 @@ export default function FootnoteScreen() {
           contentContainerClassName="px-6 pb-20"
         >
           <View>
-            <Footnote
+            <FootnoteContent
               footnote={
                 Platform.OS === "ios"
                   ? footnoteContent.replaceAll(/"/g, '\\"')
                   : footnoteContent
               }
               textColor={foreground}
-              dom={{ matchContents: true }}
+              dom={MATCH_CONTENTS}
             />
           </View>
         </ScrollView>
