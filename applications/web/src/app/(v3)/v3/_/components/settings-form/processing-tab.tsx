@@ -1317,6 +1317,7 @@ export function XraySection() {
         <SettingsFormField
           name="speechModel"
           label={t("speechModel")}
+          description={t("speechModelDescription")}
           render={(field, fieldState, isLocked) => (
             <Input
               id="speechModel"

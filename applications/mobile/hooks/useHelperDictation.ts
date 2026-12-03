@@ -10,6 +10,9 @@ import { File } from "expo-file-system"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { Platform } from "react-native"
 
+import { useIsFocused } from "@/hooks/useIsFocused"
+import { useIsNotBackground } from "@/hooks/useIsNotBackground"
+import { Storyteller } from "@/modules/readium"
 import { requestErrorStatus } from "@/store/requestErrors"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
@@ -21,6 +24,17 @@ const RECORDING_OPTIONS = {
 }
 
 type Phase = "idle" | "starting" | "recording" | "stopping" | "transcribing"
+
+/** One dictation box: what it is doing, its last error, and its mic button. */
+export type HelperDictation = {
+  phase: Phase
+  error: string | null
+  clearError: () => void
+  /** Starts recording, or stops the running recording and transcribes it. */
+  toggle: () => Promise<void>
+  /** Whole seconds recorded so far. */
+  elapsed: number
+}
 
 function discard(uri: string) {
   try {
@@ -52,7 +66,7 @@ function dictationError(error: unknown): string {
 export function useHelperDictation(
   serverUuid: UUID,
   onText: (text: string) => void,
-) {
+): HelperDictation {
   const [transcribe] = serverApi.useTranscribeHelperAudioMutation()
   const [phase, setPhase] = useState<Phase>("idle")
   const current = useRef<Phase>("idle")
@@ -61,6 +75,10 @@ export function useHelperDictation(
   const recordingMode = useRef(false)
   const recordingUri = useRef<string | null>(null)
   const cancelUpload = useRef<(() => void) | null>(null)
+  // The audiobook this recording paused, to resume once the mic is free.
+  const pausedPlayback = useRef(false)
+  const focused = useIsFocused()
+  const foreground = useIsNotBackground()
 
   function update(next: Phase) {
     current.current = next
@@ -68,9 +86,14 @@ export function useHelperDictation(
   }
 
   async function releaseMic() {
-    if (!recordingMode.current) return
-    recordingMode.current = false
-    await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined)
+    if (recordingMode.current) {
+      recordingMode.current = false
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined)
+    }
+    if (pausedPlayback.current) {
+      pausedPlayback.current = false
+      await Storyteller.play().catch(() => undefined)
+    }
   }
 
   async function finish(uri: string | null) {
@@ -148,6 +171,15 @@ export function useHelperDictation(
     }
   }, [])
 
+  // Android stops handing a backgrounded app the microphone, and a screen
+  // that isn't showing can't show the recording: keep what was said so far.
+  const stopUnseen = useEffectEvent(() => {
+    if (current.current === "recording") void toggle()
+  })
+  useEffect(() => {
+    if (!focused || !foreground) stopUnseen()
+  }, [focused, foreground])
+
   async function toggle() {
     if (current.current === "recording") {
       update("stopping")
@@ -173,6 +205,11 @@ export function useHelperDictation(
         )
         update("idle")
         return
+      }
+      // The narration would be recorded along with the reader's words.
+      if (await Storyteller.getIsPlaying().catch(() => false)) {
+        await Storyteller.pause()
+        pausedPlayback.current = true
       }
       await setAudioModeAsync({ allowsRecording: true })
       recordingMode.current = true

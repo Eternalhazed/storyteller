@@ -6,7 +6,6 @@ import {
 } from "@storyteller/web/src/recommendations/types"
 import { Link, useLocalSearchParams } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
-import { Mic, Square } from "lucide-react-native"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { ScrollView, type ScrollViewInstance, View } from "react-native"
 import { KeyboardAvoidingView } from "react-native-keyboard-controller"
@@ -16,11 +15,15 @@ import {
   RecommendationCover,
   RoundProgress,
 } from "@/components/RecommendationCards"
+import {
+  DictationButton,
+  DictationStatus,
+  withDictation,
+} from "@/components/Dictation"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { OpenRequestedBook } from "@/components/RequestSummary"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
 import { Button } from "@/components/ui/button"
-import { Icon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Text } from "@/components/ui/text"
 import { useRequestServer } from "@/hooks/useBookRequests"
@@ -392,12 +395,9 @@ function HelperConversation({
   const sending = useRef(false)
   const scroll = useRef<ScrollViewInstance>(null)
   const scrollToLatest = useRef(false)
-  const dictation = useHelperDictation(serverUuid, (transcript) => {
-    setText((draft) =>
-      [draft.trim(), transcript].filter(Boolean).join(" ").slice(0, 1000),
-    )
+  const dictation = useHelperDictation(serverUuid, (said) => {
+    setText((draft) => withDictation(draft, said, 1000))
   })
-  const recording = dictation.phase === "recording"
   const dictating = dictation.phase !== "idle"
   const disabled = offline || pending !== null || dictating || !restored
 
@@ -447,7 +447,6 @@ function HelperConversation({
   const active = entries.at(-1)
   const chips =
     active?.role === "helper" ? active.turn.chips : opening.currentData?.chips
-  const elapsed = `0:${String(dictation.elapsed).padStart(2, "0")}`
 
   const headerHeight = useHeaderHeight()
   return (
@@ -561,22 +560,7 @@ function HelperConversation({
               Couldn’t get a reply. Your message is ready to send again.
             </RequestError>
           )}
-          {dictation.error && <RequestError>{dictation.error}</RequestError>}
-          {recording ? (
-            <Text
-              className="text-destructive text-sm"
-              accessibilityLabel={`Recording, ${dictation.elapsed} seconds elapsed`}
-            >
-              Recording · {elapsed}
-            </Text>
-          ) : dictation.phase === "transcribing" ? (
-            <Text
-              className="text-muted-foreground text-sm"
-              accessibilityLiveRegion="polite"
-            >
-              Transcribing…
-            </Text>
-          ) : null}
+          <DictationStatus dictation={dictation} />
           <View className="flex-row items-end gap-2">
             <Input
               className="max-h-28 w-auto flex-1"
@@ -592,22 +576,7 @@ function HelperConversation({
               onSubmitEditing={() => void submit(text)}
             />
             {(speechEnabled || dictating) && (
-              <Button
-                variant={recording ? "destructive" : "outline"}
-                size="icon"
-                className="h-11 w-11"
-                accessibilityLabel={
-                  recording ? "Stop recording" : "Record a message"
-                }
-                disabled={!recording && disabled}
-                onPress={() => void dictation.toggle()}
-              >
-                <Icon
-                  as={recording ? Square : Mic}
-                  className={recording ? "text-white" : ""}
-                  size={18}
-                />
-              </Button>
+              <DictationButton dictation={dictation} disabled={disabled} />
             )}
             <Button
               className="h-11"

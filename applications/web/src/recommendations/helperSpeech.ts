@@ -175,14 +175,22 @@ function retryAfterMs(header: string | null): number {
   return Math.max(0, Date.parse(header) - Date.now()) || 0
 }
 
-export async function transcribeSpeech(
-  config: SpeechConfig,
+/**
+ * Tried when the configured model's provider keeps failing or rate limiting:
+ * a shared provider can answer 429 for minutes at a time.
+ */
+export const FALLBACK_SPEECH_MODEL = "openai/gpt-4o-mini-transcribe"
+
+/** The model's transcript, or null when its provider gave none in time. */
+async function transcribeWith(
+  model: string,
+  apiKey: string,
   wav: Buffer,
   language: string | null,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<string | null> {
   const body = JSON.stringify({
-    model: config.model,
+    model,
     input_audio: { data: wav.toString("base64"), format: "wav" },
     ...(language && { language }),
   })
@@ -193,7 +201,7 @@ export async function transcribeSpeech(
       method: "POST",
       redirect: "error",
       headers: {
-        Authorization: `Bearer ${config.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body,
@@ -222,14 +230,33 @@ export async function transcribeSpeech(
     }
     signal.throwIfAborted()
     const backoff = RETRY_DELAYS_MS[attempt]
-    if (backoff === undefined) break
+    if (backoff === undefined) return null
     const delay = Math.max(
       backoff,
       retryAfterMs(response?.headers.get("retry-after") ?? null),
     )
-    if (waited + delay > TOTAL_RETRY_WAIT_MS) break
+    if (waited + delay > TOTAL_RETRY_WAIT_MS) return null
     await wait(delay, undefined, { signal })
     waited += delay
+  }
+}
+
+export async function transcribeSpeech(
+  config: SpeechConfig,
+  wav: Buffer,
+  language: string | null,
+  signal: AbortSignal,
+): Promise<string> {
+  const models = [...new Set([config.model, FALLBACK_SPEECH_MODEL])]
+  for (const model of models) {
+    const text = await transcribeWith(
+      model,
+      config.apiKey,
+      wav,
+      language,
+      signal,
+    )
+    if (text !== null) return text
   }
   throw new SpeechError(
     "The speech provider did not return a transcription. Please try again.",

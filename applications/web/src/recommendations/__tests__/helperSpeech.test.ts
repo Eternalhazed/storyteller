@@ -1,8 +1,9 @@
 import { setTimeout as wait } from "node:timers/promises"
 
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { type Mock, afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  FALLBACK_SPEECH_MODEL,
   readSpeechUpload,
   transcribeSpeech,
 } from "@/recommendations/helperSpeech"
@@ -20,6 +21,17 @@ function transcribe(signal = new AbortController().signal) {
 
 function delays() {
   return vi.mocked(wait).mock.calls.map(([ms]) => ms)
+}
+
+/** The model each provider call asked for. */
+function models(fetch: Mock<typeof globalThis.fetch>) {
+  return fetch.mock.calls.map(([, init]) => {
+    if (typeof init?.body !== "string") return null
+    const body: unknown = JSON.parse(init.body)
+    return body && typeof body === "object" && "model" in body
+      ? body.model
+      : null
+  })
 }
 
 afterEach(() => {
@@ -64,25 +76,50 @@ describe("dictation provider retry policy", () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
-  it("makes at most three retries on 5xx", async () => {
-    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
+  it("gives each model at most three retries on 5xx", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(null, { status: 503 }))
     vi.stubGlobal("fetch", fetch)
     await expect(transcribe()).rejects.toMatchObject({ status: 502 })
-    expect(fetch).toHaveBeenCalledTimes(4)
-    expect(delays()).toEqual([300, 600, 900])
+    expect(models(fetch)).toEqual([
+      ...Array<string>(4).fill(config.model),
+      ...Array<string>(4).fill(FALLBACK_SPEECH_MODEL),
+    ])
+    expect(delays()).toEqual([300, 600, 900, 300, 600, 900])
   })
 
-  it("stops rather than retrying ahead of Retry-After outside the wait budget", async () => {
+  it("moves to the fallback model while the configured one stays rate limited", async () => {
     const fetch = vi
-      .fn()
+      .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(
         new Response(null, { status: 429, headers: { "Retry-After": "2" } }),
       )
+      .mockResolvedValueOnce(Response.json({ text: "A new series" }))
     vi.stubGlobal("fetch", fetch)
-    await expect(transcribe()).rejects.toMatchObject({ status: 502 })
-    expect(fetch).toHaveBeenCalledTimes(2)
+    await expect(transcribe()).resolves.toBe("A new series")
+    expect(models(fetch)).toEqual([
+      config.model,
+      config.model,
+      FALLBACK_SPEECH_MODEL,
+    ])
+    // Retry-After 2 s is past the wait budget, so no wait before moving on.
     expect(delays()).toEqual([300])
+  })
+
+  it("does not try the fallback twice when it is the configured model", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
+    vi.stubGlobal("fetch", fetch)
+    await expect(
+      transcribeSpeech(
+        { ...config, model: FALLBACK_SPEECH_MODEL },
+        wav,
+        null,
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ status: 502 })
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
 
   it("treats other 4xx as final without exposing the response body", async () => {

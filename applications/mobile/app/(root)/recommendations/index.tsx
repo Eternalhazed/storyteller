@@ -2,12 +2,18 @@ import { Link, useLocalSearchParams, useRouter } from "expo-router"
 import { useState } from "react"
 import { View } from "react-native"
 
+import {
+  DictationButton,
+  DictationStatus,
+  withDictation,
+} from "@/components/Dictation"
 import { PickCard, RoundProgress } from "@/components/RecommendationCards"
 import { RequestError, RequestPage } from "@/components/RequestPage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Text } from "@/components/ui/text"
 import { useRequestServer } from "@/hooks/useBookRequests"
+import { useHelperDictation } from "@/hooks/useHelperDictation"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import {
   useRecommendationConfig,
@@ -17,13 +23,18 @@ import { requestErrorCode, requestErrorStatus } from "@/store/requestErrors"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
 
+/** Longest message the Reading helper takes, as its own box does. */
+const ASK_LENGTH = 1000
+
 function Recommendations({
   serverUuid,
   requestsEnabled,
+  speechEnabled,
   configOffline,
 }: {
   serverUuid: UUID
   requestsEnabled: boolean
+  speechEnabled: boolean
   configOffline: boolean
 }) {
   const router = useRouter()
@@ -36,14 +47,20 @@ function Recommendations({
   const [error, setError] = useState<string | null>(null)
   const data = query.feed
   const offline = configOffline || query.isError
+  const dictation = useHelperDictation(serverUuid, (said) => {
+    setAskText((draft) => withDictation(draft, said, ASK_LENGTH))
+  })
+  const dictating = dictation.phase !== "idle"
 
   function ask() {
+    if (offline || dictating) return
     const text = askText.trim()
     router.push({
       pathname: "/ask",
       params: text ? { serverUuid, text, submit: "true" } : { serverUuid },
     })
     setAskText("")
+    dictation.clearError()
   }
 
   async function refresh() {
@@ -63,19 +80,33 @@ function Recommendations({
   const roundStatus = data ? (data.running ?? data.failed) : null
   return (
     <>
-      <View className="flex-row items-center gap-2">
-        <Input
-          className="min-w-0 flex-1"
-          accessibilityLabel="Ask the reading helper for a book, or say what you’re after"
-          placeholder="Ask the reading helper…"
-          value={askText}
-          onChangeText={setAskText}
-          onSubmitEditing={!offline ? ask : undefined}
-          returnKeyType="go"
-        />
-        <Button disabled={offline} onPress={ask}>
-          <Text numberOfLines={1}>Ask</Text>
-        </Button>
+      <View className="gap-2">
+        <DictationStatus dictation={dictation} />
+        <View className="flex-row items-end gap-2">
+          <Input
+            className="max-h-28 min-w-0 flex-1"
+            accessibilityLabel="Ask the reading helper for a book, or say what you’re after"
+            placeholder="Ask the reading helper…"
+            value={askText}
+            onChangeText={setAskText}
+            maxLength={ASK_LENGTH}
+            editable={!dictating}
+            multiline
+            returnKeyType="go"
+            submitBehavior="submit"
+            onSubmitEditing={ask}
+          />
+          {(speechEnabled || dictating) && (
+            <DictationButton dictation={dictation} disabled={offline} />
+          )}
+          <Button
+            className="h-11"
+            disabled={offline || dictating}
+            onPress={ask}
+          >
+            <Text numberOfLines={1}>Ask</Text>
+          </Button>
+        </View>
       </View>
       <Link
         href={{
@@ -213,6 +244,7 @@ export default function RecommendationsScreen() {
           key={serverUuid}
           serverUuid={serverUuid}
           requestsEnabled={query.config.requestsEnabled}
+          speechEnabled={query.config.speechEnabled}
           configOffline={query.isError}
         />
       ) : isLoading || query.isLoading ? (

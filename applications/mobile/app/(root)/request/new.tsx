@@ -30,6 +30,15 @@ import {
   REQUEST_FORMAT_LABEL,
 } from "@/store/requestCard"
 import {
+  editionGroups,
+  editionLabels,
+  narratorGroups,
+  narratorLabel,
+  NO_EDITION,
+  otherLanguage,
+  showsOwnTitle,
+} from "@/store/releaseGroups"
+import {
   requestErrorCode,
   requestErrorMessage,
   requestErrorStatus,
@@ -68,12 +77,13 @@ function fileTypes(release: Release) {
   )
 }
 
-function narrators(release: Release) {
-  return release.facts.narrators?.value.join(", ") || "Narrator unknown"
+function narratorSummary(release: Release) {
+  return narratorLabel(release.facts.narrators?.value ?? [])
 }
 
+/** Null when unknown: rows list only what they know. */
 function lengthLabel(seconds: number | undefined) {
-  if (seconds === undefined) return "Length unknown"
+  if (seconds === undefined) return null
   if (seconds > 0 && seconds < 60) return "<1 m"
   const minutes = Math.floor(seconds / 60)
   const hours = Math.floor(minutes / 60)
@@ -81,7 +91,7 @@ function lengthLabel(seconds: number | undefined) {
 }
 
 function sizeLabel(bytes: number | null) {
-  if (bytes === null) return "Size unknown"
+  if (bytes === null) return null
   if (bytes < 1_000) return `${bytes} B`
   if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} KB`
   if (bytes < 1_000_000_000) return `${Math.round(bytes / 1_000_000)} MB`
@@ -102,19 +112,33 @@ function usableCopy(copies: LibraryCopy[] | undefined) {
   )
 }
 
-function releaseSummary(format: RequestFormat, release: RankedRelease | null) {
+function releaseSummary(
+  format: RequestFormat,
+  release: RankedRelease | null,
+  work: ChosenWork,
+) {
   if (!release) return "None"
-  if (format === "ebook") return fileTypes(release)
+  const language = otherLanguage(release, work)
+  if (format === "ebook") {
+    return [
+      fileTypes(release),
+      ...editionLabels(release.title),
+      ...(language ? [language] : []),
+    ].join(", ")
+  }
   const abridged = release.facts.abridged?.value
   return [
-    narrators(release),
+    narratorSummary(release),
     abridged === undefined
       ? "Abridgment unknown"
       : abridged
         ? "abridged"
         : "unabridged",
     lengthLabel(release.facts.durationSeconds?.value),
-  ].join(", ")
+    language,
+  ]
+    .filter(Boolean)
+    .join(", ")
 }
 
 function releaseKey({
@@ -139,91 +163,232 @@ function releaseRef(release: RankedRelease | null) {
   return { source, id, kind }
 }
 
+/** Versions shown per group before "Show more", besides the chosen one. */
+const GROUP_PREVIEW = 2
+
+function ReleaseRow({
+  format,
+  release,
+  work,
+  checked,
+  recommended,
+  disabled,
+  choose,
+}: {
+  format: RequestFormat
+  release: RankedRelease
+  work: ChosenWork
+  checked: boolean
+  recommended: boolean
+  disabled: boolean
+  choose: (release: RankedRelease) => void
+}) {
+  const unavailable = disabled || release.excluded !== null
+  const ownTitle = showsOwnTitle(release, work)
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked, disabled: unavailable }}
+      disabled={unavailable}
+      onPress={() => choose(release)}
+      className={cn(
+        "border-border gap-1 rounded-md border p-3",
+        checked && "border-primary bg-primary/5",
+        release.excluded && "bg-muted",
+      )}
+    >
+      {ownTitle && <Text>{release.title}</Text>}
+      <Text
+        className={cn(
+          ownTitle ? "text-muted-foreground text-sm" : "font-semibold",
+        )}
+      >
+        {[
+          fileTypes(release),
+          format === "audio"
+            ? lengthLabel(release.facts.durationSeconds?.value)
+            : null,
+          sizeLabel(downloadSize(release)),
+          `${release.seeders} ${release.seeders === 1 ? "seeder" : "seeders"}`,
+          release.source,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </Text>
+      {(recommended || release.flags.length > 0) && (
+        <View className="flex-row flex-wrap gap-1">
+          {recommended && (
+            <Text className="bg-primary/15 text-primary rounded-full px-2 py-1 text-xs">
+              Recommended
+            </Text>
+          )}
+          {release.flags.map((flag) => (
+            <Text
+              key={flag}
+              className="bg-secondary rounded-full px-2 py-1 text-xs"
+            >
+              {FLAG_LABEL[flag]}
+            </Text>
+          ))}
+        </View>
+      )}
+      {release.excluded && (
+        <Text className="text-muted-foreground text-sm">
+          Unavailable: {release.excluded}
+        </Text>
+      )}
+    </Pressable>
+  )
+}
+
 function ReleaseOptions({
   format,
+  work,
   releases,
   selected,
+  recommended,
   choose,
   allowNone,
   disabled,
 }: {
   format: RequestFormat
+  work: ChosenWork
   releases: RankedRelease[]
   selected: RankedRelease | null
+  recommended: RankedRelease | null
   choose: (release: RankedRelease | null) => void
   allowNone: boolean
   disabled: boolean
 }) {
+  const [only, setOnly] = useState<string | null>(null)
+  const [opened, setOpened] = useState<string[]>([])
+  const groups =
+    format === "audio"
+      ? narratorGroups(releases, work)
+      : editionGroups(releases, work)
+  const several = groups.length > 1
+  // A lone ebook group without an edition or language says nothing.
+  const headed =
+    several ||
+    format === "audio" ||
+    (!!groups[0] && (groups[0].label !== NO_EDITION || !!groups[0].language))
+  const shown = only ? groups.filter((group) => group.key === only) : groups
+  const kind = format === "audio" ? "Narrators" : "Editions"
   return (
-    <View
-      className="gap-2"
-      accessibilityRole="radiogroup"
-      accessibilityLabel={`${REQUEST_FORMAT_LABEL[format]} versions`}
-    >
-      {allowNone && (
-        <Pressable
-          accessibilityRole="radio"
-          accessibilityState={{ checked: selected === null, disabled }}
-          disabled={disabled}
-          className={cn(
-            "border-border rounded-md border p-3",
-            selected === null && "border-primary bg-primary/5",
-          )}
-          onPress={() => choose(null)}
-        >
-          <Text>None</Text>
-        </Pressable>
-      )}
-      {releases.map((release) => {
-        const checked = sameRelease(selected, release)
-        const unavailable = disabled || release.excluded !== null
-        return (
-          <Pressable
-            key={releaseKey(release)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked, disabled: unavailable }}
-            disabled={unavailable}
-            onPress={() => choose(release)}
-            className={cn(
-              "border-border gap-1 rounded-md border p-3",
-              checked && "border-primary bg-primary/5",
-              release.excluded && "bg-muted",
-            )}
-          >
-            <Text className="font-semibold">{release.title}</Text>
-            <Text className="text-muted-foreground text-sm">
-              {[
-                narrators(release),
-                fileTypes(release),
-                lengthLabel(release.facts.durationSeconds?.value),
-                sizeLabel(downloadSize(release)),
-                `${release.seeders} ${release.seeders === 1 ? "seeder" : "seeders"}`,
-                release.source,
-              ].join(" · ")}
-            </Text>
-            {release.flags.length > 0 && (
-              <View className="flex-row flex-wrap gap-1">
-                {release.flags.map((flag) => (
-                  <Text
-                    key={flag}
-                    className="bg-secondary rounded-full px-2 py-1 text-xs"
-                  >
-                    {FLAG_LABEL[flag]}
+    <View className="gap-3">
+      {several && (
+        <View className="gap-1">
+          <Text className="text-muted-foreground text-sm">{kind}</Text>
+          <View className="flex-row flex-wrap gap-2">
+            {groups.map((group) => {
+              const active = only === group.key
+              const label = [
+                group.label,
+                group.language,
+                String(group.releases.length),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+              return (
+                <Pressable
+                  key={group.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${group.label}${group.language ? `, ${group.language}` : ""}, ${group.releases.length} ${group.releases.length === 1 ? "version" : "versions"}`}
+                  accessibilityState={{ selected: active, disabled }}
+                  disabled={disabled}
+                  onPress={() => setOnly(active ? null : group.key)}
+                  className={cn(
+                    "border-border max-w-full rounded-full border px-3 py-1.5",
+                    active && "border-primary bg-primary/10",
+                  )}
+                >
+                  <Text className="text-sm" numberOfLines={1}>
+                    {label}
                   </Text>
-                ))}
-              </View>
-            )}
-            {release.excluded && (
-              <Text className="text-muted-foreground text-sm">
-                Unavailable: {release.excluded}
-              </Text>
-            )}
-          </Pressable>
-        )
-      })}
-      {!releases.length && (
-        <Text className="text-muted-foreground">No versions found.</Text>
+                </Pressable>
+              )
+            })}
+          </View>
+        </View>
       )}
+      <View
+        className="gap-3"
+        accessibilityRole="radiogroup"
+        accessibilityLabel={`${REQUEST_FORMAT_LABEL[format]} versions`}
+      >
+        {allowNone && (
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected === null, disabled }}
+            disabled={disabled}
+            className={cn(
+              "border-border rounded-md border p-3",
+              selected === null && "border-primary bg-primary/5",
+            )}
+            onPress={() => choose(null)}
+          >
+            <Text>None</Text>
+          </Pressable>
+        )}
+        {shown.map((group) => {
+          const open =
+            !several || only === group.key || opened.includes(group.key)
+          const visible = open
+            ? group.releases
+            : group.releases.filter(
+                (release, index) =>
+                  index < GROUP_PREVIEW || sameRelease(release, selected),
+              )
+          const hidden = group.releases.length - visible.length
+          return (
+            <View key={group.key} className="gap-2">
+              {headed && (
+                <View>
+                  <Text className="font-semibold">
+                    {group.label}
+                    {group.language ? ` · ${group.language}` : ""}
+                  </Text>
+                  {group.fullNames && (
+                    <Text
+                      className="text-muted-foreground text-sm"
+                      numberOfLines={open ? undefined : 2}
+                    >
+                      {group.fullNames}
+                    </Text>
+                  )}
+                </View>
+              )}
+              {visible.map((release) => (
+                <ReleaseRow
+                  key={releaseKey(release)}
+                  format={format}
+                  release={release}
+                  work={work}
+                  checked={sameRelease(selected, release)}
+                  recommended={sameRelease(recommended, release)}
+                  disabled={disabled}
+                  choose={choose}
+                />
+              ))}
+              {hidden > 0 && (
+                <Button
+                  variant="ghost"
+                  className="self-start"
+                  disabled={disabled}
+                  onPress={() => setOpened([...opened, group.key])}
+                >
+                  <Text className="text-primary">
+                    Show {hidden} more {hidden === 1 ? "version" : "versions"}
+                  </Text>
+                </Button>
+              )}
+            </View>
+          )
+        })}
+        {!releases.length && (
+          <Text className="text-muted-foreground">No versions found.</Text>
+        )}
+      </View>
     </View>
   )
 }
@@ -683,7 +848,7 @@ function Picker({
                   {formats
                     .map(
                       (format) =>
-                        `${REQUEST_FORMAT_LABEL[format]}: ${releaseSummary(format, picks[format])}`,
+                        `${REQUEST_FORMAT_LABEL[format]}: ${releaseSummary(format, picks[format], searched.work)}`,
                     )
                     .join(" · ")}
                 </Text>
@@ -726,7 +891,9 @@ function Picker({
                     ? searched.result.ebooks
                     : searched.result.audios
                   ).filter((release) => !blocked.includes(releaseKey(release)))}
+                  work={searched.work}
                   selected={picks[expanded]}
+                  recommended={recommendation?.[expanded] ?? null}
                   allowNone={!replacement}
                   disabled={busy}
                   choose={(release) => {
