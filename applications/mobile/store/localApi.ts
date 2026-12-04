@@ -257,8 +257,12 @@ export const localApi = createApi({
       async queryFn({ uuid }) {
         return { data: await getBook(uuid) }
       },
-      providesTags: (result) =>
-        result ? [{ type: "Books", id: result.uuid }] : [],
+      // Tagged by the asked-for book even when it is not here yet: a book
+      // just delivered by a request is saved after this query first ran, and
+      // its "not found" must refresh when the books are invalidated.
+      providesTags: (_result, _error, { uuid }) => [
+        { type: "Books", id: uuid },
+      ],
     }),
     getBookXray: build.query<Xray | null, { bookUuid: UUID }>({
       async queryFn({ bookUuid }) {
