@@ -2,40 +2,74 @@ import assert from "node:assert"
 import { randomUUID } from "node:crypto"
 import { join, resolve } from "node:path"
 
-import { describe, it, vi } from "vitest"
+import { NextRequest } from "next/server"
+import { describe, expect, it, vi } from "vitest"
 
 import {
   seedBooks,
   type TestDbContext,
   setupTestDb,
 } from "@/__tests__/harness/testDb"
+import {
+  GET as getRequestConfig,
+  PUT as putRequestConfig,
+} from "@/app/api/v2/requests/config/route"
+import { POST as requestSeries } from "@/app/api/v2/requests/series/route"
+import {
+  GET as getAutomation,
+  PUT as putAutomation,
+} from "@/app/api/v2/series/[uuid]/automation/route"
 import { DeliveryError } from "@/assets/library/deliver"
 import {
+  type SeriesBatchResponse,
+  type SeriesSummaryBook,
+} from "@/catalog/seriesSummaryTypes"
+import {
   type BookRequest,
+  countRequestDownloads,
+  createBookRequest,
   getBookRequest,
   getBookRequestEvents,
+  getBookRequestsForUser,
+  sqlNow,
   updateBookRequest,
 } from "@/database/bookRequests"
 import { updateBook } from "@/database/books"
 import { createJob, updateJob } from "@/database/jobs"
-import { type AcquisitionAdapter, AdapterError } from "@/requests/adapter"
+import { getSeries } from "@/database/series"
+import { updateSeriesAutomation } from "@/database/seriesAutomation"
+import { saveSeriesSummary } from "@/database/seriesCatalogs"
+import {
+  privateShelf,
+  seedLibraryBook,
+  seedReader,
+} from "@/recommendations/__tests__/fixtures"
+import {
+  type AcquisitionAdapter,
+  AdapterError,
+  HttpAcquisitionAdapter,
+} from "@/requests/adapter"
+import { HOUSEHOLD_DAILY_DOWNLOADS } from "@/requests/downloadBudget"
 import {
   RequestEngine,
   STALL_MS,
   deliverySource,
   selectionProgress,
 } from "@/requests/engine"
+import { runSeriesAutomation } from "@/requests/seriesAutomation"
 import {
-  HOUSEHOLD_DAILY_DOWNLOADS,
   RequestError,
   createRequest,
+  dismissRequest,
   getOwnRequest,
+  setAutoReplaceStalled,
   setRequestCollection,
 } from "@/requests/service"
 import {
   type Milestone,
   type Release,
   type TorrentStatus,
+  type RequestFormat,
 } from "@/requests/types"
 import { type UUID } from "@/uuid"
 
@@ -164,13 +198,19 @@ function giveShelf(ctx: TestDbContext, userId: UUID, isPublic = false) {
 
 function engine(adapter: AcquisitionAdapter, clock: { now: number }) {
   const sent: Milestone[] = []
+  const switched: RequestFormat[] = []
   return {
     sent,
+    switched,
     engine: new RequestEngine({
       adapter,
       seedDir: SEED,
       notify: (_request: BookRequest, milestone: Milestone) => {
         sent.push(milestone)
+        return Promise.resolve()
+      },
+      notifyReplacement: (_request, format) => {
+        switched.push(format)
         return Promise.resolve()
       },
       now: () => clock.now,
@@ -195,6 +235,833 @@ async function requestEbook(
   )
 }
 
+describe("series automation", () => {
+  it("requests only the started book's successor, once, and honors a dismissal", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const started = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      reader,
+      status: "Reading",
+      series: { name: seriesName, position: 7 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const now = new Date()
+    const books = [
+      catalogBook(1, "First Watch"),
+      catalogBook(2, "Middle Watch"),
+      catalogBook(3, "Last Watch"),
+    ]
+    const summary = {
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: now.toISOString(),
+      titleMatches: { [started]: 1 },
+      books,
+    } as const
+    await saveSeriesSummary(summary)
+    await updateSeriesAutomation(
+      reader,
+      series.uuid,
+      { keepNextReady: true },
+      now,
+    )
+    const adapter = new MemoryAdapter([
+      catalogRelease("e2", "ebook", "Middle Watch"),
+      catalogRelease("a2", "audio", "Middle Watch"),
+      catalogRelease("e3", "ebook", "Last Watch"),
+      catalogRelease("a3", "audio", "Last Watch"),
+    ])
+    expect(await runSeriesAutomation(adapter, now)).toBe(1)
+    expect(await runSeriesAutomation(adapter, now)).toBe(0)
+    const [request] = await getBookRequestsForUser(reader)
+    assert.ok(request)
+    expect(request.input.position).toBe(2)
+    expect(
+      await ctx.db
+        .selectFrom("userNotification")
+        .select(["channel", "title", "body", "data"])
+        .execute(),
+    ).toEqual([
+      {
+        channel: "requests",
+        title: "Getting Middle Watch",
+        body: "So it's ready when you finish the one before.",
+        data: { requestUuid: request.uuid },
+      },
+    ])
+    await dismissRequest(reader, request.uuid)
+    expect(await runSeriesAutomation(adapter, now)).toBe(0)
+    const notStarted = seedLibraryBook(ctx, {
+      shelf,
+      title: "Middle Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 2 },
+    })
+    await saveSeriesSummary({
+      ...summary,
+      titleMatches: { ...summary.titleMatches, [notStarted]: 2 },
+    })
+    expect(await runSeriesAutomation(adapter, now)).toBe(0)
+    expect(
+      (await getBookRequestsForUser(reader)).map(({ input }) => input.position),
+    ).toEqual([2])
+
+    // The next book does not need a Reading flag if a client synced progress.
+    await ctx.db
+      .insertInto("progression")
+      .values({
+        userId: reader,
+        bookUuid: notStarted,
+        deviceId: "test-reader",
+        deviceName: "Test reader",
+        format: "ebook",
+        modified: now,
+        progression: 0,
+      })
+      .execute()
+    expect(await runSeriesAutomation(adapter, now)).toBe(0)
+    await ctx.db
+      .updateTable("progression")
+      .set({ progression: 0.1 })
+      .where("bookUuid", "=", notStarted)
+      .execute()
+    expect(await runSeriesAutomation(adapter, now)).toBe(1)
+    expect(
+      (await getBookRequestsForUser(reader))
+        .map(({ input }) => input.position)
+        .toSorted(),
+    ).toEqual([2, 3])
+  })
+
+  it("does not skip an unreleased successor even when a later book is released", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const first = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      reader,
+      status: "Reading",
+      series: { name: seriesName, position: 1 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const now = new Date()
+    await updateSeriesAutomation(
+      reader,
+      series.uuid,
+      { keepNextReady: true },
+      now,
+    )
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: now.toISOString(),
+      titleMatches: { [first]: 1 },
+      books: [
+        catalogBook(1, "First Watch"),
+        catalogBook(2, "Not Yet", false),
+        catalogBook(3, "Last Watch"),
+      ],
+    })
+    const adapter = new MemoryAdapter([
+      catalogRelease("e3", "ebook", "Last Watch"),
+    ])
+    expect(await runSeriesAutomation(adapter, now)).toBe(0)
+    expect(await getBookRequestsForUser(reader)).toEqual([])
+  })
+
+  it("alerts a reader to choose when a newly released book cannot be downloaded, and advances the release check", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const first = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const now = new Date("2026-01-04T04:00:00Z")
+    await updateSeriesAutomation(
+      reader,
+      series.uuid,
+      { getNewReleases: true },
+      new Date("2026-01-02"),
+    )
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: now.toISOString(),
+      titleMatches: { [first]: 1 },
+      books: [
+        catalogBook(1, "First Watch"),
+        { ...catalogBook(2, "New Watch"), releaseDate: "2026-01-03" },
+      ],
+    })
+    const adapter = new MemoryAdapter([])
+    const search = vi
+      .spyOn(adapter, "search")
+      .mockRejectedValue(
+        new AdapterError("Search cannot handle this work", 400),
+      )
+    expect(await runSeriesAutomation(adapter, now)).toBe(1)
+    const [request] = await getBookRequestsForUser(reader)
+    assert.ok(request)
+    expect(request).toMatchObject({
+      ebookStatus: "choosing",
+      audioStatus: "choosing",
+    })
+    expect(
+      await ctx.db
+        .selectFrom("userNotification")
+        .select(["channel", "title", "body", "data"])
+        .execute(),
+    ).toEqual([
+      {
+        channel: "requests",
+        title: "New Watch needs your pick",
+        body: "No suitable version could be picked for you. You can choose one.",
+        data: { requestUuid: request.uuid },
+      },
+    ])
+    // With no open request and a stale opt-out, this run could duplicate it if the watermark hadn't advanced.
+    await updateBookRequest(request.uuid, { closedAt: "2026-01-04 04:00:00" })
+    expect(await runSeriesAutomation(adapter, new Date("2026-03-04"))).toBe(0)
+    expect(search).toHaveBeenCalledTimes(2)
+  })
+
+  it("queues newly released books from a daily snapshot without AI or an active reading status", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const own = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    await updateSeriesAutomation(
+      reader,
+      series.uuid,
+      { getNewReleases: true },
+      new Date("2026-01-02"),
+    )
+    const now = new Date("2026-01-04T04:00:00Z")
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: now.toISOString(),
+      titleMatches: { [own]: 1 },
+      books: [
+        catalogBook(1, "First Watch"),
+        catalogBook(2, "An older release"),
+        { ...catalogBook(3, "New Watch"), releaseDate: "2026-01-03" },
+        catalogBook(4, "Future Watch", false),
+      ],
+    })
+    const adapter = new MemoryAdapter([
+      catalogRelease("e3", "ebook", "New Watch"),
+    ])
+    expect(await runSeriesAutomation(adapter, now)).toBe(1)
+    const [request] = await getBookRequestsForUser(reader)
+    assert.ok(request)
+    expect(request.input.position).toBe(3)
+    expect(
+      await ctx.db
+        .selectFrom("userNotification")
+        .select(["channel", "title", "body", "data"])
+        .execute(),
+    ).toEqual([
+      {
+        channel: "requests",
+        title: "Getting New Watch",
+        body: "It just came out.",
+        data: { requestUuid: request.uuid },
+      },
+    ])
+    await dismissRequest(reader, request.uuid)
+    expect(await runSeriesAutomation(adapter, new Date("2026-03-04"))).toBe(0)
+    expect(await getBookRequestsForUser(reader)).toHaveLength(1)
+  })
+
+  it("keeps per-series settings private, supports partial updates, and defaults stalled replacement off", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const guest = seedReader(ctx, "guest")
+    const shelf = privateShelf(ctx, reader)
+    seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const session = async (userId: UUID) => {
+      const sessionToken = randomUUID()
+      await ctx.db
+        .insertInto("session")
+        .values({
+          userId,
+          sessionToken,
+          expires: new Date(Date.now() + 60_000),
+        })
+        .execute()
+      return { Authorization: `Bearer ${sessionToken}` }
+    }
+    const headers = await session(reader)
+    const guestHeaders = await session(guest)
+    const context = { params: Promise.resolve({ uuid: series.uuid }) }
+    const url = `http://localhost/api/v2/series/${series.uuid}/automation`
+    const defaults = await getAutomation(
+      new NextRequest(url, { headers }),
+      context,
+    )
+    expect(await defaults?.json()).toEqual({
+      keepNextReady: false,
+      getNewReleases: false,
+    })
+    expect(
+      (
+        await getAutomation(
+          new NextRequest(url, { headers: guestHeaders }),
+          context,
+        )
+      )?.status,
+    ).toBe(404)
+    for (const body of [{ keepNextReady: true }, { getNewReleases: true }]) {
+      const result = await putAutomation(
+        new NextRequest(url, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify(body),
+        }),
+        context,
+      )
+      expect(result?.status).toBe(200)
+    }
+    expect(
+      await (
+        await getAutomation(new NextRequest(url, { headers }), context)
+      )?.json(),
+    ).toEqual({
+      keepNextReady: true,
+      getNewReleases: true,
+    })
+    const configUrl = "http://localhost/api/v2/requests/config"
+    const configContext = { params: Promise.resolve({}) }
+    expect(
+      await (
+        await getRequestConfig(
+          new NextRequest(configUrl, { headers }),
+          configContext,
+        )
+      )?.json(),
+    ).toMatchObject({
+      autoReplaceStalled: false,
+    })
+    expect(
+      (
+        await putRequestConfig(
+          new NextRequest(configUrl, {
+            method: "PUT",
+            headers,
+            body: JSON.stringify({ autoReplaceStalled: true }),
+          }),
+          configContext,
+        )
+      )?.status,
+    ).toBe(204)
+    expect(
+      await (
+        await getRequestConfig(
+          new NextRequest(configUrl, { headers }),
+          configContext,
+        )
+      )?.json(),
+    ).toMatchObject({
+      autoReplaceStalled: true,
+    })
+  })
+})
+
+const seriesName = "Sea Watch"
+const seriesAuthor = "Jane Harbor"
+
+function catalogBook(
+  position: number,
+  title: string,
+  released = true,
+): SeriesSummaryBook {
+  return {
+    position,
+    coverUrl: null,
+    releaseDate: released ? "2001-01-01" : "2999-01-01",
+    released,
+    work: {
+      title,
+      authors: [seriesAuthor],
+      series: { name: seriesName, position },
+      language: "en",
+      ids: { catalog: `test:${position}` },
+    },
+  }
+}
+
+function catalogRelease(
+  id: string,
+  format: Release["kind"],
+  title: string,
+  seeders = 5,
+): Release {
+  return { ...release(id, format, seeders), title, authors: [seriesAuthor] }
+}
+
+async function batch(
+  ctx: TestDbContext,
+  userId: UUID,
+  seriesUuid: UUID,
+  adapter: AcquisitionAdapter,
+  clock: { now: number },
+  positions?: number[],
+) {
+  const token = randomUUID()
+  await ctx.db
+    .insertInto("session")
+    .values({
+      userId,
+      sessionToken: token,
+      expires: new Date(Date.now() + 60_000),
+    })
+    .execute()
+  const run = engine(adapter, clock).engine
+  const original = globalThis.bookRequestRuntime
+  const runtime: NonNullable<typeof original> = {
+    adapter,
+    engine: run,
+    seedDir: SEED,
+    ticking: null,
+    asked: 0,
+  }
+  globalThis.bookRequestRuntime = runtime
+  try {
+    const response = await requestSeries(
+      new NextRequest("http://localhost/api/v2/requests/series", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ seriesUuid, positions }),
+      }),
+      { params: Promise.resolve({}) },
+    )
+    assert.ok(response)
+    assert.equal(response.status, 201, await response.clone().text())
+    return { body: (await response.json()) as SeriesBatchResponse, run }
+  } finally {
+    await runtime.ticking
+    globalThis.bookRequestRuntime = original
+  }
+}
+
+async function seedQueuedEbook(userId: UUID, shelf: UUID, release: Release) {
+  return createBookRequest(
+    {
+      userId,
+      collectionUuid: shelf,
+      bookUuid: randomUUID(),
+      kind: "gap",
+      input: {},
+      chosenWork: { title: release.title, authors: release.authors },
+      ebookStatus: "waiting",
+      ebookRelease: release,
+      ebookInfohash: release.infohash,
+    },
+    { kind: "waiting", message: "Waiting for a download slot" },
+  )
+}
+
+async function seedSpentDownloads(
+  userId: UUID,
+  shelf: UUID,
+  now: number,
+  hashes: string[],
+) {
+  for (const infohash of hashes) {
+    await createBookRequest(
+      {
+        userId,
+        collectionUuid: shelf,
+        bookUuid: randomUUID(),
+        kind: "title",
+        input: {},
+        chosenWork: { title: "Previous book", authors: [] },
+        ebookStatus: "ready",
+        ebookInfohash: infohash,
+        ebookAddedAt: now,
+        closedAt: sqlNow(),
+      },
+      { kind: "requested", message: "Requested earlier" },
+    )
+  }
+}
+
+describe("automatic series requests", () => {
+  it("moves a permanently refused waiting request to choosing and starts the next one", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    const shelf = giveShelf(ctx, reader)
+    const refused = catalogRelease("e1", "ebook", "First Watch")
+    const good = catalogRelease("e2", "ebook", "Middle Watch")
+    const first = await seedQueuedEbook(reader, shelf, refused)
+    const second = await seedQueuedEbook(reader, shelf, good)
+    const adapter = new MemoryAdapter([refused, good])
+    const message = "Release does not contain the requested format"
+    const inspect = adapter.inspect.bind(adapter)
+    vi.spyOn(adapter, "inspect").mockImplementation((ref) =>
+      ref.id === refused.id
+        ? Promise.reject(new AdapterError(message, 422))
+        : inspect(ref),
+    )
+    const { engine: run, sent } = engine(adapter, { now: Date.now() })
+    await run.tick()
+    expect(await getBookRequest(first.uuid)).toMatchObject({
+      ebookStatus: "choosing",
+      ebookError: message,
+      ebookRelease: null,
+    })
+    expect((await getBookRequestEvents(first.uuid)).at(-1)?.message).toBe(
+      message,
+    )
+    expect(sent).toEqual(["ebook-choosing"])
+    expect(await getBookRequest(second.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+    })
+    expect(adapter.added).toEqual([good.infohash])
+  })
+
+  it("keeps a replacement selection while the queue is full without searching every tick", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    const shelf = giveShelf(ctx, reader)
+    const stale = catalogRelease("e1", "ebook", "First Watch", 0)
+    const fresh = catalogRelease("e2", "ebook", "First Watch")
+    assert.ok(stale.infohash)
+    const clock = { now: Date.now() }
+    await seedSpentDownloads(reader, shelf, clock.now, [
+      stale.infohash,
+      ...Array.from({ length: HOUSEHOLD_DAILY_DOWNLOADS - 1 }, (_, i) =>
+        i.toString(16).padStart(40, "f"),
+      ),
+    ])
+    const queued = await seedQueuedEbook(reader, shelf, stale)
+    const adapter = new MemoryAdapter([stale, fresh])
+    const search = vi.spyOn(adapter, "search")
+    const { engine: run } = engine(adapter, clock)
+    await run.tick()
+    expect(await getBookRequest(queued.uuid)).toMatchObject({
+      ebookStatus: "waiting",
+      ebookRelease: { id: fresh.id },
+      ebookInfohash: fresh.infohash,
+    })
+    clock.now += 15_000
+    await run.tick()
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(adapter.added).toEqual([])
+    clock.now += 24 * 60 * 60_000
+    await run.tick()
+    expect(adapter.added).toEqual([fresh.infohash])
+  })
+
+  it("skips refused or malformed inspection candidates without aborting the series batch", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const first = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const clock = { now: Date.now() }
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: new Date(clock.now).toISOString(),
+      titleMatches: { [first]: 1 },
+      books: [
+        catalogBook(1, "First Watch"),
+        catalogBook(2, "Middle Watch"),
+        catalogBook(3, "Last Watch"),
+      ],
+    })
+    const adapter = new MemoryAdapter([
+      catalogRelease("e1", "ebook", "Middle Watch", 20),
+      catalogRelease("e2", "ebook", "Middle Watch", 19),
+      catalogRelease("e3", "ebook", "Middle Watch", 18),
+      catalogRelease("e4", "ebook", "Middle Watch", 17),
+      catalogRelease("e5", "ebook", "Last Watch"),
+    ])
+    const inspect = adapter.inspect.bind(adapter)
+    const badJson = new HttpAcquisitionAdapter(
+      "https://example.com",
+      "test",
+      () => Promise.resolve(new Response("{")),
+    )
+    const badShape = new HttpAcquisitionAdapter(
+      "https://example.com",
+      "test",
+      () => Promise.resolve(Response.json({ release: {} })),
+    )
+    vi.spyOn(adapter, "inspect").mockImplementation((ref) => {
+      if (ref.id === "e1")
+        return Promise.reject(
+          new AdapterError("Permission denied for release", 403),
+        )
+      if (ref.id === "e2" || ref.id === "e3") {
+        return (ref.id === "e2" ? badJson : badShape).inspect({
+          ...ref,
+          source: "src",
+          kind: "ebook",
+        })
+      }
+      return inspect(ref)
+    })
+    const { body } = await batch(ctx, reader, series.uuid, adapter, clock)
+    expect(
+      body.requests.map(({ ebook }) => [ebook.status, ebook.release?.id]),
+    ).toEqual([
+      ["downloading", "e4"],
+      ["downloading", "e5"],
+    ])
+  })
+
+  it("queues overflow pairs in request order and replaces a seedless queued release when slots free", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const first = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const narrator = await ctx.db
+      .insertInto("creator")
+      .values({
+        name: "Pat Reader",
+        fileAs: "Pat Reader",
+      })
+      .returning("uuid")
+      .executeTakeFirstOrThrow()
+    await ctx.db
+      .insertInto("bookToCreator")
+      .values({
+        bookUuid: first,
+        creatorUuid: narrator.uuid,
+        role: "nrt",
+      })
+      .execute()
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const clock = { now: Date.now() }
+    const day = 24 * 60 * 60_000
+    const expireIn = 60_000
+    for (let index = 0; index < HOUSEHOLD_DAILY_DOWNLOADS - 2; index++) {
+      await createBookRequest(
+        {
+          userId: reader,
+          collectionUuid: shelf,
+          kind: "title",
+          input: {},
+          chosenWork: { title: `Previous ${index}`, authors: [] },
+          bookUuid: randomUUID(),
+          ebookStatus: "ready",
+          ebookInfohash: index.toString(16).padStart(40, "f"),
+          ebookAddedAt: index < 2 ? clock.now - day + expireIn : clock.now,
+          closedAt: sqlNow(),
+        },
+        { kind: "requested", message: "Requested before the batch" },
+      )
+    }
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: new Date(clock.now).toISOString(),
+      titleMatches: { [first]: 1 },
+      books: [
+        catalogBook(1, "First Watch"),
+        catalogBook(2, "Middle Watch"),
+        catalogBook(3, "Last Watch"),
+        catalogBook(4, "New Watch"),
+      ],
+    })
+    const preferred = catalogRelease("a3", "audio", "Last Watch")
+    preferred.facts.narrators = { value: ["Pat Reader"], source: "field" }
+    const adapter = new MemoryAdapter([
+      catalogRelease("e2", "ebook", "Middle Watch"),
+      catalogRelease("a2", "audio", "Middle Watch"),
+      catalogRelease("e3", "ebook", "Last Watch"),
+      preferred,
+      catalogRelease("b3", "audio", "Last Watch", 20),
+      catalogRelease("e4", "ebook", "New Watch"),
+      catalogRelease("a4", "audio", "New Watch"),
+    ])
+    const { body, run } = await batch(ctx, reader, series.uuid, adapter, clock)
+    const [immediate, waiting, later] = body.requests
+    assert.ok(immediate && waiting && later)
+    expect(
+      body.requests.map(({ work, ebook, audio }) => [
+        work.title,
+        ebook.status,
+        audio.status,
+      ]),
+    ).toEqual([
+      ["Middle Watch", "downloading", "downloading"],
+      ["Last Watch", "waiting", "waiting"],
+      ["New Watch", "waiting", "waiting"],
+    ])
+    expect(waiting.audio.release?.id).toBe("a3")
+    expect((await getBookRequest(waiting.uuid))?.collectionUuid).toBe(shelf)
+    expect(
+      (await getBookRequestEvents(waiting.uuid)).map(({ message }) => message),
+    ).toContain("Waiting for a download slot")
+    expect(adapter.added).toEqual([
+      release("e2", "ebook").infohash,
+      release("a2", "audio").infohash,
+    ])
+
+    preferred.seeders = 0
+    clock.now += expireIn + 1
+    await run.tick()
+    expect(await getBookRequest(waiting.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+      audioStatus: "downloading",
+      audioRelease: { id: "b3" },
+    })
+    expect(await getBookRequest(later.uuid)).toMatchObject({
+      ebookStatus: "waiting",
+      audioStatus: "waiting",
+    })
+    expect(adapter.added.slice(2)).toEqual([
+      release("e3", "ebook").infohash,
+      release("b3", "audio").infohash,
+    ])
+
+    const finalEbook = adapter.releases.get("e4")
+    const finalAudio = adapter.releases.get("a4")
+    assert.ok(finalEbook && finalAudio)
+    finalEbook.seeders = 0
+    finalAudio.seeders = 0
+    clock.now += day
+    await run.tick()
+    expect(await getBookRequest(later.uuid)).toMatchObject({
+      ebookStatus: "choosing",
+      ebookRelease: null,
+      audioStatus: "choosing",
+      audioRelease: null,
+    })
+    expect(adapter.added).toHaveLength(4)
+  })
+
+  it("skips owned, requested, unreleased and unknown positions without treating another shelf as owned", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const other = seedReader(ctx, "other")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const own = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const otherShelf = privateShelf(ctx, other)
+    const theirs = seedLibraryBook(ctx, {
+      shelf: otherShelf,
+      title: "Last Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 3 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    for (const [userId, collectionUuid, title] of [
+      [reader, shelf, "Middle Watch"],
+      [other, otherShelf, "Last Watch"],
+    ] as const) {
+      await createBookRequest(
+        {
+          userId,
+          collectionUuid,
+          kind: "title",
+          input: {},
+          chosenWork: { title, authors: [seriesAuthor] },
+          bookUuid: randomUUID(),
+          ebookStatus: "choosing",
+        },
+        { kind: "requested", message: "Already requested" },
+      )
+    }
+    const clock = { now: Date.now() }
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: new Date(clock.now).toISOString(),
+      titleMatches: { [own]: 1, [theirs]: 3 },
+      books: [
+        catalogBook(1, "First Watch"),
+        catalogBook(2, "Middle Watch"),
+        catalogBook(3, "Last Watch"),
+        catalogBook(4, "New Watch", false),
+      ],
+    })
+    const adapter = new MemoryAdapter([
+      catalogRelease("e3", "ebook", "Middle Watch"),
+      {
+        ...catalogRelease("a3", "audio", "Last Watch"),
+        authors: ["Another Author"],
+      },
+    ])
+    const { body } = await batch(
+      ctx,
+      reader,
+      series.uuid,
+      adapter,
+      clock,
+      [1, 2, 3, 4, 9],
+    )
+    expect(body.skipped).toEqual([
+      { position: 1, title: "First Watch", reason: "owned" },
+      { position: 2, title: "Middle Watch", reason: "requested" },
+      { position: 4, title: "New Watch", reason: "unreleased" },
+      { position: 9, title: "Book 9", reason: "not-found" },
+    ])
+    expect(body.requests).toMatchObject([
+      {
+        work: { title: "Last Watch" },
+        ebook: { status: "choosing", release: null },
+        audio: { status: "choosing", release: null },
+      },
+    ])
+    expect(adapter.added).toEqual([])
+  })
+})
 describe("requests", () => {
   it("need a private shelf the reader belongs to", async () => {
     using ctx = setupTestDb()
@@ -391,7 +1258,10 @@ describe("delivery engine", () => {
     using ctx = setupTestDb()
     const [reader] = household(ctx)
     await setRequestCollection(reader, giveShelf(ctx, reader))
-    const adapter = new MemoryAdapter([release("e1", "ebook")])
+    const adapter = new MemoryAdapter([
+      { ...release("e1", "ebook"), title: "Book" },
+      { ...release("e2", "ebook"), title: "Book" },
+    ])
     const request = await requestEbook(reader, adapter)
     const clock = { now: 1_000 }
     const { engine: run, sent } = engine(adapter, clock)
@@ -427,6 +1297,151 @@ describe("delivery engine", () => {
       events.map((event) => event.kind),
       ["requested", "ebook-added", "ebook-stalled", "ebook-resumed"],
     )
+  })
+
+  it("retries a stalled replacement on schedule after both a transient failure and an exhausted budget", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    const shelf = giveShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    await setAutoReplaceStalled(reader, true)
+    const first = { ...release("e1", "ebook"), title: "Book" }
+    const alternative = { ...release("e2", "ebook"), title: "Book" }
+    const adapter = new MemoryAdapter([first, alternative])
+    const request = await requestEbook(reader, adapter)
+    const clock = { now: Date.now() }
+    const before = clock.now - 24 * 60 * 60_000 + 3 * STALL_MS - 1
+    await seedSpentDownloads(
+      reader,
+      shelf,
+      before,
+      Array.from({ length: HOUSEHOLD_DAILY_DOWNLOADS - 1 }, (_, i) =>
+        i.toString(16).padStart(40, "f"),
+      ),
+    )
+    const search = vi
+      .spyOn(adapter, "search")
+      .mockRejectedValueOnce(new AdapterError("Temporarily unavailable", 503))
+    const { engine: run, sent } = engine(adapter, clock)
+    await run.tick()
+    clock.now += STALL_MS
+    await run.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "stalled",
+      ebookRelease: { id: first.id },
+    })
+    await run.tick()
+    expect(search).toHaveBeenCalledTimes(1)
+    clock.now += STALL_MS
+    await run.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "stalled",
+      ebookRelease: { id: first.id },
+    })
+    await run.tick()
+    expect(search).toHaveBeenCalledTimes(2)
+    const restarted = engine(adapter, clock)
+    clock.now += STALL_MS
+    await restarted.engine.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+      ebookRelease: { id: alternative.id },
+    })
+    expect(search).toHaveBeenCalledTimes(3)
+    expect(restarted.switched).toEqual(["ebook"])
+    expect(sent).toEqual([])
+  })
+
+  it("switches stalled narration to comparable editions at most twice and keeps the old torrents", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    await setAutoReplaceStalled(reader, true)
+    const own = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const narrator = await ctx.db
+      .insertInto("creator")
+      .values({
+        name: "Pat Reader",
+        fileAs: "Pat Reader",
+      })
+      .returning("uuid")
+      .executeTakeFirstOrThrow()
+    await ctx.db
+      .insertInto("bookToCreator")
+      .values({ bookUuid: own, creatorUuid: narrator.uuid, role: "nrt" })
+      .execute()
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const versions = [
+      ["a1", "Pat Reader", false, 20],
+      ["a2", "Pat Reader", false, 10],
+      ["a3", "Pat Reader", false, 9],
+      ["a4", "Pat Reader", false, 8],
+      ["b1", "Other Narrator", false, 35],
+      ["b2", "Pat Reader", true, 40],
+    ] as const
+    const adapter = new MemoryAdapter(
+      versions.map(([id, voice, abridged, seeders]) => {
+        const candidate = catalogRelease(id, "audio", "Middle Watch", seeders)
+        candidate.facts.narrators = { value: [voice], source: "field" }
+        candidate.facts.abridged = { value: abridged, source: "field" }
+        return candidate
+      }),
+    )
+    const clock = { now: Date.now() }
+    const request = await createRequest(
+      reader,
+      {
+        kind: "gap",
+        input: { seriesUuid: series.uuid, position: 2 },
+        work: catalogBook(2, "Middle Watch").work,
+        audio: { source: "src", id: "a1", kind: "audio" },
+      },
+      adapter,
+      clock.now,
+    )
+    const { engine: run, sent, switched } = engine(adapter, clock)
+    await run.tick()
+    for (const id of ["a2", "a3"]) {
+      clock.now += STALL_MS
+      await run.tick()
+      expect(await getBookRequest(request.uuid)).toMatchObject({
+        audioStatus: "downloading",
+        audioRelease: { id },
+      })
+      await run.tick()
+    }
+    expect(switched).toEqual(["audio", "audio"])
+    expect(sent).toEqual([])
+    // Restarting the engine cannot reset the limit or the household charges.
+    const restarted = engine(adapter, clock)
+    clock.now += STALL_MS
+    await restarted.engine.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      audioStatus: "stalled",
+      audioRelease: { id: "a3" },
+    })
+    expect(restarted.sent).toEqual(["audio-stalled"])
+    expect(restarted.switched).toEqual([])
+    expect(adapter.added).toEqual(
+      ["a1", "a2", "a3"].map((id) => release(id, "audio").infohash),
+    )
+    expect(await countRequestDownloads(clock.now - 24 * 60 * 60_000)).toBe(3)
+    const events = await getBookRequestEvents(request.uuid)
+    expect(
+      events
+        .filter(({ kind }) => kind === "audio-auto-switched")
+        .map(({ message }) => message),
+    ).toEqual([
+      "Switched to another version: no one was sharing the first",
+      "Switched to another version: no one was sharing the first",
+    ])
   })
 
   it("fails a download whose files are outside the seed folder", async () => {

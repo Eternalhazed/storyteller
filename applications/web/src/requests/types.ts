@@ -35,9 +35,14 @@ export type ChosenWork = {
 export const REQUEST_FORMATS = ["ebook", "audio"] as const
 export type RequestFormat = (typeof REQUEST_FORMATS)[number]
 
+/**
+ * `waiting`: a release is chosen but the household's daily downloads are used
+ * up; the server starts it by itself when a slot frees.
+ */
 export const FORMAT_STATUSES = [
   "none",
   "choosing",
+  "waiting",
   "downloading",
   "stalled",
   "importing",

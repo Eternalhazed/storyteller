@@ -8,7 +8,10 @@ export const dynamic = "force-dynamic"
 
 type Params = Promise<{ uuid: UUID }>
 
-/** @summary List the catalog's main books for a series in your library */
+/**
+ * @summary List the catalog's main books for a series in your library
+ * @desc Refreshes the stored series summary and shows your matching books and open requests.
+ */
 export const GET = withHasPermission<Params>("bookList")(async (
   request,
   context,

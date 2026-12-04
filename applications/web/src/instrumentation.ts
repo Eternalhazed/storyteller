@@ -120,6 +120,15 @@ export async function register() {
   }
 
   try {
+    // The catalog scheduler imports SQLite and cannot be loaded in the edge runtime.
+    const { startSeriesSummaryScheduler } =
+      await import("./catalog/seriesSummary")
+    startSeriesSummaryScheduler()
+  } catch (err) {
+    logger.error({ err }, "Failed to start series catalog refresh")
+  }
+
+  try {
     const { resumeHistoryImports } = await import("./history/importer")
     void resumeHistoryImports().catch((err: unknown) => {
       logger.error({ msg: "Failed to resume reading history imports", err })

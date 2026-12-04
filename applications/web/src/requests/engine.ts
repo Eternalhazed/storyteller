@@ -29,6 +29,7 @@ import {
   AdapterError,
   type ReleaseRef,
 } from "./adapter"
+import { replaceStalledRelease, startWaitingRequest } from "./automatic"
 import {
   type AlignStatus,
   type ChosenRelease,
@@ -52,6 +53,10 @@ export type EngineDeps = {
   /** Where this server sees the adapter's download folder. */
   seedDir: string
   notify: RequestNotifier
+  notifyReplacement?: (
+    request: BookRequest,
+    format: RequestFormat,
+  ) => Promise<void>
   now?: () => number
   /** Where a book's tracks are copied apart from a shared folder. */
   stagingDir?: string
@@ -64,6 +69,7 @@ type FormatFields = {
   bytesDone: number
   progressAt: number | null
   addedAt: number | null
+  replacementRetryAt: number | null
 }
 
 function formatFields(
@@ -78,6 +84,7 @@ function formatFields(
         bytesDone: request.ebookBytesDone,
         progressAt: request.ebookProgressAt,
         addedAt: request.ebookAddedAt,
+        replacementRetryAt: request.ebookReplacementRetryAt,
       }
     : {
         status: request.audioStatus,
@@ -86,6 +93,7 @@ function formatFields(
         bytesDone: request.audioBytesDone,
         progressAt: request.audioProgressAt,
         addedAt: request.audioAddedAt,
+        replacementRetryAt: request.audioReplacementRetryAt,
       }
 }
 
@@ -96,6 +104,7 @@ type FormatPatch = Partial<{
   bytesDone: number
   progressAt: number | null
   addedAt: number | null
+  replacementRetryAt: number | null
   reused: boolean
   error: string | null
 }>
@@ -354,8 +363,50 @@ export class RequestEngine {
     await this.sweepStaging(requests)
     if (!requests.length) return
 
+    let beforeQueue: Map<BookRequest["uuid"], BookRequest> | undefined
+    let queueBlocked = false
+    for (const [index, request] of requests.entries()) {
+      if (queueBlocked) break
+      if (
+        request.ebookStatus !== "waiting" &&
+        request.audioStatus !== "waiting"
+      )
+        continue
+      try {
+        let updated = await startWaitingRequest(
+          request,
+          this.deps.adapter,
+          this.now(),
+        )
+        if (updated !== request) {
+          ;(beforeQueue ??= new Map()).set(request.uuid, request)
+        }
+        if (!updated.closedAt) {
+          for (const format of ["ebook", "audio"] as const) {
+            if (
+              request[`${format}Status`] === "waiting" &&
+              updated[`${format}Status`] === "choosing"
+            ) {
+              updated = await this.reach(updated, `${format}-choosing`)
+            }
+          }
+          queueBlocked =
+            updated.ebookStatus === "waiting" ||
+            updated.audioStatus === "waiting"
+        }
+        requests[index] = updated
+      } catch (error) {
+        queueBlocked = error instanceof AdapterError && !error.permanent
+        logger.warn(
+          { err: error, requestUuid: request.uuid },
+          "Could not start a waiting book request",
+        )
+      }
+    }
+
     const hashes = new Set<string>()
     for (const request of requests) {
+      if (request.closedAt) continue
       for (const format of ["ebook", "audio"] as const) {
         const fields = formatFields(request, format)
         if (
@@ -379,8 +430,9 @@ export class RequestEngine {
     }
 
     for (const request of requests) {
+      if (request.closedAt) continue
       try {
-        await this.advance(request, torrents)
+        await this.advance(request, torrents, beforeQueue?.get(request.uuid))
       } catch (error) {
         logger.error({
           msg: "Failed to advance a book request",
@@ -398,13 +450,19 @@ export class RequestEngine {
   async advance(
     initial: BookRequest,
     torrents: Map<string, TorrentStatus> | null,
+    beforeQueue?: BookRequest,
   ): Promise<BookRequest> {
     let request = initial
     for (const format of ["ebook", "audio"] as const) {
-      if (torrents)
-        request = await this.advanceDownload(request, format, torrents)
-      if (torrents)
+      if (torrents) {
+        request = await this.advanceDownload(
+          request,
+          format,
+          torrents,
+          beforeQueue?.[`${format}Status`] === "waiting",
+        )
         request = await this.advanceImport(request, format, torrents)
+      }
     }
     request = await this.advanceSync(request)
     return request
@@ -414,6 +472,7 @@ export class RequestEngine {
     request: BookRequest,
     format: RequestFormat,
     torrents: Map<string, TorrentStatus>,
+    alreadyInspected: boolean,
   ): Promise<BookRequest> {
     const fields = formatFields(request, format)
     if (fields.status !== "downloading" && fields.status !== "stalled") {
@@ -471,8 +530,10 @@ export class RequestEngine {
     if (!torrent) {
       // Not in the download client: never added, or added before a crash
       // and lost. Seeders go stale, so check again right before adding.
-      const fresh = await this.deps.adapter.inspect(ref)
-      if (fresh.seeders < 1) {
+      if (
+        !alreadyInspected &&
+        (await this.deps.adapter.inspect(ref)).seeders < 1
+      ) {
         request = await this.update(
           request,
           prefixed(format, {
@@ -569,6 +630,7 @@ export class RequestEngine {
           progress: own.progress,
           bytesDone: own.bytesDone,
           progressAt: now,
+          replacementRetryAt: null,
           ...firstSeen,
           error: null,
         }),
@@ -579,11 +641,51 @@ export class RequestEngine {
     }
 
     const since = fields.progressAt ?? fields.addedAt ?? now
-    if (fields.status === "downloading" && now - since >= STALL_MS) {
+    const becameStalled =
+      fields.status === "downloading" && now - since >= STALL_MS
+    const retryDue =
+      fields.status === "stalled" &&
+      fields.replacementRetryAt !== null &&
+      now >= fields.replacementRetryAt
+    if (becameStalled || retryDue) {
+      const replacement = await replaceStalledRelease(
+        request,
+        format,
+        this.deps.adapter,
+        now,
+      ).catch((err: unknown) => {
+        logger.warn(
+          { err, requestUuid: request.uuid, format },
+          "Could not find a replacement for the stalled download",
+        )
+        return err instanceof AdapterError && !err.permanent ? "retry" : null
+      })
+      if (replacement && replacement !== "retry") {
+        await this.deps
+          .notifyReplacement?.(replacement, format)
+          .catch((err: unknown) => {
+            logger.warn(
+              { err, requestUuid: request.uuid, format },
+              "Failed to notify reader of automatic replacement",
+            )
+          })
+        return replacement
+      }
+      const replacementRetryAt = replacement === "retry" ? now + STALL_MS : null
+      if (retryDue) {
+        request = await this.update(
+          request,
+          prefixed(format, { replacementRetryAt }),
+        )
+        return replacement === "retry"
+          ? request
+          : await this.reach(request, `${format}-stalled`)
+      }
       request = await this.update(
         request,
         prefixed(format, {
           status: "stalled",
+          replacementRetryAt,
           ...firstSeen,
           error: torrent.seedersConnected
             ? `No new data for 30 minutes from the ${torrent.seedersConnected} sharing it`
@@ -596,7 +698,9 @@ export class RequestEngine {
             : `${name}: download stalled, no one is sharing it right now`,
         },
       )
-      return await this.reach(request, `${format}-stalled`)
+      return replacement === "retry"
+        ? request
+        : await this.reach(request, `${format}-stalled`)
     }
 
     if (fields.addedAt === null) {

@@ -49,7 +49,20 @@ export class AdapterError extends Error {
     super(message)
     this.name = "AdapterError"
   }
+
+  get permanent(): boolean {
+    return (
+      this instanceof AdapterResponseError ||
+      (this.status !== null &&
+        this.status >= 400 &&
+        this.status < 500 &&
+        this.status !== 408 &&
+        this.status !== 429)
+    )
+  }
 }
+
+class AdapterResponseError extends AdapterError {}
 
 function fact<T extends z.ZodType>(value: T) {
   return z
@@ -167,9 +180,19 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
         response.status,
       )
     }
-    const parsed = schema.safeParse(await response.json())
-    if (!parsed.success) {
+    const json: unknown = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) {
+        throw new AdapterResponseError(
+          `The acquisition adapter sent invalid JSON for ${path}`,
+        )
+      }
       throw new AdapterError(
+        `Could not read the acquisition adapter response for ${path}`,
+      )
+    })
+    const parsed = schema.safeParse(json)
+    if (!parsed.success) {
+      throw new AdapterResponseError(
         `The acquisition adapter sent an unexpected ${path} response: ${z.prettifyError(parsed.error)}`,
       )
     }

@@ -1770,7 +1770,7 @@ CREATE TABLE book_request (
   closed_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+, ebook_replacement_retry_at INTEGER, audio_replacement_retry_at INTEGER);
 CREATE INDEX idx_book_request_user ON book_request (user_id, created_at);
 CREATE INDEX idx_book_request_open ON book_request (closed_at);
 CREATE INDEX idx_book_request_book ON book_request (book_uuid);
@@ -1968,3 +1968,30 @@ CREATE TABLE user_notification (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_user_notification_user ON user_notification (user_id, id);
+CREATE TABLE series_catalog_summary (
+  series_uuid TEXT PRIMARY KEY NOT NULL REFERENCES series (uuid) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('found', 'not_found')),
+  checked_at TEXT NOT NULL,
+  books TEXT NOT NULL,
+  title_matches TEXT NOT NULL
+);
+CREATE TABLE series_automation (
+  user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+  series_uuid TEXT NOT NULL REFERENCES series (uuid) ON DELETE CASCADE,
+  keep_next_ready INTEGER NOT NULL DEFAULT 0,
+  get_new_releases INTEGER NOT NULL DEFAULT 0,
+  releases_checked_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, series_uuid)
+);
+CREATE INDEX idx_series_automation_series ON series_automation (series_uuid);
+CREATE TABLE book_request_download (
+  request_uuid TEXT NOT NULL REFERENCES book_request (uuid) ON DELETE CASCADE,
+  format TEXT NOT NULL CHECK (format IN ('ebook', 'audio')),
+  infohash TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  reused INTEGER NOT NULL DEFAULT 0,
+  release TEXT NOT NULL
+);
+CREATE INDEX idx_book_request_download_request ON book_request_download (request_uuid, format);
+CREATE INDEX idx_book_request_download_hash ON book_request_download (infohash);
+CREATE INDEX idx_book_request_download_added ON book_request_download (added_at);

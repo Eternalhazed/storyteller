@@ -2,7 +2,7 @@ import { logger } from "@/logging"
 
 import { type AcquisitionConfig, getAcquisitionConfig } from "./adapter"
 import { RequestEngine } from "./engine"
-import { sendRequestNotification } from "./push"
+import { sendRequestNotification, sendRequestReplacement } from "./push"
 
 /** How often active requests are advanced. */
 const TICK_MS = 15_000
@@ -35,6 +35,7 @@ export function getRequestRuntime(): Runtime | null {
       adapter: config.adapter,
       seedDir: config.seedDir,
       notify: sendRequestNotification,
+      notifyReplacement: sendRequestReplacement,
     }),
     ticking: null,
     asked: 0,

@@ -91,12 +91,18 @@ export async function describeMilestone(
         data,
       }
     case "ebook-choosing":
-    case "audio-choosing":
+    case "audio-choosing": {
+      const ebook = milestone === "ebook-choosing"
+      const format = ebook ? "ebook" : "audiobook"
+      const release = ebook ? request.ebookRelease : request.audioRelease
       return {
         title: `${title} needs your pick`,
-        body: `No one is sharing the chosen ${milestone === "ebook-choosing" ? "ebook" : "audiobook"} any more. You can pick another version.`,
+        body: release
+          ? `No one is sharing the chosen ${format} any more. You can pick another version.`
+          : `No suitable ${format} could be picked for you. You can choose a version.`,
         data,
       }
+    }
     case "ebook-failed":
     case "audio-failed":
       return {
@@ -262,6 +268,18 @@ export async function sendRequestNotification(
     await describeMilestone(request, milestone),
     transport,
   )
+}
+
+export async function sendRequestReplacement(
+  request: BookRequest,
+  format: "ebook" | "audio",
+): Promise<void> {
+  await sendToReader(request.userId, {
+    channel: "requests",
+    title: `Getting ${await bookTitle(request)}`,
+    body: `Switched to another ${format === "ebook" ? "ebook" : "audiobook"} version: no one was sharing the first.`,
+    data: { requestUuid: request.uuid },
+  })
 }
 
 /** How a test notification went out, or why it could not. */

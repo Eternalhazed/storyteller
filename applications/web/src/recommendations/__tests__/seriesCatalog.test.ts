@@ -4,9 +4,12 @@ import { NextRequest } from "next/server"
 import { afterEach, beforeEach, expect, it } from "vitest"
 
 import { type TestDbContext, setupTestDb } from "@/__tests__/harness/testDb"
-import { GET } from "@/app/api/v2/series/[uuid]/catalog/route"
+import { GET as getListing } from "@/app/api/v2/series/[uuid]/catalog/route"
+import { GET as getSummaries } from "@/app/api/v2/series/catalogs/route"
 import { setCatalogForTests } from "@/catalog"
 import { type SeriesCatalogResult } from "@/catalog/seriesListing"
+import { refreshStaleSeriesSummaries } from "@/catalog/seriesSummary"
+import { type SeriesSummariesResponse } from "@/catalog/seriesSummaryTypes"
 import { createBookRequest, updateBookRequest } from "@/database/bookRequests"
 import { getSeries } from "@/database/series"
 import { type ChosenWork } from "@/requests/types"
@@ -63,7 +66,7 @@ afterEach(() => {
   ctx[Symbol.dispose]()
 })
 
-async function fetchListing(seriesUuid: UUID, userId?: UUID) {
+async function sessionHeaders(userId?: UUID) {
   const headers = new Headers()
   if (userId) {
     const sessionToken = randomUUID()
@@ -77,14 +80,30 @@ async function fetchListing(seriesUuid: UUID, userId?: UUID) {
       .execute()
     headers.set("Authorization", `Bearer ${sessionToken}`)
   }
-  const response = await GET(
+  return headers
+}
+
+async function fetchListing(seriesUuid: UUID, userId?: UUID) {
+  const response = await getListing(
     new NextRequest(`http://localhost/api/v2/series/${seriesUuid}/catalog`, {
-      headers,
+      headers: await sessionHeaders(userId),
     }),
     { params: Promise.resolve({ uuid: seriesUuid }) },
   )
   if (!response) throw new Error("Expected a response from the series catalog")
   return response
+}
+
+async function fetchSummaries(userId: UUID): Promise<SeriesSummariesResponse> {
+  const response = await getSummaries(
+    new NextRequest("http://localhost/api/v2/series/catalogs", {
+      headers: await sessionHeaders(userId),
+    }),
+    { params: Promise.resolve({}) },
+  )
+  if (!response) throw new Error("Expected a response from series catalogs")
+  expect(response.status).toBe(200)
+  return (await response.json()) as SeriesSummariesResponse
 }
 
 async function request(
@@ -202,6 +221,15 @@ it("places the reader's book by title when the library numbers the series differ
     [4, null],
     [5, null],
   ])
+  const stored = await fetchSummaries(reader)
+  expect(stored.series).toMatchObject([
+    {
+      uuid: series.uuid,
+      status: "found",
+      books: [1, 2, 3, 4, 5].map((position) => ({ position })),
+    },
+  ])
+  expect(stored.series[0]?.copies).toEqual({ [surprise]: 3 })
 })
 
 it("returns not_found for a visible series without a catalog listing", async () => {
@@ -213,12 +241,23 @@ it("returns not_found for a visible series without a catalog listing", async () 
   })
   const [series] = await getSeries(reader)
   if (!series) throw new Error("Expected a visible series")
+  expect(await fetchSummaries(reader)).toEqual({ series: [] })
   const response = await fetchListing(series.uuid, reader)
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({
     status: "not_found",
     name: "Unlisted Series",
   })
+  const stored = await fetchSummaries(reader)
+  expect(stored.series[0]?.checkedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/)
+  expect(stored.series).toMatchObject([
+    {
+      uuid: series.uuid,
+      status: "not_found",
+      books: [],
+      copies: {},
+    },
+  ])
 })
 
 it("does not return a private series to other readers or signed-out callers", async () => {
@@ -234,4 +273,87 @@ it("does not return a private series to other readers or signed-out callers", as
     (await fetchListing(series.uuid, seedReader(ctx, "another-reader"))).status,
   ).toBe(404)
   expect((await fetchListing(series.uuid)).status).toBe(401)
+})
+
+it("uses visible titles, not a private book, to decide who claims a catalog position", async () => {
+  const renamed = seedLibraryBook(ctx, {
+    shelf,
+    title: "Local title of the first voyage",
+    author,
+    series: { name, position: 1 },
+  })
+  const other = seedReader(ctx, "other")
+  const privateCopy = seedLibraryBook(ctx, {
+    shelf: privateShelf(ctx, other),
+    title: "Master and Commander",
+    author,
+    series: { name, position: 2 },
+  })
+  const [series] = await getSeries(reader)
+  if (!series) throw new Error("Expected a visible series")
+  const listing = (await (
+    await fetchListing(series.uuid, reader)
+  ).json()) as SeriesCatalogResult
+  if (listing.status !== "found") throw new Error("Expected a catalog listing")
+  expect(listing.books[0]?.bookUuid).toBe(renamed)
+  expect((await fetchSummaries(reader)).series[0]?.copies).toEqual({
+    [renamed]: 1,
+  })
+  expect((await fetchSummaries(other)).series[0]?.copies).toEqual({
+    [privateCopy]: 1,
+  })
+})
+
+it("refreshes each series daily and only sends current copies to the reader who can see them", async () => {
+  const ownCopy = seedLibraryBook(ctx, {
+    shelf,
+    title: "H.M.S. Surprise",
+    author,
+    series: { name, position: 1 },
+  })
+  const other = seedReader(ctx, "another-reader")
+  const otherShelf = privateShelf(ctx, other)
+  const otherCopy = seedLibraryBook(ctx, {
+    shelf: otherShelf,
+    title: "HMS Surprise",
+    author,
+    series: { name, position: 3 },
+  })
+  seedLibraryBook(ctx, {
+    shelf: otherShelf,
+    title: "Terms of Enlistment",
+    author: "Marko Kloos",
+    series: { name: "Frontlines", position: 1 },
+  })
+  const [shared] = await getSeries(reader)
+  if (!shared) throw new Error("Expected a visible series")
+
+  await refreshStaleSeriesSummaries()
+  const own = await fetchSummaries(reader)
+  expect(own.series.map(({ uuid, copies }) => ({ uuid, copies }))).toEqual([
+    { uuid: shared.uuid, copies: { [ownCopy]: 3 } },
+  ])
+  const theirs = await fetchSummaries(other)
+  expect(theirs.series).toHaveLength(2)
+  expect(
+    theirs.series.find(({ uuid }) => uuid === shared.uuid)?.copies,
+  ).toEqual({
+    [otherCopy]: 3,
+  })
+
+  // Changing the provider cannot affect stored reads or trigger a second check today.
+  const universe = fakeUniverse()
+  setCatalogForTests(new FakeCatalog({ ...universe, works: [], series: [] }))
+  await refreshStaleSeriesSummaries()
+  expect(await fetchSummaries(reader)).toEqual(own)
+
+  const [summary] = own.series
+  if (!summary) throw new Error("Expected a stored summary")
+  await refreshStaleSeriesSummaries(Date.parse(summary.checkedAt) + 86_400_000)
+  expect((await fetchSummaries(reader)).series[0]).toMatchObject({
+    uuid: shared.uuid,
+    status: "not_found",
+    books: [],
+    copies: {},
+  })
 })

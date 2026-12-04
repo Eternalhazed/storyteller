@@ -1,5 +1,6 @@
 import { type Insertable, type Selectable, type Updateable, sql } from "kysely"
 
+import { type RequestFormat } from "@/requests/types"
 import { type UUID } from "@/uuid"
 
 import { db } from "./connection"
@@ -118,7 +119,23 @@ export async function getOpenBookRequests(): Promise<BookRequest[]> {
     .selectAll()
     .where("closedAt", "is", null)
     .orderBy("createdAt", "asc")
+    .orderBy(sql`rowid`, "asc")
     .execute()
+}
+
+export async function hasWaitingBookRequests(): Promise<boolean> {
+  const row = await db
+    .selectFrom("bookRequest")
+    .select("uuid")
+    .where("closedAt", "is", null)
+    .where((eb) =>
+      eb.or([
+        eb("ebookStatus", "=", "waiting"),
+        eb("audioStatus", "=", "waiting"),
+      ]),
+    )
+    .executeTakeFirst()
+  return !!row
 }
 
 /** Apply a change and record why, in one transaction. */
@@ -126,6 +143,7 @@ export async function updateBookRequest(
   uuid: UUID,
   patch: BookRequestUpdate,
   event?: RequestEventInput,
+  displaced?: Omit<Insertable<DB["bookRequestDownload"]>, "requestUuid">,
 ): Promise<BookRequest> {
   return await db.transaction().execute(async (tr) => {
     const row = await tr
@@ -134,6 +152,12 @@ export async function updateBookRequest(
       .where("uuid", "=", uuid)
       .returningAll()
       .executeTakeFirstOrThrow()
+    if (displaced) {
+      await tr
+        .insertInto("bookRequestDownload")
+        .values({ requestUuid: uuid, ...displaced })
+        .execute()
+    }
     if (event) {
       await tr
         .insertInto("bookRequestEvent")
@@ -155,59 +179,66 @@ export async function getBookRequestEvents(
     .execute()
 }
 
+export async function countAutomaticSwitches(
+  uuid: UUID,
+  format: RequestFormat,
+): Promise<number> {
+  const row = await db
+    .selectFrom("bookRequestEvent")
+    .select(({ fn }) => fn.countAll<number>().as("count"))
+    .where("requestUuid", "=", uuid)
+    .where("kind", "=", `${format}-auto-switched`)
+    .executeTakeFirstOrThrow()
+  return row.count
+}
+
+export function getDisplacedDownloadHashes(uuid: UUID, format: RequestFormat) {
+  return db
+    .selectFrom("bookRequestDownload")
+    .select("infohash")
+    .where("requestUuid", "=", uuid)
+    .where("format", "=", format)
+    .execute()
+}
+
 /**
- * New torrents added for requests since `sinceMs`, plus formats waiting to be
- * added, across the household. Reused torrents cost nothing.
+ * New torrents added since `sinceMs`, plus reserved downloads not yet added.
+ * A queued "waiting" format has not reserved a slot, and reused torrents are free.
  */
 export async function countRequestDownloads(sinceMs: number): Promise<number> {
+  const downloads = (format: "ebook" | "audio") =>
+    db
+      .selectFrom("bookRequest")
+      .select(`${format}Infohash as infohash`)
+      .where((eb) =>
+        eb.or([
+          eb.and([
+            eb(`${format}AddedAt`, ">=", sinceMs),
+            eb(`${format}Reused`, "=", false),
+          ]),
+          eb.and([
+            eb(`${format}AddedAt`, "is", null),
+            eb(`${format}Status`, "=", "downloading"),
+            eb("closedAt", "is", null),
+          ]),
+        ]),
+      )
   const row = await db
-    .selectFrom("bookRequest")
-    .select((eb) => [
-      eb.fn
-        .sum<number>(
-          eb
-            .case()
-            .when(
-              eb.or([
-                eb.and([
-                  eb("ebookAddedAt", ">=", sinceMs),
-                  eb("ebookReused", "=", false),
-                ]),
-                eb.and([
-                  eb("ebookAddedAt", "is", null),
-                  eb("ebookStatus", "=", "downloading"),
-                ]),
-              ]),
-            )
-            .then(1)
-            .else(0)
-            .end(),
-        )
-        .as("ebook"),
-      eb.fn
-        .sum<number>(
-          eb
-            .case()
-            .when(
-              eb.or([
-                eb.and([
-                  eb("audioAddedAt", ">=", sinceMs),
-                  eb("audioReused", "=", false),
-                ]),
-                eb.and([
-                  eb("audioAddedAt", "is", null),
-                  eb("audioStatus", "=", "downloading"),
-                ]),
-              ]),
-            )
-            .then(1)
-            .else(0)
-            .end(),
-        )
-        .as("audio"),
-    ])
-    .executeTakeFirst()
-  return (row?.ebook ?? 0) + (row?.audio ?? 0)
+    .with("downloads", () =>
+      downloads("ebook")
+        .union(downloads("audio"))
+        .union(
+          db
+            .selectFrom("bookRequestDownload")
+            .select("infohash")
+            .where("addedAt", ">=", sinceMs)
+            .where("reused", "=", false),
+        ),
+    )
+    .selectFrom("downloads")
+    .select(({ fn }) => fn.count<number>("infohash").as("count"))
+    .executeTakeFirstOrThrow()
+  return row.count
 }
 
 /**
@@ -218,21 +249,43 @@ export async function countRequestDownloads(sinceMs: number): Promise<number> {
 export async function getWantedFiles(
   infohash: string,
 ): Promise<string[] | null> {
-  const rows = await db
-    .selectFrom("bookRequest")
-    .select(["ebookInfohash", "ebookRelease", "audioInfohash", "audioRelease"])
-    .where((eb) =>
-      eb.or([
-        eb("ebookInfohash", "=", infohash),
-        eb("audioInfohash", "=", infohash),
-      ]),
-    )
-    .execute()
+  const [rows, displaced] = await Promise.all([
+    db
+      .selectFrom("bookRequest")
+      .select([
+        "ebookInfohash",
+        "ebookRelease",
+        "ebookStatus",
+        "audioInfohash",
+        "audioRelease",
+        "audioStatus",
+      ])
+      .where((eb) =>
+        eb.or([
+          eb("ebookInfohash", "=", infohash),
+          eb("audioInfohash", "=", infohash),
+        ]),
+      )
+      .execute(),
+    db
+      .selectFrom("bookRequestDownload")
+      .select("release")
+      .where("infohash", "=", infohash)
+      .execute(),
+  ])
   const paths = new Set<string>()
+  for (const { release } of displaced) {
+    if (!release.selection) return null
+    for (const file of release.selection) paths.add(file.path)
+  }
   for (const row of rows) {
     for (const release of [
-      row.ebookInfohash === infohash ? row.ebookRelease : null,
-      row.audioInfohash === infohash ? row.audioRelease : null,
+      row.ebookInfohash === infohash && row.ebookStatus !== "waiting"
+        ? row.ebookRelease
+        : null,
+      row.audioInfohash === infohash && row.audioStatus !== "waiting"
+        ? row.audioRelease
+        : null,
     ]) {
       if (!release) continue
       if (!release.selection) return null

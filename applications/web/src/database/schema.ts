@@ -154,6 +154,7 @@ export interface BookRequest {
     string,
     string
   > | null
+  audioReplacementRetryAt: number | null
   audioReused: Generated<boolean>
   audioStatus: Generated<import("@/requests/types").FormatStatus>
   bookUuid: import("@/uuid").UUID
@@ -172,6 +173,7 @@ export interface BookRequest {
     string,
     string
   > | null
+  ebookReplacementRetryAt: number | null
   ebookReused: Generated<boolean>
   ebookStatus: Generated<import("@/requests/types").FormatStatus>
   input: ColumnType<import("@/requests/types").RequestInput, string, string>
@@ -184,6 +186,15 @@ export interface BookRequest {
   updatedAt: Generated<string>
   userId: import("@/uuid").UUID
   uuid: Generated<import("@/uuid").UUID>
+}
+
+export interface BookRequestDownload {
+  addedAt: number
+  format: import("@/requests/types").RequestFormat
+  infohash: string
+  release: ColumnType<import("@/requests/types").ChosenRelease, string, string>
+  requestUuid: import("@/uuid").UUID
+  reused: Generated<boolean>
 }
 
 export interface BookRequestEvent {
@@ -727,6 +738,30 @@ export interface Series {
   uuid: Generated<import("@/uuid").UUID>
 }
 
+export interface SeriesAutomation {
+  getNewReleases: Generated<boolean>
+  keepNextReady: Generated<boolean>
+  releasesCheckedAt: Date
+  seriesUuid: import("@/uuid").UUID
+  userId: import("@/uuid").UUID
+}
+
+export interface SeriesCatalogSummary {
+  books: ColumnType<
+    import("@/catalog/seriesSummaryTypes").SeriesSummary["books"],
+    string,
+    string
+  >
+  checkedAt: string
+  seriesUuid: import("@/uuid").UUID
+  status: import("@/catalog/seriesSummaryTypes").SeriesSummary["status"]
+  titleMatches: ColumnType<
+    import("@/catalog/seriesSummaryTypes").SeriesSummary["copies"],
+    string,
+    string
+  >
+}
+
 export interface ServerIdentity {
   createdAt: Generated<string>
   id: Generated<number | null>
@@ -944,6 +979,7 @@ export interface DB {
   bookAccess: BookAccess
   bookAccessView: BookAccessView
   bookRequest: BookRequest
+  bookRequestDownload: BookRequestDownload
   bookRequestEvent: BookRequestEvent
   bookToCollection: BookToCollection
   bookToCreator: BookToCreator
@@ -982,6 +1018,8 @@ export interface DB {
   recommendationReader: RecommendationReader
   recommendationRound: RecommendationRound
   series: Series
+  seriesAutomation: SeriesAutomation
+  seriesCatalogSummary: SeriesCatalogSummary
   serverIdentity: ServerIdentity
   session: Session
   settings: Settings

@@ -5,7 +5,12 @@ import { withHasPermission } from "@/auth/auth"
 import { db } from "@/database/connection"
 import { UuidSchema, parseBody, requestErrorResponse } from "@/requests/http"
 import { getRequestRuntime } from "@/requests/runtime"
-import { getRequestCollection, setRequestCollection } from "@/requests/service"
+import {
+  getAutoReplaceStalled,
+  getRequestCollection,
+  setAutoReplaceStalled,
+  setRequestCollection,
+} from "@/requests/service"
 
 export const dynamic = "force-dynamic"
 
@@ -15,14 +20,17 @@ export const dynamic = "force-dynamic"
  *       request control should then be hidden. `collections` are the
  *       private collections you belong to, any of which can be your shelf
  *       for requested books.
+ *       `autoReplaceStalled` reflects whether stalled downloads may switch versions.
  */
 export const GET = withHasPermission("bookRead")(async (request) => {
   const userId = request.auth.user.id
+  const autoReplaceStalled = await getAutoReplaceStalled(userId)
   if (!getRequestRuntime()) {
     return NextResponse.json({
       enabled: false,
       collection: null,
       collections: [],
+      autoReplaceStalled,
     })
   }
   const collections = await db
@@ -41,15 +49,32 @@ export const GET = withHasPermission("bookRead")(async (request) => {
     enabled: true,
     collection: await getRequestCollection(userId),
     collections,
+    autoReplaceStalled,
   })
 })
 
-/** @summary Choose the shelf your requested books go on */
+/** @summary Update the request shelf or automatic stalled-download replacement */
 export const PUT = withHasPermission("bookRead")(async (request) => {
-  const body = await parseBody(request, z.object({ collection: UuidSchema }))
+  const body = await parseBody(
+    request,
+    z
+      .object({
+        collection: UuidSchema.optional(),
+        autoReplaceStalled: z.boolean().optional(),
+      })
+      .refine(
+        ({ collection, autoReplaceStalled }) =>
+          collection !== undefined || autoReplaceStalled !== undefined,
+        "Set a request shelf or a stalled-download preference",
+      ),
+  )
   if (!body.ok) return body.response
   try {
-    await setRequestCollection(request.auth.user.id, body.data.collection)
+    const userId = request.auth.user.id
+    const { collection, autoReplaceStalled } = body.data
+    if (collection !== undefined) await setRequestCollection(userId, collection)
+    if (autoReplaceStalled !== undefined)
+      await setAutoReplaceStalled(userId, autoReplaceStalled)
     return new Response(null, { status: 204 })
   } catch (error) {
     return requestErrorResponse(error)

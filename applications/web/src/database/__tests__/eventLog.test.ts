@@ -171,6 +171,9 @@ const TABLES = {
   },
   bookRequest: { exclude: "served by the requests API, not synced" },
   bookRequestEvent: { exclude: "served by the requests API, not synced" },
+  bookRequestDownload: {
+    exclude: "server-internal download history, not synced",
+  },
   userDevice: { exclude: "push registration, not synced" },
   userNotification: { exclude: "served by the notifications API, not synced" },
   historyImportJob: { exclude: "served by the history API, not synced" },
@@ -184,6 +187,12 @@ const TABLES = {
   },
   recommendation: { exclude: "served by the recommendations API, not synced" },
   catalogCache: { exclude: "server-internal cache, not synced" },
+  seriesCatalogSummary: {
+    exclude: "served by the series catalogs API, not synced",
+  },
+  seriesAutomation: {
+    exclude: "served by the series automation API, not synced",
+  },
   helperTurn: { exclude: "server-internal spending record, not synced" },
   readaloudRepairAttempt: {
     exclude: "server-internal repair budget, not synced",

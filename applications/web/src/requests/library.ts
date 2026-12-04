@@ -1,4 +1,5 @@
 import { isPresent } from "@/assets/library/deliver"
+import { matchesSeriesWork } from "@/catalog/findSeries"
 import {
   type BookWithRelations,
   getBooks,
@@ -27,6 +28,21 @@ function isWork(book: BookWithRelations, work: ChosenWork): boolean {
   if (!work.authors.length) return true
   const authors = new Set(work.authors.map(normalize))
   return book.authors.some((author) => authors.has(normalize(author.name)))
+}
+
+export function matchesRequestedWork(
+  work: ChosenWork,
+  chosenWork: ChosenWork,
+): boolean {
+  const key = work.ids?.["catalog"]
+  return (
+    (!!key && chosenWork.ids?.["catalog"] === key) ||
+    matchesSeriesWork(work, chosenWork) ||
+    (chosenWork.altTitles?.some((title) =>
+      matchesSeriesWork(work, { title, authors: chosenWork.authors }),
+    ) ??
+      false)
+  )
 }
 
 export type LibraryCopy = {

@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto"
 
-import { AsyncMutex } from "@esfx/async-mutex"
-
 import {
   type BookRequest,
-  countRequestDownloads,
+  type RequestEventInput,
   createBookRequest,
   getBookRequest,
   sqlNow,
@@ -17,7 +15,12 @@ import { type UUID } from "@/uuid"
 import { repairReadaloud } from "@/work/readaloudRepair"
 
 import { type AcquisitionAdapter, type ReleaseRef } from "./adapter"
-import { annotateRelease } from "./ranking"
+import {
+  HOUSEHOLD_DAILY_DOWNLOADS,
+  downloadReservation,
+  downloadsOverLimit,
+} from "./downloadBudget"
+import { annotateRelease, isRecommendable } from "./ranking"
 import {
   type ChosenRelease,
   type ChosenWork,
@@ -28,11 +31,8 @@ import {
   type RequestKind,
 } from "./types"
 
-/** New torrents the household may add for requests in a day. */
-export const HOUSEHOLD_DAILY_DOWNLOADS = 10
-const DAY_MS = 24 * 60 * 60_000
-
 const REQUEST_COLLECTION_SETTING = "requestCollection"
+const AUTO_REPLACE_STALLED_SETTING = "autoReplaceStalled"
 
 /** A request the server refuses, with a reason the app can show. */
 export class RequestError extends Error {
@@ -77,6 +77,18 @@ export async function getRequestCollection(userId: UUID): Promise<UUID | null> {
   return (await isPrivateMember(userId, value as UUID)) ? (value as UUID) : null
 }
 
+export async function requireRequestCollection(userId: UUID): Promise<UUID> {
+  const collectionUuid = await getRequestCollection(userId)
+  if (!collectionUuid) {
+    throw new RequestError(
+      "Choose the shelf your requested books go on first",
+      409,
+      "no-collection",
+    )
+  }
+  return collectionUuid
+}
+
 export async function setRequestCollection(
   userId: UUID,
   collectionUuid: UUID,
@@ -91,7 +103,18 @@ export async function setRequestCollection(
   await setUserSetting(userId, REQUEST_COLLECTION_SETTING, collectionUuid)
 }
 
-function toChosenRelease(
+export async function getAutoReplaceStalled(userId: UUID): Promise<boolean> {
+  return (await getUserSettings(userId))[AUTO_REPLACE_STALLED_SETTING] === true
+}
+
+export async function setAutoReplaceStalled(
+  userId: UUID,
+  enabled: boolean,
+): Promise<void> {
+  await setUserSetting(userId, AUTO_REPLACE_STALLED_SETTING, enabled)
+}
+
+export function toChosenRelease(
   release: Release & { selection: ReleaseFile[] | null },
 ): ChosenRelease {
   return {
@@ -106,15 +129,76 @@ function toChosenRelease(
   }
 }
 
+export type InspectedRelease = Release & {
+  infohash: string
+  selection: ReleaseFile[] | null
+}
+
+/** Start another version without forgetting the torrent already added to the client. */
+export function recordReleaseSwitch(
+  request: BookRequest,
+  format: RequestFormat,
+  fresh: InspectedRelease,
+  event: RequestEventInput,
+): Promise<BookRequest> {
+  const infohash = request[`${format}Infohash`]
+  const addedAt = request[`${format}AddedAt`]
+  const release = request[`${format}Release`]
+  const displaced =
+    infohash && addedAt !== null && release
+      ? {
+          format,
+          infohash,
+          addedAt,
+          reused: request[`${format}Reused`],
+          release: JSON.stringify(release),
+        }
+      : undefined
+  const chosen = toChosenRelease(fresh)
+  return updateBookRequest(
+    request.uuid,
+    format === "ebook"
+      ? {
+          ebookStatus: "downloading",
+          ebookRelease: chosen,
+          ebookInfohash: fresh.infohash,
+          ebookProgress: 0,
+          ebookBytesDone: 0,
+          ebookProgressAt: null,
+          ebookReplacementRetryAt: null,
+          ebookAddedAt: null,
+          ebookReused: false,
+          ebookError: null,
+          closedAt: null,
+        }
+      : {
+          audioStatus: "downloading",
+          audioRelease: chosen,
+          audioInfohash: fresh.infohash,
+          audioProgress: 0,
+          audioBytesDone: 0,
+          audioProgressAt: null,
+          audioReplacementRetryAt: null,
+          audioAddedAt: null,
+          audioReused: false,
+          audioError: null,
+          closedAt: null,
+        },
+    event,
+    displaced,
+  )
+}
+
 /**
  * Fresh details for a chosen release, and the files to take when it is a
  * collection; refuses one nobody is sharing or one that cannot be this book.
  */
-async function inspectChosen(
+export async function inspectChosen(
   adapter: AcquisitionAdapter,
   ref: ReleaseRef,
   work: ChosenWork,
-): Promise<Release & { infohash: string; selection: ReleaseFile[] | null }> {
+  automatic = false,
+): Promise<InspectedRelease> {
   const fresh = await adapter.inspect(ref)
   if (fresh.seeders < 1) {
     throw new RequestError(
@@ -133,9 +217,12 @@ async function inspectChosen(
   // The reader's app only offers what the search allowed; judge it again
   // with the fresh file list rather than trust the choice.
   const judged = annotateRelease(fresh, work)
-  if (judged.excluded) {
+  if (
+    judged.excluded ||
+    (automatic && (fresh.kind !== ref.kind || !isRecommendable(judged)))
+  ) {
     throw new RequestError(
-      `That version can't be used: ${judged.excluded}`,
+      `That version can't be used: ${judged.excluded ?? "different title or author"}`,
       409,
       `excluded-${ref.kind}`,
     )
@@ -143,34 +230,13 @@ async function inspectChosen(
   return { ...fresh, infohash: fresh.infohash, selection: judged.selection }
 }
 
-/** Hashes some request already uses: downloading them again costs nothing. */
-async function hashesInUse(hashes: string[]): Promise<Set<string>> {
-  if (!hashes.length) return new Set()
-  const rows = await db
-    .selectFrom("bookRequest")
-    .select(["ebookInfohash", "audioInfohash"])
-    .where((eb) =>
-      eb.or([
-        eb("ebookInfohash", "in", hashes),
-        eb("audioInfohash", "in", hashes),
-      ]),
-    )
-    .execute()
-  return new Set(
-    rows.flatMap((row) => [row.ebookInfohash, row.audioInfohash]),
-  ) as Set<string>
-}
-
 /**
  * Check the household limit for new downloads. Both halves of a pair are
  * counted together, so a pair is never half-added for lack of room.
  */
 async function reserveDownloads(hashes: string[], now: number): Promise<void> {
-  const inUse = await hashesInUse(hashes)
-  const needed = hashes.filter((hash) => !inUse.has(hash)).length
-  if (!needed) return
-  const used = await countRequestDownloads(now - DAY_MS)
-  if (used + needed > HOUSEHOLD_DAILY_DOWNLOADS) {
+  const used = await downloadsOverLimit(hashes, now)
+  if (used !== null) {
     throw new RequestError(
       `The household has used ${used} of ${HOUSEHOLD_DAILY_DOWNLOADS} downloads today`,
       429,
@@ -178,9 +244,6 @@ async function reserveDownloads(hashes: string[], now: number): Promise<void> {
     )
   }
 }
-
-// Serializes the limit check with the insert that uses it.
-const creation = new AsyncMutex()
 
 export type CreateRequestInput = {
   kind: RequestKind
@@ -217,14 +280,7 @@ export async function createRequest(
     }
   }
 
-  const collectionUuid = await getRequestCollection(userId)
-  if (!collectionUuid) {
-    throw new RequestError(
-      "Choose the shelf your requested books go on first",
-      409,
-      "no-collection",
-    )
-  }
+  const collectionUuid = await requireRequestCollection(userId)
 
   let bookUuid: UUID = randomUUID()
   if (body.kind === "add_format") {
@@ -241,7 +297,7 @@ export async function createRequest(
     ? await inspectChosen(adapter, chosen.audio, body.work)
     : null
 
-  await creation.lock()
+  await downloadReservation.lock()
   try {
     await reserveDownloads(
       [ebook?.infohash, audio?.infohash].filter((hash) => !!hash) as string[],
@@ -265,7 +321,7 @@ export async function createRequest(
       { kind: "requested", message: `Requested ${body.work.title}` },
     )
   } finally {
-    creation.unlock()
+    downloadReservation.unlock()
   }
 }
 
@@ -300,14 +356,7 @@ export async function chooseRelease(
   now = Date.now(),
 ): Promise<BookRequest> {
   const request = await getOwnRequest(userId, uuid)
-  const status = format === "ebook" ? request.ebookStatus : request.audioStatus
-  if (!["choosing", "stalled", "failed", "none"].includes(status)) {
-    throw new RequestError(
-      "That format is already on its way",
-      409,
-      "not-choosing",
-    )
-  }
+  requireAnotherRelease(request, format)
   if (ref.kind !== format) {
     throw new RequestError(
       `The ${format} choice is the wrong kind`,
@@ -317,41 +366,35 @@ export async function chooseRelease(
   }
   const fresh = await inspectChosen(adapter, ref, request.chosenWork)
 
-  await creation.lock()
+  await downloadReservation.lock()
   try {
+    const current = await getOwnRequest(userId, uuid)
+    requireAnotherRelease(current, format)
     await reserveDownloads([fresh.infohash], now)
     const name = format === "ebook" ? "Ebook" : "Audiobook"
-    return await updateBookRequest(
-      uuid,
-      format === "ebook"
-        ? {
-            ebookStatus: "downloading",
-            ebookRelease: toChosenRelease(fresh),
-            ebookInfohash: fresh.infohash,
-            ebookProgress: 0,
-            ebookBytesDone: 0,
-            ebookProgressAt: null,
-            ebookAddedAt: null,
-            ebookReused: false,
-            ebookError: null,
-            closedAt: null,
-          }
-        : {
-            audioStatus: "downloading",
-            audioRelease: toChosenRelease(fresh),
-            audioInfohash: fresh.infohash,
-            audioProgress: 0,
-            audioBytesDone: 0,
-            audioProgressAt: null,
-            audioAddedAt: null,
-            audioReused: false,
-            audioError: null,
-            closedAt: null,
-          },
-      { kind: `${format}-chosen`, message: `${name}: another version chosen` },
-    )
+    return await recordReleaseSwitch(current, format, fresh, {
+      kind: `${format}-chosen`,
+      message: `${name}: another version chosen`,
+    })
   } finally {
-    creation.unlock()
+    downloadReservation.unlock()
+  }
+}
+
+function requireAnotherRelease(
+  request: BookRequest,
+  format: RequestFormat,
+): void {
+  if (
+    !["choosing", "stalled", "failed", "none"].includes(
+      request[`${format}Status`],
+    )
+  ) {
+    throw new RequestError(
+      "That format is already on its way",
+      409,
+      "not-choosing",
+    )
   }
 }
 

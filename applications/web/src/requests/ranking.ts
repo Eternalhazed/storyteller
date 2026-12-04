@@ -74,7 +74,10 @@ function hasFileType(release: Release, type: string): boolean | null {
   return null
 }
 
-function narratorMatches(release: Release, narrators: string[]): boolean {
+export function narratorMatches(
+  release: Pick<Release, "facts">,
+  narrators: string[],
+): boolean {
   // Only a structured field can certify a narrator.
   const fact = release.facts.narrators
   if (fact?.source !== "field") return false
@@ -199,17 +202,12 @@ export function rankReleases(
     .toSorted((a, b) => compare(a, b, context))
 }
 
-function recommendable(ranked: RankedRelease[]): RankedRelease | null {
-  const [best] = ranked
-  if (
-    !best ||
-    best.excluded ||
-    best.flags.includes("title-differs") ||
-    best.flags.includes("author-differs")
-  ) {
-    return null
-  }
-  return best
+export function isRecommendable(release: RankedRelease): boolean {
+  return (
+    !release.excluded &&
+    !release.flags.includes("title-differs") &&
+    !release.flags.includes("author-differs")
+  )
 }
 
 /** One recommended ebook and audiobook, and the reason line for them. */
@@ -218,8 +216,8 @@ export function recommendPair(
   audios: RankedRelease[],
   context: RankingContext,
 ): Recommendation {
-  const ebook = recommendable(ebooks)
-  const audio = recommendable(audios)
+  const ebook = ebooks.find(isRecommendable) ?? null
+  const audio = audios.find(isRecommendable) ?? null
   const reasons: string[] = []
 
   if (audio) {
