@@ -115,6 +115,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         private const val PAGE_TURN_EDGE_PERCENT = 0.15
         // Readium's default minimum edge, in pixels.
         private const val MIN_PAGE_TURN_EDGE_SIZE = 80.0
+        // How long a resize waits for the web view to re-paginate before
+        // returning to the reader's place.
+        private const val RESIZE_SETTLE_MS = 600L
     }
 
     // Required for proper layout! Forces Expo to
@@ -195,6 +198,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var referenceNavigationJob: Job? = null
     private var referenceNavigationResult: CompletableDeferred<Boolean>? = null
     private var referenceViewport: Locator? = null
+    // The first element on screen. A rotation or resize re-paginates the
+    // chapter, and Readium keeps the same share of it, which shows other
+    // text; returning to this element keeps the reader's place.
+    private var readingAnchor: Locator? = null
+    private var resizeRestoreJob: Job? = null
 
     private val activity: FragmentActivity?
         get() = appContext.currentActivity as FragmentActivity?
@@ -744,6 +752,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         cancelReferenceNavigation()
         referenceViewport = null
         displayedLocator = null
+        readingAnchor = null
+        resizeRestoreJob?.cancel()
+        resizeRestoreJob = null
         locationEmitter?.cancel()
         locationEmitter = null
 
@@ -799,6 +810,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
         val found = navigator!!.firstVisibleElementLocator()
         if (found == null) {
+            readingAnchor = currentLocator
             // If the locator specified by the prop is still on the page, don't emit
             // a change event. We haven't actually changed the page.
             if (isPropLocatorOnPage) return
@@ -812,6 +824,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 otherLocations = found.locations.otherLocations,
             ),
         )
+        readingAnchor = merged
 
         if (found.locations.fragments.isEmpty()) {
             val foundLocations = found.locations.otherLocations
@@ -1060,6 +1073,25 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             return false;
         })();
     """.trimIndent()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (oldw == 0 || oldh == 0 || navigator == null) return
+        if (referenceNavigationJob?.isActive == true) return
+        val current = props ?: return
+        // During narration the playing sentence decides the page.
+        val target = (if (current.isPlaying) current.locator else null)
+            ?: readingAnchor
+            ?: current.locator
+            ?: return
+        resizeRestoreJob?.cancel()
+        resizeRestoreJob = activity?.lifecycleScope?.launch {
+            // Let the web view finish re-paginating; locator changes in the
+            // meantime describe the half-laid-out page and are not emitted.
+            delay(RESIZE_SETTLE_MS)
+            go(target)
+        }
+    }
 
     fun go(locator: Locator, scrollAfterNavigation: Boolean = false) {
         if (locator.href != navigator?.currentLocator?.value?.href) {
@@ -1769,6 +1801,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private suspend fun onLocatorChanged(locator: Locator) {
+        // Mid-resize pages are not the reader's place; the restore that
+        // follows emits the real one.
+        if (resizeRestoreJob?.isActive == true) return
         findOnPage(locator)
 
         if (locator.href != props!!.locator?.href || changingResource) {
