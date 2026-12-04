@@ -188,6 +188,7 @@ export async function answerHelper(
       profile: buildProfile(data),
       prefs,
       messages,
+      requestFact: null,
       chat: true,
       count: SECTION_LIMITS.asked,
       searchable: readerWords(messages),

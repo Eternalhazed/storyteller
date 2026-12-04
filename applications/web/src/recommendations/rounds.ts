@@ -462,6 +462,9 @@ async function standing(
 
 const WEEKLY_REQUEST = `Weekly picks: books new to this reader. Mostly authors and series they have not read that fit their taste, a couple of unread books by authors they love, and at most one stretch outside their usual subjects. Nothing from their series in progress or their own lists.`
 
+/** The weekly request as a pick may cite it: what it looked for. */
+const NEW_TO_YOU_FACT = "New to you: authors and series you have not read"
+
 /** Run one round from its stored input to its stored picks. */
 export async function runRound(uuid: UUID): Promise<void> {
   const round = await getRound(uuid)
@@ -504,6 +507,7 @@ export async function runRound(uuid: UUID): Promise<void> {
       request: string,
       section: Section,
       searchable: string | null,
+      requestFact: string | null,
     ) => {
       const count =
         SECTION_LIMITS[section] -
@@ -518,6 +522,7 @@ export async function runRound(uuid: UUID): Promise<void> {
           profile,
           prefs,
           messages: [{ role: "reader", text: request }],
+          requestFact,
           chat: false,
           count,
           searchable,
@@ -556,6 +561,7 @@ export async function runRound(uuid: UUID): Promise<void> {
         `The reader just finished ${anchor.title} by ${anchor.author}${rated}. Recommend what to read next.`,
         "finished",
         round.input.askedByReader ? `${anchor.title} ${anchor.author}` : null,
+        `You finished ${anchor.title}${rated}`,
       )
       place(found, "finished", anchor.title)
     } else if (round.trigger === "tune" || round.trigger === "wish") {
@@ -564,6 +570,7 @@ export async function runRound(uuid: UUID): Promise<void> {
           requestOf(round) || "Something new",
           "asked",
           searchableOf(round),
+          requestOf(round) ? null : "You asked for something new",
         ),
         "asked",
       )
@@ -577,7 +584,10 @@ export async function runRound(uuid: UUID): Promise<void> {
       ignoredTwice.push(...shelves.ignoredTwice)
       place(shelves.series, "series")
       place(shelves.lists, "lists")
-      place(await librarian(WEEKLY_REQUEST, "discover", null), "discover")
+      place(
+        await librarian(WEEKLY_REQUEST, "discover", null, NEW_TO_YOU_FACT),
+        "discover",
+      )
     }
 
     await setRoundStage(uuid, "ranking")

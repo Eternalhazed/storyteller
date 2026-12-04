@@ -109,6 +109,12 @@ export type LibrarianInput = {
   prefs: RecommendationPreferences
   /** The conversation, or the one request a background round makes. */
   messages: { role: "reader" | "helper"; text: string }[]
+  /**
+   * The request as a fact a pick may cite. Null quotes the reader's own
+   * words ("You asked: …"); a round describes its built-in request instead,
+   * so it is never shown as something the reader typed.
+   */
+  requestFact: string | null
   /** The chat can show the books the reader named; rounds only pick. */
   chat: boolean
   /** How many picks to aim for. */
@@ -203,9 +209,10 @@ export async function runLibrarian(
     .slice(-3)
     .map((message) => message.text)
     .join(" · ")
-  if (readerWords) {
-    evidence.add("asked", `You asked: “${clip(readerWords, 160)}”`)
-  }
+  const requestFact =
+    input.requestFact ??
+    (readerWords ? `You asked: “${clip(readerWords, 160)}”` : null)
+  if (requestFact) evidence.add("asked", requestFact)
   const filter: FilterContext = {
     data,
     profile,

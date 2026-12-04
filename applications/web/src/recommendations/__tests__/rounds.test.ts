@@ -192,6 +192,18 @@ describe("a full round", () => {
     ).toBe(true)
   })
 
+  it("never quotes a round's own request as the reader's words", async () => {
+    // With no reading history the request is the only fact a pick can cite.
+    const newReader = seedReader(ctx, "new-reader")
+    await round(newReader)
+    const picks = (await view(newReader)).sections.flatMap(
+      (section) => section.picks,
+    )
+    expect(picks.length).toBeGreaterThan(0)
+    const facts = picks.flatMap((pick) => pick.evidence.map((e) => e.text))
+    expect(facts.filter((text) => text.startsWith("You asked"))).toEqual([])
+  })
+
   it("reads fact ids the model answers with their text attached", async () => {
     model.verboseIds = true
     await round()
