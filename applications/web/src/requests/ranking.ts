@@ -233,7 +233,7 @@ export function recommendPair(
     reasons.push(sharedBy(audio))
   }
   if (ebook && (!audio || ebook.flags.includes("few-seeders"))) {
-    reasons.push(`Ebook ${sharedBy(ebook).toLowerCase()}`)
+    reasons.push(`Ebook: ${sharedBy(ebook)}`)
   }
 
   return { ebook, audio, reasons }
@@ -241,7 +241,6 @@ export function recommendPair(
 
 /** How many people share a version, in the reader's words. */
 function sharedBy(release: RankedRelease): string {
-  return release.flags.includes("few-seeders")
-    ? `Shared by only ${release.seeders}`
-    : `Shared by ${release.seeders}`
+  const people = `${release.seeders} ${release.seeders === 1 ? "person" : "people"} sharing`
+  return release.flags.includes("few-seeders") ? `only ${people}` : people
 }

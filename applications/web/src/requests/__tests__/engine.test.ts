@@ -475,6 +475,31 @@ describe("one book from a collection", () => {
     assert.deepStrictEqual(sent, ["ebook-failed"])
   })
 
+  it("fails a download the client stopped with an error, without waiting for a stall", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([release("e1", "ebook")])
+    const request = await requestEbook(reader, adapter)
+    const clock = { now: 0 }
+    const { engine: run, sent } = engine(adapter, clock)
+    await run.tick()
+    const hash = (await getBookRequest(request.uuid))!.ebookInfohash!
+    adapter.torrents.set(hash, {
+      ...adapter.torrents.get(hash)!,
+      state: "error",
+    })
+    clock.now = 60_000
+    await run.tick()
+    const stored = await getBookRequest(request.uuid)
+    assert.strictEqual(stored?.ebookStatus, "failed")
+    assert.strictEqual(
+      stored?.ebookError,
+      "Ebook: the download stopped with an error",
+    )
+    assert.deepStrictEqual(sent, ["ebook-failed"])
+  })
+
   it("asks for every file again when another request trimmed a whole download", async () => {
     using ctx = setupTestDb()
     const [reader] = household(ctx)

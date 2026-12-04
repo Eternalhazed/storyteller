@@ -519,6 +519,15 @@ export class RequestEngine {
         `${name}: the download no longer holds this book's files`,
       )
     }
+    // The client gave up on it (usually a storage problem): waiting will not
+    // finish it, so the reader can pick another version now.
+    if (torrent.state === "error" && own.progress < 1) {
+      return await this.failFormat(
+        request,
+        format,
+        `${name}: the download stopped with an error`,
+      )
+    }
     // Nothing here pauses a download, so a paused one is an add the adapter
     // did not finish setting up; adding again is safe and finishes it. A book
     // from a collection another request started is added to its download.

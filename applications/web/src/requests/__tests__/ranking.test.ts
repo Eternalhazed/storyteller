@@ -72,8 +72,8 @@ describe("ranking recorded search results", () => {
       "Same narrator as your other books in this series",
       "Unabridged",
       "One chaptered file",
-      "Shared by 14",
-      "Ebook shared by only 2",
+      "14 people sharing",
+      "Ebook: only 2 people sharing",
     ])
   })
 
