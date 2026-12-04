@@ -69,31 +69,39 @@ export async function getReaderSeriesCatalog(
   if (!listing) return { status: "not_found", name: series.name }
 
   const requests = await getBookRequestsForUser(userId, { open: true })
-  const positions = new Map<number, UUID>()
+  const placed = new Map<number, UUID>()
   const usedCopies = new Set<UUID>()
-  // Reserve numbered copies first so a title fallback can't reuse one in a different row.
-  for (const { position, work } of listing.books) {
-    const matches = owned.filter((book) => book.series.position === position)
-    const copy =
-      matches.find((book) => matchesSeriesWork(work, book)) ?? matches[0]
-    if (!copy) continue
-    positions.set(position, copy.uuid)
+  const place = (position: number, copy: { uuid: UUID } | undefined) => {
+    if (!copy) return
+    placed.set(position, copy.uuid)
     usedCopies.add(copy.uuid)
+  }
+  // The same book by title first: libraries and catalogs number series
+  // differently (a library's #1 can be the catalog's #3).
+  for (const { position, work } of listing.books) {
+    place(
+      position,
+      owned.find(
+        (book) => !usedCopies.has(book.uuid) && matchesSeriesWork(work, book),
+      ),
+    )
+  }
+  // Then a numbered copy whose title the catalog lists under another name.
+  for (const { position } of listing.books) {
+    if (placed.has(position)) continue
+    place(
+      position,
+      owned.find(
+        (book) =>
+          !usedCopies.has(book.uuid) && book.series.position === position,
+      ),
+    )
   }
   return {
     status: "found",
     name: series.name,
     books: listing.books.map(({ work, position }) => {
-      let bookUuid = positions.get(position) ?? null
-      if (!bookUuid) {
-        const copy = owned.find(
-          (book) => !usedCopies.has(book.uuid) && matchesSeriesWork(work, book),
-        )
-        if (copy) {
-          bookUuid = copy.uuid
-          usedCopies.add(bookUuid)
-        }
-      }
+      const bookUuid = placed.get(position) ?? null
       const request = requests.find(
         ({ chosenWork }) =>
           chosenWork.ids?.["catalog"] === work.key ||

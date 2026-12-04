@@ -180,6 +180,30 @@ it("selects the listing with the reader's books and annotates every main positio
   })
 })
 
+it("places the reader's book by title when the library numbers the series differently", async () => {
+  const surprise = seedLibraryBook(ctx, {
+    shelf,
+    title: "H.M.S. Surprise",
+    author,
+    series: { name, position: 1 },
+  })
+  const [series] = await getSeries(reader)
+  if (!series) throw new Error("Expected a visible series")
+  const listing = (await (
+    await fetchListing(series.uuid, reader)
+  ).json()) as SeriesCatalogResult
+  if (listing.status !== "found") throw new Error("Expected a catalog listing")
+  expect(
+    listing.books.map(({ position, bookUuid }) => [position, bookUuid]),
+  ).toEqual([
+    [1, null],
+    [2, null],
+    [3, surprise],
+    [4, null],
+    [5, null],
+  ])
+})
+
 it("returns not_found for a visible series without a catalog listing", async () => {
   seedLibraryBook(ctx, {
     shelf,
