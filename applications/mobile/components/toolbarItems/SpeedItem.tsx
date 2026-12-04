@@ -175,12 +175,13 @@ export function SpeedItem() {
       }}
     >
       {/* The value, not a dial: a gauge icon reads as a second clock beside
-          the sleep timer. */}
+          the sleep timer. No padding: the button is the touch target, and
+          the 44px landscape column only fits "1.25x" without it. */}
       <Text
         numberOfLines={1}
         minimumFontScale={1}
         maxFontSizeMultiplier={1}
-        className="px-2 text-xs font-bold"
+        className="text-xs font-bold"
       >
         {currentSpeed}x
       </Text>
