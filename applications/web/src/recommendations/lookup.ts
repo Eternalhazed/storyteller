@@ -1,4 +1,5 @@
 import { getCatalog } from "@/catalog"
+import { findCatalogSeries, seriesNameMatches } from "@/catalog/findSeries"
 import {
   isFullEdition,
   mainTitle,
@@ -120,12 +121,6 @@ async function seriesOf(work: CatalogWork): Promise<PickSeries | null> {
   return series && entry ? toPickSeries(series, entry.position) : null
 }
 
-function sameSeriesName(a: string, b: string): boolean {
-  const x = normalizeText(a)
-  const y = normalizeText(b)
-  return x.includes(y) || y.includes(x)
-}
-
 /**
  * A book of a named series: the numbered one ("Expanse #4"), or with no
  * number the next one this reader has not read ("the next Expanse book").
@@ -136,53 +131,9 @@ async function seriesBook(
   number: number | null,
   author: string | null,
 ): Promise<Found> {
-  const catalog = getCatalog()
   const asked =
     number == null ? `the next ${series} book` : `${series} #${number}`
-  const [byTitle, byAuthor] = await Promise.all([
-    catalog.search({ title: series, author, limit: 10 }),
-    author ? catalog.worksByAuthor(author, 50) : Promise.resolve([]),
-  ])
-  const hits = [...byTitle, ...byAuthor]
-  // "Frontlines" is the series of that name, not "Frontlines: Evolution".
-  const named = (refs: CatalogWork["series"]) => [
-    ...refs.filter(
-      (each) => normalizeText(each.name) === normalizeText(series),
-    ),
-    ...refs.filter((each) => sameSeriesName(each.name, series)),
-  ]
-  // The listing the reader's own books sit in comes first. A catalog can hold
-  // several listings under one name (box sets, other editions), some empty.
-  const keys = [
-    ...data.books.flatMap((book) =>
-      book.series?.key && sameSeriesName(book.series.name, series)
-        ? [book.series.key]
-        : [],
-    ),
-    ...named(hits.flatMap((work) => work.series)).map((ref) => ref.key),
-  ]
-  // Ebook-only matches carry no series: look a few of them up again.
-  if (!keys.length) {
-    const resolved = await Promise.all(
-      hits
-        .filter((work) => !work.series.length)
-        .slice(0, 3)
-        .map((hit) =>
-          catalog.resolve({ title: hit.title, authors: hit.authors }),
-        ),
-    )
-    keys.push(
-      ...resolved.flatMap((each) =>
-        named(each?.work.series ?? []).map((ref) => ref.key),
-      ),
-    )
-  }
-  const unique = [...new Set(keys)].slice(0, 6)
-  if (!unique.length) return { kind: "missing", asked }
-  const listings = await catalog.getSeries(unique)
-  const found = unique
-    .map((key) => listings.get(key))
-    .find((listing) => !!listing?.books.length)
+  const found = await findCatalogSeries(series, author, data.books)
   if (!found) return { kind: "missing", asked }
   const entry =
     number == null
@@ -285,7 +236,7 @@ export async function findBook(
     book.author ??
     (series
       ? (data.books.find(
-          (each) => each.series && sameSeriesName(each.series.name, series),
+          (each) => each.series && seriesNameMatches(each.series.name, series),
         )?.authors[0] ?? null)
       : null)
   if (series && seriesNamed) {

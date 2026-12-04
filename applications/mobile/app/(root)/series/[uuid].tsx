@@ -1,14 +1,17 @@
-import { Link, Stack as RouterStack, useLocalSearchParams } from "expo-router"
+import { skipToken } from "@reduxjs/toolkit/query"
+import { Stack as RouterStack, useLocalSearchParams } from "expo-router"
 import { useMemo, useState } from "react"
-import { FlatList, View } from "react-native"
+import { ActivityIndicator, FlatList, View } from "react-native"
 
 import { BackButton } from "@/components/BackButton"
-import { BookThumbnailImage } from "@/components/BookThumbnail"
 import { LoadingView } from "@/components/LoadingView"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { SeriesRequestActions } from "@/components/RequestEntryActions"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
-import { SeriesBookAction } from "@/components/SeriesProgressSection"
+import {
+  SeriesCatalogRow,
+  type SeriesPageBook,
+} from "@/components/SeriesCatalogRow"
 import { seriesCardLabel } from "@/components/seriesLabel"
 import {
   AlertDialog,
@@ -24,14 +27,16 @@ import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import type { BookWithRelations } from "@/database/books"
 import { describeError } from "@/describeError"
+import { useRequestServer, useRequestsEnabled } from "@/hooks/useBookRequests"
+import { useIsFocused } from "@/hooks/useIsFocused"
 import { usesSystemHeader } from "@/lib/nativeChrome"
-import { cn } from "@/lib/utils"
 import {
   useGetSeriesQuery,
   useListBooksQuery,
   useListStatusesQuery,
   useUpdateStatusMutation,
 } from "@/store/localApi"
+import { serverApi } from "@/store/serverApi"
 import { getSeriesProgressByUuid } from "@/store/seriesProgress"
 import type { UUID } from "@/uuid"
 
@@ -52,8 +57,88 @@ export default function SeriesScreen() {
   const [error, setError] = useState<string | null>(null)
   const readStatus = statuses?.find((status) => status.name === "Read")
   const title = series?.name ?? metadata?.name ?? "Series"
-  const next = series?.next
-  const nextNumber = next?.series.find((entry) => entry.uuid === uuid)?.position
+  const focused = useIsFocused()
+  const seriesServerUuid = series?.books.find(
+    (book) => book.serverUuid,
+  )?.serverUuid
+  const { serverUuid, username } = useRequestServer(
+    seriesServerUuid ?? undefined,
+  )
+  const requestsEnabled = useRequestsEnabled(seriesServerUuid)
+  const { currentData, isError, isFetching } =
+    serverApi.useGetSeriesCatalogQuery(
+      focused && seriesServerUuid && serverUuid && username
+        ? { serverUuid, username, seriesUuid: uuid }
+        : skipToken,
+      { refetchOnMountOrArgChange: true },
+    )
+  const catalog = isError ? undefined : currentData
+  const catalogBooks = catalog?.status === "found" ? catalog.books : undefined
+  const { rows, next, successor, furthestRead, summary } = useMemo(() => {
+    const ownedRows: SeriesPageBook[] = (series?.books ?? []).map((book) => ({
+      position:
+        book.series.find((entry) => entry.uuid === uuid)?.position ?? null,
+      book,
+      entry: undefined,
+    }))
+    if (!catalogBooks) {
+      return {
+        rows: ownedRows,
+        next: ownedRows.find(({ book }) => book === series?.next),
+        successor: undefined,
+        furthestRead: series?.furthestRead ?? null,
+        summary: series ? seriesCardLabel(series) : null,
+      }
+    }
+
+    const byUuid = new Map(series?.books.map((book) => [book.uuid, book]))
+    let furthestRead = series?.furthestRead ?? null
+    const catalogRows = catalogBooks.map((entry) => {
+      const book = entry.bookUuid ? byUuid.get(entry.bookUuid) : undefined
+      if (entry.bookUuid) byUuid.delete(entry.bookUuid)
+      if (
+        book?.status?.name === "Read" &&
+        (furthestRead === null || entry.position > furthestRead)
+      ) {
+        furthestRead = entry.position
+      }
+      return { entry, book, position: entry.position }
+    })
+    const remaining = catalogRows.filter(
+      ({ position, entry }) =>
+        (furthestRead === null || position > furthestRead) &&
+        (entry.released || entry.bookUuid !== null),
+    )
+    const [next] = remaining
+    const lastOwned = catalogRows.findLast(({ entry }) => entry.bookUuid)
+    const successor =
+      lastOwned &&
+      catalogRows.find(({ position }) => position > lastOwned.position)
+    return {
+      rows: [
+        ...catalogRows,
+        ...ownedRows.filter(({ book }) => book && byUuid.has(book.uuid)),
+      ].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)),
+      next,
+      successor:
+        successor && lastOwned?.entry.bookUuid
+          ? { row: successor, source: lastOwned.entry.bookUuid }
+          : undefined,
+      furthestRead,
+      summary:
+        series?.state === "notStarted"
+          ? seriesCardLabel(series)
+          : !next
+            ? "Caught up"
+            : next.entry.requestUuid && !next.entry.bookUuid
+              ? `#${next.position} requested`
+              : next.entry.bookUuid
+                ? remaining.length === 1
+                  ? "1 left"
+                  : `${remaining.length} ahead`
+                : `#${next.position} not in your library`,
+    }
+  }, [catalogBooks, series, uuid])
 
   async function markEarlierBooks() {
     if (!readStatus || marking) return
@@ -98,153 +183,109 @@ export default function SeriesScreen() {
         </View>
       )}
       <FlatList
-        data={series?.books ?? []}
-        keyExtractor={(book) => book.uuid}
+        data={rows}
+        keyExtractor={({ entry, book }) =>
+          entry ? `position-${entry.position}` : `book-${book?.uuid}`
+        }
         contentContainerClassName="px-safe-or-4 gap-3 pb-40"
         contentInsetAdjustmentBehavior={
           usesSystemHeader ? "automatic" : "never"
         }
         ListHeaderComponent={
-          series ? (
-            <View className="gap-3 py-3">
-              <Text className="text-primary font-semibold">
-                {seriesCardLabel(series)}
-              </Text>
+          <View className="gap-3 py-3">
+            {summary && (
+              <Text className="text-primary font-semibold">{summary}</Text>
+            )}
+            {series && (
               <Text className="text-muted-foreground text-sm">
                 {series.owned} {series.owned === 1 ? "book" : "books"} owned
-                {series.furthestRead === null
+                {furthestRead === null
                   ? ""
-                  : ` · Read through #${series.furthestRead}`}
+                  : ` · Read through #${furthestRead}`}
               </Text>
-              {next && (
-                <View className="border-primary bg-primary/5 gap-2 rounded-lg border p-4">
-                  <Text className="text-primary text-sm font-semibold">
-                    {nextNumber == null
-                      ? "Next in series"
-                      : `Next in series · #${nextNumber}`}
-                  </Text>
-                  <Link
-                    href={{
-                      pathname: "/book/[uuid]",
-                      params: { uuid: next.uuid },
-                    }}
-                  >
-                    <Text className="font-semibold">{next.title}</Text>
-                  </Link>
-                  <SeriesBookAction book={next} />
-                </View>
-              )}
-              {series.missing.length > 0 && (
+            )}
+            {next && (
+              <SeriesCatalogRow
+                item={next}
+                seriesUuid={uuid}
+                serverUuid={serverUuid}
+                requestsEnabled={requestsEnabled}
+                successorSource={
+                  successor && successor.row === next
+                    ? successor.source
+                    : undefined
+                }
+                next
+                featured
+              />
+            )}
+            {isFetching && !catalog && (
+              <View className="flex-row items-center gap-2">
+                <ActivityIndicator size="small" />
                 <Text className="text-muted-foreground text-sm">
-                  Not in your library:{" "}
-                  {series.missing.map((position) => `#${position}`).join(", ")}
+                  Looking up series…
                 </Text>
-              )}
-              <SeriesRequestActions seriesUuid={uuid} series={series} />
-              {series.behind.length > 0 && (
-                <View className="items-start gap-2">
-                  <Text className="text-muted-foreground text-sm">
-                    {series.behind.length} earlier{" "}
-                    {series.behind.length === 1 ? "book is" : "books are"} not
-                    marked read. They do not affect what is next.
-                  </Text>
-                  <Button
-                    variant="outline"
-                    disabled={marking || !readStatus}
-                    onPress={() => setConfirmBooks(series.behind)}
-                    accessibilityLabel="Mark earlier books as read"
-                  >
-                    <Text>
-                      {marking ? "Marking…" : "Mark earlier books as read"}
-                    </Text>
-                  </Button>
-                </View>
-              )}
-              {error && (
-                <Text
-                  className="text-destructive text-sm"
-                  accessibilityLiveRegion="polite"
+              </View>
+            )}
+            {catalog?.status === "not_found" && (
+              <>
+                <Text className="text-muted-foreground text-sm">
+                  The catalog doesn’t list this series.
+                </Text>
+                {series && (
+                  <SeriesRequestActions seriesUuid={uuid} series={series} />
+                )}
+              </>
+            )}
+            {series && series.behind.length > 0 && (
+              <View className="items-start gap-2">
+                <Text className="text-muted-foreground text-sm">
+                  {series.behind.length} earlier{" "}
+                  {series.behind.length === 1 ? "book is" : "books are"} not
+                  marked read. They do not affect what is next.
+                </Text>
+                <Button
+                  variant="outline"
+                  disabled={marking || !readStatus}
+                  onPress={() => setConfirmBooks(series.behind)}
+                  accessibilityLabel="Mark earlier books as read"
                 >
-                  {error}
-                </Text>
-              )}
-            </View>
-          ) : undefined
+                  <Text>
+                    {marking ? "Marking…" : "Mark earlier books as read"}
+                  </Text>
+                </Button>
+              </View>
+            )}
+            {error && (
+              <Text
+                className="text-destructive text-sm"
+                accessibilityLiveRegion="polite"
+              >
+                {error}
+              </Text>
+            )}
+          </View>
         }
         ListEmptyComponent={
-          <Text className="text-muted-foreground py-8">
-            No books in this series.
-          </Text>
+          isFetching ? undefined : (
+            <Text className="text-muted-foreground py-8">
+              No books in this series.
+            </Text>
+          )
         }
-        renderItem={({ item: book }) => {
-          const position = book.series.find(
-            (entry) => entry.uuid === uuid,
-          )?.position
-          const isNext = series?.next?.uuid === book.uuid
-          const isBehind = series?.behind.some(
-            (entry) => entry.uuid === book.uuid,
-          )
-          const progression =
-            book.position?.locator.locations?.totalProgression ?? 0
-          const reading = book.status?.name === "Reading" || progression > 0
-          const state =
-            book.status?.name === "Read"
-              ? "Read"
-              : reading
-                ? `Reading ${Math.round(Math.max(0, Math.min(1, progression)) * 100)}%`
-                : "Not started"
-          return (
-            <View
-              className={cn(
-                "border-border flex-row gap-4 rounded-lg border p-4",
-                isNext && "border-primary bg-primary/5",
-                isBehind && "opacity-60",
-              )}
-            >
-              <Link
-                href={{ pathname: "/book/[uuid]", params: { uuid: book.uuid } }}
-                asChild
-              >
-                <Button
-                  variant="ghost"
-                  className="h-auto p-0"
-                  accessibilityLabel={`View ${book.title}`}
-                >
-                  <BookThumbnailImage
-                    book={book}
-                    width={72}
-                    height={108}
-                    showActions={false}
-                  />
-                </Button>
-              </Link>
-              <View className="min-w-0 flex-1 gap-2">
-                <Text
-                  className={cn(
-                    "text-sm",
-                    isNext
-                      ? "text-primary font-semibold"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {position === null || position === undefined
-                    ? "Unnumbered"
-                    : `#${position}`}
-                  {isNext ? " · Next in series" : ""}
-                </Text>
-                <Link
-                  href={{
-                    pathname: "/book/[uuid]",
-                    params: { uuid: book.uuid },
-                  }}
-                >
-                  <Text className="font-semibold">{book.title}</Text>
-                </Link>
-                <Text className="text-muted-foreground text-sm">{state}</Text>
-              </View>
-            </View>
-          )
-        }}
+        renderItem={({ item }) => (
+          <SeriesCatalogRow
+            item={item}
+            seriesUuid={uuid}
+            serverUuid={serverUuid}
+            requestsEnabled={requestsEnabled}
+            successorSource={
+              successor && successor.row === item ? successor.source : undefined
+            }
+            next={next === item}
+            behind={!!item.book && !!series?.behind.includes(item.book)}
+          />
+        )}
       />
       <MiniPlayerWidget />
       <AlertDialog

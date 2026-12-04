@@ -48,33 +48,36 @@ export function SeriesRequestActions({
         (membership) =>
           membership.uuid === seriesUuid && membership.position !== null,
       ),
-    ) ?? (series.books.length === 1 ? series.books[0] : undefined)
+    ) ?? (!book || series.books.length === 1 ? series.books.at(-1) : undefined)
   const serverUuid = (book ?? last ?? series.books[0])?.serverUuid
   const enabled = useRequestsEnabled(serverUuid)
   if (!seriesUuid || !serverUuid || !enabled) return null
 
-  const gaps = book
-    ? series.missing.filter((position) => position === series.nextMissing)
-    : series.missing
+  const position =
+    book &&
+    series.nextMissing !== null &&
+    series.missing.includes(series.nextMissing)
+      ? series.nextMissing
+      : null
   const showSuccessor =
     last?.serverUuid === serverUuid && (!book || book.uuid === last.uuid)
-  if (!gaps.length && !showSuccessor) return null
+  if (position === null && !showSuccessor) return null
 
-  const authors = gaps.length
-    ? [
-        ...new Set(
-          series.books.flatMap((entry) =>
-            entry.authors.map(({ name }) => name),
+  const authors =
+    position === null
+      ? []
+      : [
+          ...new Set(
+            series.books.flatMap((entry) =>
+              entry.authors.map(({ name }) => name),
+            ),
           ),
-        ),
-      ]
-    : []
+        ]
   const seriesName = series.name
   return (
     <View className="flex-row flex-wrap gap-2">
-      {gaps.map((position) => (
+      {position !== null && (
         <Link
-          key={position}
           href={requestPickerHref(serverUuid, {
             kind: "gap",
             input: { seriesUuid, seriesName, position },
@@ -90,7 +93,7 @@ export function SeriesRequestActions({
             <Text>Get #{position}</Text>
           </Button>
         </Link>
-      ))}
+      )}
       {showSuccessor && (
         <Link
           href={requestPickerHref(serverUuid, {

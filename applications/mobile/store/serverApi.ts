@@ -7,6 +7,7 @@ import {
   fetchBaseQuery,
 } from "@reduxjs/toolkit/query/react"
 
+import { type SeriesCatalogResult } from "@storyteller/web/src/catalog/seriesListing"
 import {
   type BookDetailsView,
   type BookWithRelations,
@@ -375,6 +376,19 @@ export const serverApi = createApi({
       }),
       invalidatesTags: (_result, error, { serverUuid }) =>
         error ? [] : [{ type: "RequestConfig", id: serverUuid }],
+    }),
+    getSeriesCatalog: build.query<
+      SeriesCatalogResult,
+      ReaderAccount & { seriesUuid: UUID }
+    >({
+      query: ({ seriesUuid, ...account }) => ({
+        url: `/series/${seriesUuid}/catalog`,
+        ...account,
+        timeout: 10_000,
+      }),
+      providesTags: (_result, _error, { serverUuid }) => [
+        requestTag(serverUuid),
+      ],
     }),
     listRequests: build.query<RequestView[], RequestServer & { open?: true }>({
       query: ({ serverUuid, open }) => ({
