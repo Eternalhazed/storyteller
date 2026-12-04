@@ -27,6 +27,24 @@ test("routes recommendation taps through the notification ownership check", () =
   )
 })
 
+test("opens on the server the notification names", () => {
+  const SERVER = "00000000-0000-4000-8000-000000000003"
+  assert.deepEqual(
+    pushDestination({ requestUuid: REQUEST, serverUuid: SERVER }),
+    {
+      pathname: "/request/[uuid]",
+      params: { uuid: REQUEST, serverUuid: SERVER },
+    },
+  )
+  assert.deepEqual(
+    pushDestination({ recommendationUuid: PICK, serverUuid: "not-an-id" }),
+    {
+      pathname: "/recommendations/pick/[uuid]",
+      params: { uuid: PICK, notification: "true" },
+    },
+  )
+})
+
 test("ignores unknown and invalid notification payloads", () => {
   assert.equal(pushDestination(undefined), null)
   assert.equal(

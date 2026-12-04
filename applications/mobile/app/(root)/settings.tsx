@@ -13,6 +13,7 @@ import { ScrollView } from "react-native-gesture-handler"
 import { LoadingView } from "@/components/LoadingView"
 import { LoginButton } from "@/components/LoginButton"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
+import { NotificationSettings } from "@/components/NotificationSettings"
 import { ReadingSettings } from "@/components/ReadingSettings"
 import { RequestsSettingsLink } from "@/components/RequestEntryActions"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
@@ -114,6 +115,7 @@ export default function Settings() {
             </Button>
           </Link>
         </View>
+        <NotificationSettings servers={servers ?? []} />
         <View className="mt-8">
           <Text variant="h2">Automatic Rewind</Text>
           <Text variant="p" className="text-sm">

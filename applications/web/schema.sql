@@ -1798,7 +1798,7 @@ CREATE TABLE user_device (
   push_token TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+, app_server_uuid TEXT);
 CREATE INDEX idx_user_device_user ON user_device (user_id);
 CREATE TRIGGER user_device_update_trigger AFTER
 UPDATE ON user_device FOR EACH ROW BEGIN
@@ -1956,3 +1956,15 @@ CREATE INDEX idx_readaloud_repair_daily ON readaloud_repair_attempt (book_uuid, 
 WHERE counts_toward_limit = 1;
 CREATE INDEX idx_readaloud_repair_resync ON readaloud_repair_attempt (book_uuid, fingerprint)
 WHERE queued_resync = 1 AND reason = 'device-error';
+CREATE TABLE user_notification (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+  -- One install only (a test notification), or every install when null.
+  install_id TEXT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  channel TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_user_notification_user ON user_notification (user_id, id);

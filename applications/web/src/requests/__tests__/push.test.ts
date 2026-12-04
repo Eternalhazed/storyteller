@@ -10,10 +10,12 @@ import {
   registerUserDevice,
   removeUserDevice,
 } from "@/database/userDevices"
+import { listUserNotifications } from "@/database/userNotifications"
 import {
   type PushMessage,
   fcmTransport,
   sendRequestNotification,
+  sendTestNotification,
 } from "@/requests/push"
 import { type UUID } from "@/uuid"
 
@@ -123,6 +125,83 @@ describe("request notifications", () => {
     assert.strictEqual((await getPushTokens(david)).length, 1)
     await removeUserDevice("phone", david)
     assert.strictEqual((await getPushTokens(david)).length, 0)
+  })
+
+  it("name the app's server and keep a copy for installs without Google push", async () => {
+    using ctx = setupTestDb()
+    const david = user(ctx)
+    const ashley = user(ctx)
+    const appServer = randomUUID()
+    await registerUserDevice({
+      installId: "phone-install",
+      userId: david,
+      platform: "android",
+      pushToken: "phone-token",
+      appServerUuid: appServer,
+    })
+    await registerUserDevice({
+      installId: "tablet-install",
+      userId: david,
+      platform: "android",
+      pushToken: null,
+    })
+    const start = await listUserNotifications(david, "tablet-install", null)
+    assert.deepStrictEqual(start.notifications, [])
+
+    const sent: PushMessage[] = []
+    const request = await requestFor(ctx, david)
+    await sendRequestNotification(request, "readable", (_token, message) => {
+      sent.push(message)
+      return Promise.resolve(true)
+    })
+    assert.strictEqual(sent.length, 1)
+    assert.strictEqual(sent[0]?.data["serverUuid"], appServer)
+
+    const inbox = await listUserNotifications(
+      david,
+      "tablet-install",
+      start.cursor,
+    )
+    assert.deepStrictEqual(
+      inbox.notifications.map(({ title, data }) => [title, data]),
+      [
+        [
+          "Sharpe's Storm is ready to read",
+          { requestUuid: request.uuid, milestone: "readable" },
+        ],
+      ],
+    )
+    const again = await listUserNotifications(
+      david,
+      "tablet-install",
+      inbox.cursor,
+    )
+    assert.deepStrictEqual(again.notifications, [])
+    const other = await listUserNotifications(ashley, "tablet-install", 0)
+    assert.deepStrictEqual(other.notifications, [])
+  })
+
+  it("send a test only to the install that asked", async () => {
+    using ctx = setupTestDb()
+    const david = user(ctx)
+    for (const installId of ["tablet-install", "phone-install"]) {
+      await registerUserDevice({
+        installId,
+        userId: david,
+        platform: "android",
+        pushToken: null,
+      })
+    }
+    const result = await sendTestNotification(david, "tablet-install", null)
+    assert.deepStrictEqual(result, { via: "inbox" })
+    const tablet = await listUserNotifications(david, "tablet-install", 0)
+    assert.strictEqual(tablet.notifications.length, 1)
+    const phone = await listUserNotifications(david, "phone-install", 0)
+    assert.deepStrictEqual(phone.notifications, [])
+    assert.deepStrictEqual(
+      await sendTestNotification(user(ctx), "tablet-install", null),
+      { via: "none", reason: "unknown-install" },
+    )
   })
 })
 

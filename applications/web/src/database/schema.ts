@@ -872,11 +872,23 @@ export interface UserBookRating {
 }
 
 export interface UserDevice {
+  appServerUuid: string | null
   createdAt: Generated<string>
   installId: string
   platform: string
   pushToken: string | null
   updatedAt: Generated<string>
+  userId: import("@/uuid").UUID
+}
+
+export interface UserNotification {
+  body: string
+  channel: string | null
+  createdAt: Generated<string>
+  data: ColumnType<Record<string, string>, string | undefined, string>
+  id: Generated<number>
+  installId: string | null
+  title: string
   userId: import("@/uuid").UUID
 }
 
@@ -984,6 +996,7 @@ export interface DB {
   user: User
   userBookRating: UserBookRating
   userDevice: UserDevice
+  userNotification: UserNotification
   userPermission: UserPermission
   userSettings: UserSettings
   verificationToken: VerificationToken

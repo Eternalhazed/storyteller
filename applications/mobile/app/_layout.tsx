@@ -19,6 +19,7 @@ import { PortalHost } from "@/components/ui/portal-context"
 import "@/global.css"
 import { logger } from "@/logger"
 import { store } from "@/store/store"
+import { registerNotificationsTaskAsync } from "@/tasks/backgroundTaskNotifications"
 import { registerBackgroundTaskAsync } from "@/tasks/backgroundTaskSyncPositions"
 
 // NOTE: Sentry is _only_ enabled for debug builds used to track down
@@ -41,7 +42,7 @@ export const unstable_settings = {
   anchor: "(root)",
 }
 
-registerBackgroundTaskAsync()
+void registerBackgroundTaskAsync().then(registerNotificationsTaskAsync)
 
 SplashScreen.preventAutoHideAsync()
 

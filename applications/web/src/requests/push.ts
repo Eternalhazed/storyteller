@@ -6,7 +6,12 @@ import { z } from "zod"
 import { getAlignmentReportForBook } from "@/database/alignmentReports"
 import { type BookRequest } from "@/database/bookRequests"
 import { getBook } from "@/database/books"
-import { clearPushToken, getPushTokens } from "@/database/userDevices"
+import {
+  clearPushToken,
+  getPushTokens,
+  getUserDevice,
+} from "@/database/userDevices"
+import { addUserNotification } from "@/database/userNotifications"
 import { env } from "@/env"
 import { logger } from "@/logging"
 import { type UUID } from "@/uuid"
@@ -201,22 +206,41 @@ export function configuredTransport(): PushTransport | null {
     : null
   return globalThis.bookRequestPush
 }
+
+/** Send one message to one install's token; false when the token is gone. */
+async function deliver(
+  transport: PushTransport,
+  device: {
+    installId: string
+    pushToken: string
+    appServerUuid: string | null
+  },
+  message: PushMessage,
+): Promise<boolean> {
+  // The app's own id for this server, so a tap opens on the right server.
+  const data = device.appServerUuid
+    ? { ...message.data, serverUuid: device.appServerUuid }
+    : message.data
+  if (await transport(device.pushToken, { ...message, data })) return true
+  await clearPushToken(device.installId)
+  return false
+}
+
 /**
  * Send a message to every device signed in to one reader's account, and to
- * no one else. Devices whose token is gone are forgotten.
+ * no one else. The message also goes to the reader's inbox, which installs
+ * without Google push fetch. Devices whose token is gone are forgotten.
  */
 export async function sendToReader(
   userId: UUID,
   message: PushMessage,
   transport: PushTransport | null = configuredTransport(),
 ): Promise<void> {
+  await addUserNotification({ userId, ...message })
   if (!transport) return
-  const devices = await getPushTokens(userId)
-  for (const { installId, pushToken } of devices) {
+  for (const device of await getPushTokens(userId)) {
     try {
-      if (!(await transport(pushToken, message))) {
-        await clearPushToken(installId)
-      }
+      await deliver(transport, device, message)
     } catch (error) {
       logger.warn({
         msg: "Failed to send a push notification",
@@ -227,17 +251,56 @@ export async function sendToReader(
   }
 }
 
-/** Send a request milestone to the requester's devices. */
+/** Send a request milestone to the requester's devices and inbox. */
 export async function sendRequestNotification(
   request: BookRequest,
   milestone: Milestone,
   transport: PushTransport | null = configuredTransport(),
 ): Promise<void> {
-  if (!transport) return
-  if (!(await getPushTokens(request.userId)).length) return
   await sendToReader(
     request.userId,
     await describeMilestone(request, milestone),
     transport,
   )
+}
+
+/** How a test notification went out, or why it could not. */
+export type TestResult =
+  | { via: "push" | "inbox" }
+  | { via: "none"; reason: "unknown-install" | "token-gone" | "push-failed" }
+
+/**
+ * A test notification to one install signed in to this account: by Google
+ * push when the install has a token, else through its inbox.
+ */
+export async function sendTestNotification(
+  userId: UUID,
+  installId: string,
+  transport: PushTransport | null = configuredTransport(),
+): Promise<TestResult> {
+  const device = await getUserDevice(installId, userId)
+  if (!device) return { via: "none", reason: "unknown-install" }
+  const message: PushMessage = {
+    title: "Test notification",
+    body: "Notifications reach this device.",
+    data: {},
+  }
+  if (transport && device.pushToken) {
+    try {
+      const sent = await deliver(
+        transport,
+        { ...device, pushToken: device.pushToken },
+        message,
+      )
+      return sent ? { via: "push" } : { via: "none", reason: "token-gone" }
+    } catch (error) {
+      logger.warn({
+        msg: "Failed to send a test push notification",
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return { via: "none", reason: "push-failed" }
+    }
+  }
+  await addUserNotification({ userId, installId, ...message })
+  return { via: "inbox" }
 }
