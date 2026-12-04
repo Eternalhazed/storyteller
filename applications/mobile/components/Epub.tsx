@@ -414,11 +414,14 @@ export function Epub({ book, format, locator }: Props) {
           onBookmarksActivate={(event) => {
             const activeLocators = event.nativeEvent.activeBookmarks
             setActiveBookmarks(
+              // Compare the position only: stored locators can carry extra
+              // fields (target, timeStamp) that the native view drops.
               bookmarks?.filter((bookmark) =>
-                activeLocators.some((locator) => {
-                  const { target: _, ...bookmarkLocator } = bookmark.locator
-                  return deepEquals(bookmarkLocator, locator)
-                }),
+                activeLocators.some(
+                  (locator) =>
+                    locator.href === bookmark.locator.href &&
+                    deepEquals(locator.locations, bookmark.locator.locations),
+                ),
               ) ?? [],
             )
           }}

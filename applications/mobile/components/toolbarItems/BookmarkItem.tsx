@@ -60,6 +60,15 @@ export function BookmarkItem({ activeBookmarks }: Props) {
   const { data: book } = useGetBookQuery(
     bookUuid ? { uuid: bookUuid } : skipToken,
   )
+  // While a jump is previewed ("Back to where I was"), page turns move the
+  // view but the saved position stays put: bookmark what is on screen.
+  const previewing = useAppSelector(({ passage }) =>
+    bookUuid &&
+    passage.navigation?.context.bookUuid === bookUuid &&
+    passage.navigation.preview
+      ? passage.navigation.viewport.locator
+      : null,
+  )
   const [createBookmark] = useCreateBookmarkMutation()
   const [deleteBookmarks] = useDeleteBookmarksMutation()
   const bookmarkScale = useSharedValue(1)
@@ -109,7 +118,7 @@ export function BookmarkItem({ activeBookmarks }: Props) {
               ? currentTrack
                 ? buildAudiobookLocator(tracks, currentTrack, position)
                 : undefined
-              : book?.position?.locator
+              : (previewing ?? book?.position?.locator)
 
             if (!locatorForCreate) return
 

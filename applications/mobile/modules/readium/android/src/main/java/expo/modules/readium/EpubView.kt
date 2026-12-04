@@ -657,8 +657,13 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             decorateHighlights()
         }
 
-        if (finalProps.bookmarks != oldProps?.bookmarks && finalProps.locator != null) {
-            activity?.lifecycleScope?.launch { findOnPage(finalProps.locator!!) }
+        if (finalProps.bookmarks != oldProps?.bookmarks) {
+            // Measure against the page on screen, which differs from the saved
+            // position while a jump is previewed.
+            val onScreen = navigator?.currentLocator?.value ?: finalProps.locator
+            if (onScreen != null) {
+                activity?.lifecycleScope?.launch { findOnPage(onScreen) }
+            }
         }
 
         layoutBehavior.keepPlayingLocatorVisible(
@@ -1410,9 +1415,50 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         ) ?: return onBookmarksActivate(mapOf("activeBookmarks" to listOf<Locator>()))
 
         val parsed = Json.decodeFromString<List<Double>>(result)
-        val found = props!!.bookmarks.filter {
-            val progression = it.locations.progression ?: return@filter false
-            return@filter parsed.contains(progression)
+
+        // A bookmark kept from a narration position names a fragment and has
+        // no progression: it is on this page when its element is in view.
+        val fragmentCandidates = props!!.bookmarks.mapIndexedNotNull { index, bookmark ->
+            if (bookmark.href != locator.href || bookmark.locations.progression != null) {
+                return@mapIndexedNotNull null
+            }
+            val fragment = bookmark.locations.fragments.firstOrNull() ?: return@mapIndexedNotNull null
+            JSONObject().apply {
+                put("index", index)
+                put("fragment", fragment)
+            }
+        }
+        val visibleIndexes = if (fragmentCandidates.isEmpty()) {
+            emptySet()
+        } else {
+            val visible = epubNav.evaluateJavascript(
+                """
+                (function() {
+                    return ${JSONArray(fragmentCandidates)}.filter((bookmark) => {
+                        const element = document.getElementById(bookmark.fragment);
+                        if (!element) return false;
+                        const rects = Array.from(element.getClientRects());
+                        const shown = rects.length > 0 ? rects : [element.getBoundingClientRect()];
+                        return shown.some((rect) =>
+                            rect.right > 0 && rect.left < window.innerWidth &&
+                            rect.bottom > 0 && rect.top < window.innerHeight
+                        );
+                    }).map((bookmark) => bookmark.index);
+                })();
+                """.trimIndent()
+            )
+            visible
+                ?.let { runCatching { Json.decodeFromString<List<Int>>(it).toSet() }.getOrNull() }
+                ?: emptySet()
+        }
+
+        val found = props!!.bookmarks.filterIndexed { index, bookmark ->
+            val progression = bookmark.locations.progression
+            if (progression != null) {
+                bookmark.href == locator.href && parsed.contains(progression)
+            } else {
+                visibleIndexes.contains(index)
+            }
         }
 
         onBookmarksActivate(mapOf("activeBookmarks" to found.map { it.toJSON().toMap() }))
