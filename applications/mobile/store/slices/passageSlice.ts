@@ -15,18 +15,31 @@ export type Passage = { locator: ReadiumLocator; audio?: AudioPoint }
 type Destination = { locator: ReadiumLocator } | { audio: AudioPoint }
 type Purpose =
   | "reference"
+  | "browse"
+  | "play-here"
+  | "reveal-narration"
+  | "resume-narration"
   | "chapter"
   | "return"
   | "continue"
   | "remote"
   | "keep"
   | "leave"
-type Command = Exclude<Purpose, "chapter" | "reference"> | "retry"
+type Command =
+  | "return"
+  | "continue"
+  | "remote"
+  | "keep"
+  | "leave"
+  | "reveal-narration"
+  | "resume-narration"
+  | "retry"
 type Jump = PassageContext & {
-  purpose: "reference" | "chapter"
+  purpose: "reference" | "chapter" | "browse" | "play-here"
   origin: ReadiumLocator
   target: Destination
   excerpt?: string
+  markMention?: boolean
 }
 type Move = {
   id: string
@@ -35,6 +48,8 @@ type Move = {
   state: "requested" | "display" | "failed"
   openedPreview: boolean
   excerpt?: string
+  markMention?: boolean
+  resolvedLocator?: ReadiumLocator
 }
 
 type Navigation = {
@@ -42,12 +57,16 @@ type Navigation = {
   anchor: Passage
   viewport: Passage
   preview: boolean
+  detached?: boolean
   move: Move | null
   remote?: RemoteBookPosition
 }
 
-type State = { navigation: Navigation | null }
-const initialState: State = { navigation: null }
+type State = {
+  navigation: Navigation | null
+  narrationHold: PassageContext | null
+}
+const initialState: State = { navigation: null, narrationHold: null }
 
 export function samePassageContext(a: PassageContext, b: PassageContext) {
   return (
@@ -66,6 +85,36 @@ export function isMoving(move: Move | null | undefined) {
   return !!move && move.state !== "failed"
 }
 
+function isNarratedReader(context: PassageContext) {
+  return context.format === "readaloud" && context.surface === "text"
+}
+
+function detachNarration(
+  state: State,
+  context: PassageContext,
+  locator: ReadiumLocator,
+) {
+  if (!isNarratedReader(context) || isMoving(state.navigation?.move)) return
+  const nav = inContext(state, context)
+  if (nav?.preview || nav?.detached) return
+  const viewport = { locator }
+  state.navigation = {
+    context,
+    anchor: viewport,
+    viewport,
+    preview: false,
+    detached: true,
+    move: null,
+    ...(nav?.remote && { remote: nav.remote }),
+  }
+}
+/** A text detour never owns the audio position. */
+export function holdsPlayerPosition(nav: Navigation) {
+  if (nav.move?.purpose === "play-here") return isMoving(nav.move)
+  if (isNarratedReader(nav.context) && nav.detached) return false
+  return nav.preview || isMoving(nav.move)
+}
+
 export const passageSlice = createSlice({
   name: "passage",
   initialState,
@@ -75,29 +124,47 @@ export const passageSlice = createSlice({
       reducer(state, { payload }: PayloadAction<Jump & { id: string }>) {
         const previous = inContext(state, payload)
         if (isMoving(state.navigation?.move)) return
-        const preview = previous?.preview || payload.purpose === "reference"
+        const browsing = payload.purpose === "browse"
+        const playHere = payload.purpose === "play-here"
+        const preview =
+          !browsing &&
+          (payload.purpose === "reference" ||
+            (!!previous?.preview && (playHere || !isNarratedReader(payload))))
         const origin = { locator: payload.origin }
-        const nav = previous?.preview
-          ? previous
-          : {
-              context: {
-                bookUuid: payload.bookUuid,
-                format: payload.format,
-                surface: payload.surface,
-              },
-              anchor: origin,
-              viewport: origin,
-              preview,
-              ...(previous?.remote && { remote: previous.remote }),
-              move: null,
-            }
+        const nav: Navigation =
+          previous && (previous.preview || previous.detached)
+            ? previous
+            : {
+                context: {
+                  bookUuid: payload.bookUuid,
+                  format: payload.format,
+                  surface: payload.surface,
+                },
+                anchor: origin,
+                viewport: origin,
+                preview,
+                ...(previous?.remote && { remote: previous.remote }),
+                move: null,
+              }
+        if (!previous?.preview && (preview || payload.purpose === "chapter"))
+          nav.anchor = origin
+        nav.preview = preview
+        if (browsing) nav.detached = true
+        else if (payload.purpose === "chapter") delete nav.detached
+        else if (preview) delete nav.detached
         nav.move = {
           id: payload.id,
-          purpose: preview ? "reference" : "chapter",
+          purpose:
+            browsing || playHere
+              ? payload.purpose
+              : preview
+                ? "reference"
+                : "chapter",
           target: payload.target,
           state: "requested",
-          openedPreview: preview && !previous?.preview,
+          openedPreview: preview && !previous?.preview && !playHere,
           ...(payload.excerpt && { excerpt: payload.excerpt }),
+          ...(payload.markMention && { markMention: true }),
         }
         state.navigation = nav
       },
@@ -116,6 +183,10 @@ export const passageSlice = createSlice({
           id: string
         }>,
       ) {
+        const held =
+          state.narrationHold &&
+          samePassageContext(state.narrationHold, payload.context)
+        if (held && payload.command === "leave") state.narrationHold = null
         const nav = inContext(state, payload.context)
         if (!nav) return
         const { command, id } = payload
@@ -129,6 +200,7 @@ export const passageSlice = createSlice({
             if (nav.remote) {
               if (nav.preview) nav.viewport = nav.anchor
               nav.preview = false
+              delete nav.detached
               nav.move = null
             } else {
               state.navigation = null
@@ -145,12 +217,24 @@ export const passageSlice = createSlice({
           }
           return
         }
+        if (
+          held &&
+          (command === "resume-narration" ||
+            command === "reveal-narration" ||
+            command === "return")
+        )
+          return
         if (isMoving(nav.move)) return
         if (command === "retry") {
           if (nav.move?.state === "failed")
             nav.move = { ...nav.move, id, state: "requested" }
           return
         }
+        if (
+          (command === "reveal-narration" || command === "resume-narration") &&
+          (!isNarratedReader(nav.context) || (!nav.detached && !nav.preview))
+        )
+          return
         if (command === "continue" && (!nav.preview || nav.move)) return
         if (
           (command === "remote" || command === "keep") &&
@@ -179,6 +263,55 @@ export const passageSlice = createSlice({
       if (nav?.move?.id !== payload.id) return
       nav.anchor = payload.origin
     },
+    displayLocatorResolved(
+      state,
+      { payload }: PayloadAction<{ id: string; locator: ReadiumLocator }>,
+    ) {
+      const nav = state.navigation
+      if (nav?.move?.id === payload.id && nav.move.state === "display")
+        nav.move.resolvedLocator = payload.locator
+    },
+    narrationDetached(
+      state,
+      {
+        payload,
+      }: PayloadAction<{ context: PassageContext; locator: ReadiumLocator }>,
+    ) {
+      detachNarration(state, payload.context, payload.locator)
+    },
+    narrationProtectionStarted(
+      state,
+      { payload }: PayloadAction<PassageContext>,
+    ) {
+      if (isNarratedReader(payload)) state.narrationHold = payload
+    },
+    narrationViewportMeasured(
+      state,
+      {
+        payload,
+      }: PayloadAction<{
+        context: PassageContext
+        locator: ReadiumLocator
+        released: boolean
+        sentenceVisible?: boolean
+      }>,
+    ) {
+      const { context, locator, released, sentenceVisible } = payload
+      const held =
+        state.narrationHold && samePassageContext(state.narrationHold, context)
+      if (released) {
+        if (!held) return
+        state.narrationHold = null
+      } else if (held) {
+        return
+      }
+      const nav = inContext(state, context)
+      if (sentenceVisible && nav?.detached && !isMoving(nav.move)) {
+        state.navigation = null
+      } else if (released && sentenceVisible === false) {
+        detachNarration(state, context, locator)
+      }
+    },
     displayRequested(
       state,
       { payload }: PayloadAction<{ id: string; locator: ReadiumLocator }>,
@@ -195,7 +328,7 @@ export const passageSlice = createSlice({
       }: PayloadAction<{ context: PassageContext; locator: ReadiumLocator }>,
     ) {
       const nav = inContext(state, payload.context)
-      if (!nav?.preview || isMoving(nav.move)) return
+      if ((!nav?.preview && !nav?.detached) || isMoving(nav.move)) return
       nav.viewport = { locator: payload.locator }
     },
     moveFailed(state, { payload }: PayloadAction<{ id: string }>) {
@@ -212,7 +345,12 @@ export const passageSlice = createSlice({
       const { purpose } = nav.move
       nav.viewport = payload.viewport
       nav.move = null
-      if (purpose === "reference" || purpose === "chapter") return
+      if (
+        purpose === "reference" ||
+        purpose === "chapter" ||
+        purpose === "browse"
+      )
+        return
       if ((purpose === "return" || purpose === "leave") && nav.remote) {
         nav.preview = false
         nav.anchor = payload.viewport
@@ -222,6 +360,7 @@ export const passageSlice = createSlice({
     },
     reset(state) {
       state.navigation = null
+      state.narrationHold = null
     },
   },
   extraReducers: (builder) => {
@@ -229,7 +368,7 @@ export const passageSlice = createSlice({
       const nav = state.navigation
       if (
         nav?.context.bookUuid !== payload.bookUuid ||
-        (!nav.preview && !nav.remote && !isMoving(nav.move))
+        (!nav.preview && !nav.detached && !nav.remote && !isMoving(nav.move))
       )
         return
       if (!nav.remote || payload.timestamp >= nav.remote.timestamp)

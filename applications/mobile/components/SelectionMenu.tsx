@@ -1,6 +1,6 @@
 import Clipboard from "@react-native-clipboard/clipboard"
 import { skipToken } from "@reduxjs/toolkit/query"
-import { ChevronLeft } from "lucide-react-native"
+import { ChevronLeft, Play } from "lucide-react-native"
 import { useEffect, useMemo, useState } from "react"
 import {
   Pressable,
@@ -62,6 +62,11 @@ type Props = {
   getCurrentSelection: () => Promise<ReadiumLocator | null>
   existingHighlight?: UUID | null
   onClose: () => void
+  onExternalLookupStart: () => void
+  onExternalLookupFailure: () => void
+  onPlayFromHere?:
+    | ((highlight: ReadiumLocator | null) => Promise<void>)
+    | undefined
   onDefine: (term: string) => void
   onXray: (selection: XraySelection) => void
 }
@@ -73,6 +78,9 @@ export function SelectionMenu({
   getCurrentSelection,
   existingHighlight: highlightUuid,
   onClose,
+  onExternalLookupStart,
+  onExternalLookupFailure,
+  onPlayFromHere,
   onDefine,
   onXray,
 }: Props) {
@@ -204,6 +212,7 @@ export function SelectionMenu({
       ? 1 + HIGHLIGHT_COLOR_COUNT
       : 2 +
         getSelectionLookupActionCount(!!selectedXray) +
+        Number(!!onPlayFromHere) +
         (existingHighlight ? 1 : 0),
     topInset,
     width: dimensions.width,
@@ -282,9 +291,22 @@ export function SelectionMenu({
             >
               <CopyIcon />
             </Pressable>
+            {onPlayFromHere && (
+              <Pressable
+                accessibilityLabel="Play from here"
+                accessibilityRole="button"
+                style={styles.action}
+                onPress={() =>
+                  void onPlayFromHere(existingHighlight?.locator ?? null)
+                }
+              >
+                <Play color={foreground} size={22} />
+              </Pressable>
+            )}
             <SelectionLookupActions
               getSelectedText={getSelectedText}
-              onCloseSelection={onClose}
+              onExternalLookupStart={onExternalLookupStart}
+              onExternalLookupFailure={onExternalLookupFailure}
               onDefine={onDefine}
               onXray={
                 selectedXray

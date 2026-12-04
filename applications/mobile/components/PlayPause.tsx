@@ -1,17 +1,22 @@
 import { Pause, Play } from "lucide-react-native"
 import { useId } from "react"
-import { ActivityIndicator, StyleSheet } from "react-native"
+import { ActivityIndicator, Platform, StyleSheet } from "react-native"
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg"
 import { useCSSVariable } from "uniwind"
 
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { cn } from "@/lib/utils"
 import { Storyteller } from "@/modules/readium"
-import { useAppSelector } from "@/store/appState"
+import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
   getIsAudioLoading,
   getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
+import {
+  isMoving,
+  passageSlice,
+  samePassageContext,
+} from "@/store/slices/passageSlice"
 
 import { Button, type ButtonProps } from "./ui/button"
 import { Icon } from "./ui/icon"
@@ -55,11 +60,27 @@ export function PlayPause({
 }: Props) {
   const isPlaying = useAppSelector(getIsPlaying)
   const isLoading = useAppSelector(getIsAudioLoading)
-  const preview = useAppSelector(
-    ({ bookshelf, passage }) =>
-      passage.navigation?.context.bookUuid ===
-        bookshelf.currentlyPlayingBookUuid && passage.navigation.preview,
+  const dispatch = useAppDispatch()
+  const navigation = useAppSelector(({ bookshelf, passage }) => {
+    const nav = passage.navigation
+    return nav &&
+      nav.context.bookUuid === bookshelf.currentlyPlayingBookUuid &&
+      nav.context.format === bookshelf.currentlyPlayingFormat
+      ? nav
+      : null
+  })
+  const narrationHeld = useAppSelector(
+    ({ passage }) =>
+      !!navigation &&
+      !!passage.narrationHold &&
+      samePassageContext(passage.narrationHold, navigation.context),
   )
+  const preview = navigation?.preview ?? false
+  const resumeNarration =
+    Platform.OS === "android" &&
+    navigation?.context.surface === "text" &&
+    navigation.context.format === "readaloud" &&
+    (preview || navigation.detached)
   const { foreground } = useColorTheme()
   const primary = useCSSVariable("--color-primary") as string
   const buttonClassName = cn(tonal && "overflow-hidden rounded-full")
@@ -92,15 +113,28 @@ export function PlayPause({
     <Button
       accessibilityLabel="Play"
       accessibilityHint={
-        preview
-          ? "Return to your saved place or choose Continue here before playing."
-          : undefined
+        resumeNarration
+          ? "Returns to the current narration sentence."
+          : preview
+            ? "Return to your saved place or choose Continue here before playing."
+            : undefined
       }
-      disabled={preview}
+      disabled={
+        resumeNarration ? narrationHeld || isMoving(navigation.move) : preview
+      }
       variant="ghost"
       size={buttonSize}
       className={buttonClassName}
       onPress={() => {
+        if (resumeNarration) {
+          dispatch(
+            passageSlice.actions.command(
+              navigation.context,
+              "resume-narration",
+            ),
+          )
+          return
+        }
         Storyteller.play(automaticRewind)
       }}
     >

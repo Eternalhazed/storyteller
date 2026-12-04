@@ -58,7 +58,9 @@ export default function BookScreen() {
     // Closing the native sheet can change segments before focus comes back.
     // Keep the reader mounted until the pending jump has settled.
     (isFocused || isReaderSheetOpen || movingToPassage) &&
-    isNotBackground &&
+    // Keep Android's viewport and selection state while a lookup app is open.
+    (isNotBackground ||
+      (Platform.OS === "android" && format === "readaloud")) &&
     !isAudioLoading
 
   useRememberReadingSession(
@@ -93,12 +95,12 @@ export default function BookScreen() {
   // edge, and a swipe up from the edge shows the system buttons for a moment.
   // Leaving the reader, or the app going to the background, brings them back.
   useEffect(() => {
-    if (Platform.OS !== "android" || !showEpub) return
+    if (Platform.OS !== "android" || !showEpub || !isNotBackground) return
     NavigationBar.setHidden(true)
     return () => {
       NavigationBar.setHidden(false)
     }
-  }, [showEpub])
+  }, [showEpub, isNotBackground])
 
   const spansFold = useSpansFold()
 

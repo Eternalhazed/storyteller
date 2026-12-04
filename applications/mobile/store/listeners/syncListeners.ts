@@ -28,17 +28,17 @@ import {
   getCurrentlyPlayingFormat,
   getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
-import { isMoving, passageSlice } from "@/store/slices/passageSlice"
+import {
+  holdsPlayerPosition,
+  isMoving,
+  passageSlice,
+} from "@/store/slices/passageSlice"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 import { type UUID } from "@/uuid"
 
 import { startAppListening } from "./listenerMiddleware"
 
 const { actions: passage } = passageSlice
-
-function positionIsHeld(nav: Parameters<typeof isMoving>[0], preview: boolean) {
-  return preview || isMoving(nav)
-}
 
 const matchReaderLocatorUpdate = isAnyOf(
   bookDoubleTapped,
@@ -54,7 +54,7 @@ startAppListening({
     const nav = listenerApi.getState().passage.navigation
     if (nav?.context.bookUuid === bookUuid) {
       if (action.type === serverPositionUpdated.type && nav.remote) return
-      if (positionIsHeld(nav.move, nav.preview)) {
+      if (nav.detached || isMoving(nav.move) || nav.preview) {
         if (action.type === bookLocatorChanged.type) {
           listenerApi.dispatch(
             passage.viewportChanged({ context: nav.context, locator }),
@@ -63,6 +63,11 @@ startAppListening({
         return
       }
     }
+    if (
+      bookLocatorChanged.match(action) &&
+      getIsPlaying(listenerApi.getState())
+    )
+      return
 
     const updatePositionPromise = listenerApi.dispatch(
       localApi.endpoints.updatePosition.initiate(
@@ -118,7 +123,7 @@ startAppListening({
     const currentNav = latest.passage.navigation
     if (
       currentNav?.context.bookUuid === bookUuid &&
-      positionIsHeld(currentNav.move, currentNav.preview)
+      (currentNav.detached || isMoving(currentNav.move) || currentNav.preview)
     )
       return
 
@@ -214,11 +219,13 @@ startAppListening({
     const original = listenerApi.getOriginalState()
     const nav = listenerApi.getState().passage.navigation
     const playingBook = getCurrentlyPlayingBookUuid(original)
-    if (
-      nav?.context.bookUuid === playingBook &&
-      positionIsHeld(nav.move, nav.preview)
-    ) {
-      if (action.payload.isPlaying && nav.preview) await Storyteller.pause()
+    if (nav?.context.bookUuid === playingBook && holdsPlayerPosition(nav)) {
+      if (
+        action.payload.isPlaying &&
+        nav.preview &&
+        nav.move?.purpose !== "play-here"
+      )
+        await Storyteller.pause()
       return
     }
     if (action.payload.isPlaying) return
@@ -254,7 +261,7 @@ startAppListening({
       const latest = listenerApi.getState().passage.navigation
       if (
         latest?.context.bookUuid === currentBookUuid &&
-        positionIsHeld(latest.move, latest.preview)
+        holdsPlayerPosition(latest)
       )
         return
 
@@ -286,10 +293,7 @@ startAppListening({
       )
       if (!currentBookUuid) return
       const nav = listenerApi.getState().passage.navigation
-      if (
-        nav?.context.bookUuid === currentBookUuid &&
-        positionIsHeld(nav.move, nav.preview)
-      )
+      if (nav?.context.bookUuid === currentBookUuid && holdsPlayerPosition(nav))
         return
 
       const locator = clip.locator

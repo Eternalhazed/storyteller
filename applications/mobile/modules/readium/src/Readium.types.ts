@@ -272,6 +272,24 @@ export type EPUBViewProps = {
     event: NativeSyntheticEvent<{ activeBookmarks: ReadiumLocator[] }>,
   ) => void
   onLocatorChange?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
+  onReaderMovement?: (
+    event: NativeSyntheticEvent<{ locator: ReadiumLocator; detached: boolean }>,
+  ) => void
+  onNarrationFollowChange?: (
+    event: NativeSyntheticEvent<
+      | { kind: "protected" }
+      | {
+          kind: "viewport" | "released"
+          locator: ReadiumLocator
+          sentenceVisible?: boolean
+          direction?: "ahead" | "behind"
+        }
+    >,
+  ) => void
+  narrationEnabled?: boolean
+  narrationSuspended?: boolean
+  narrationNavigationHeld?: boolean
+  narrationDetached?: boolean
   onMiddleTouch?: (event: NativeSyntheticEvent<void>) => void
   onSelection?: (
     event: NativeSyntheticEvent<
@@ -314,6 +332,17 @@ export type EPUBViewRef = {
   ) => Promise<FragmentPageProportion | null>
   clearSelection: () => Promise<void>
   getCurrentSelection: () => Promise<ReadiumLocator | null>
+  navigateAndroidPassage: (
+    locator: ReadiumLocator,
+    mode: "reference" | "browse" | "follow" | "here" | "live" | "return",
+    markMention: boolean,
+  ) => Promise<boolean>
+  getNarrationViewportStart: (
+    chapter: ReadiumLocator | null,
+  ) => Promise<ReadiumLocator | null>
+  getNarrationSelectionStart: (
+    highlight: ReadiumLocator | null,
+  ) => Promise<ReadiumLocator | null>
 }
 
 export interface StorytellerTrack {

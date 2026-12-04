@@ -83,10 +83,15 @@ startAppListening({
 
     try {
       if (!ownsPlayer()) throw new Error("Book changed")
+      const returnToNarration =
+        purpose === "reveal-narration" || purpose === "resume-narration"
       let anchor = nav.anchor
       if (
         format !== "ebook" &&
-        (nav.preview || purpose === "return" || purpose === "leave")
+        !returnToNarration &&
+        ((nav.preview && purpose !== "play-here") ||
+          purpose === "return" ||
+          purpose === "leave")
       ) {
         await Storyteller.pause()
         if (!isCurrent() || !ownsPlayer()) return
@@ -119,21 +124,28 @@ startAppListening({
         return
       }
 
-      const book = await api
-        .dispatch(
-          localApi.endpoints.getBook.initiate(
-            { uuid: bookUuid },
-            { subscribe: false },
-          ),
-        )
-        .unwrap()
+      const book =
+        returnToNarration || purpose === "browse"
+          ? null
+          : await api
+              .dispatch(
+                localApi.endpoints.getBook.initiate(
+                  { uuid: bookUuid },
+                  { subscribe: false },
+                ),
+              )
+              .unwrap()
       if (!isCurrent() || !ownsPlayer()) return
-      if (!book?.position || book[format]?.downloadStatus !== "DOWNLOADED")
+      if (
+        !returnToNarration &&
+        purpose !== "browse" &&
+        (!book?.position || book[format]?.downloadStatus !== "DOWNLOADED")
+      )
         throw new Error("Edition unavailable")
 
       let locator =
         purpose === "keep"
-          ? book.position.locator
+          ? (book?.position?.locator ?? null)
           : purpose === "return"
             ? anchor.locator
             : "locator" in target
@@ -175,6 +187,18 @@ startAppListening({
           throw new Error("Reader did not reach the selected passage")
       }
       if (!isCurrent() || !ownsPlayer()) return
+      if (returnToNarration || purpose === "browse") {
+        api.dispatch(
+          passage.moveCompleted({
+            id,
+            viewport: { locator: locator ?? anchor.locator },
+          }),
+        )
+        if (purpose === "resume-narration") await Storyteller.play(false)
+        return
+      }
+      locator =
+        api.getState().passage.navigation?.move?.resolvedLocator ?? locator
 
       if (
         format !== "ebook" &&
@@ -185,9 +209,9 @@ startAppListening({
           (purpose === "reference" || (purpose === "return" && nav.preview))
         )
       ) {
-        if (!audio && locator) {
+        if (!audio && locator && book) {
           const positions =
-            format === "readaloud"
+            format === "readaloud" && !locator.locations?.fragments?.length
               ? await api
                   .dispatch(
                     localApi.endpoints.getBookPositions.initiate(
@@ -202,7 +226,7 @@ startAppListening({
             audio = { relativeUri: clip.relativeUrl, seconds: clip.start }
         }
         if (audio) await seekAudio(audio)
-        else if (surface === "audio")
+        else if (surface === "audio" || purpose === "play-here")
           throw new Error("Passage has no audio position")
       }
       if (!locator && audio) {
@@ -234,8 +258,10 @@ startAppListening({
               : undefined
         await writePosition(locator, timestamp)
       }
-      if (isCurrent())
+      if (isCurrent()) {
         api.dispatch(passage.moveCompleted({ id, viewport: { locator } }))
+        if (purpose === "play-here") await Storyteller.play(false)
+      }
     } catch (error) {
       if (!isCurrent()) return
       logger.warn("Could not complete passage navigation", error)
@@ -254,15 +280,16 @@ startAppListening({
 startAppListening({
   actionCreator: passageSurfaceEntered,
   effect: (action, api) => {
-    const nav = api.getState().passage.navigation
+    const { narrationHold, navigation } = api.getState().passage
+    const context = navigation?.context ?? narrationHold
     const { bookUuid, format, surface } = action.payload
     if (
-      nav?.context.bookUuid === bookUuid &&
-      nav.context.format === format &&
-      nav.context.surface !== surface &&
-      nav.move?.purpose !== "leave"
+      context?.bookUuid === bookUuid &&
+      context.format === format &&
+      context.surface !== surface &&
+      navigation?.move?.purpose !== "leave"
     ) {
-      api.dispatch(passage.command(nav.context, "leave"))
+      api.dispatch(passage.command(context, "leave"))
     }
   },
 })
@@ -274,18 +301,19 @@ startAppListening({
     bookshelfSlice.actions.bookDeleted,
   ),
   effect: (action, api) => {
-    const nav = api.getState().passage.navigation
-    if (!nav) return
+    const { navigation, narrationHold } = api.getState().passage
+    const context = navigation?.context ?? narrationHold
+    if (!context) return
     if (bookshelfSlice.actions.bookDeleted.match(action)) {
-      if (nav.context.bookUuid === action.payload.bookUuid)
+      if (context.bookUuid === action.payload.bookUuid)
         api.dispatch(passage.reset())
     } else if (
       bookshelfSlice.actions.bookOpened.match(action) ||
       bookshelfSlice.actions.playerAttached.match(action)
     ) {
       if (
-        nav.context.bookUuid !== action.payload.bookUuid ||
-        nav.context.format !== action.payload.format
+        context.bookUuid !== action.payload.bookUuid ||
+        context.format !== action.payload.format
       ) {
         api.dispatch(passage.reset())
       }

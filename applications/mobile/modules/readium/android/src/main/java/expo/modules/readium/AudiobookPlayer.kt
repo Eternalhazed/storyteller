@@ -825,30 +825,30 @@ class PlaybackService : MediaLibraryService() {
                         clipEventMessage?.cancel()
 
                         val fragmentId = args.getString("fragmentId") ?: return result
+                        val textResource = args.getString("textResource") ?: return result
+                        val clipEventId = args.getLong("clipEventId")
                         val fragmentProgress = args.getDouble("fragmentProgress")
                         val sessionPlayer = session.player
                         val mediaItemIndex = sessionPlayer.currentMediaItemIndex
                         val mediaId = sessionPlayer.currentMediaItem?.mediaId ?: return result
                         val clips = mediaIdToClips[mediaId] ?: return result
-                        val clip = clips.find { it.fragmentId == fragmentId } ?: return result
+                        val clip = clips.find {
+                            it.fragmentId == fragmentId && it.textResource == textResource
+                        } ?: return result
 
                         val positionMs =
                             ((clip.start + fragmentProgress * (clip.end - clip.start)) * 1000).roundToLong()
+                        val event = SessionCommand("CLIP_EVENT_FIRED", Bundle.EMPTY)
+                        val payload = Bundle().apply { putLong("clipEventId", clipEventId) }
 
                         if (sessionPlayer.currentPosition >= positionMs - SCHEDULED_CLIP_EVENT_IMMEDIATE_THRESHOLD_MS) {
-                            session.broadcastCustomCommand(
-                                SessionCommand("CLIP_EVENT_FIRED", Bundle.EMPTY),
-                                Bundle.EMPTY
-                            )
+                            session.sendCustomCommand(controller, event, payload)
                             clipEventMessage = null
                             return result
                         }
 
                         clipEventMessage = player?.createMessage { _, _ ->
-                            session.broadcastCustomCommand(
-                                SessionCommand("CLIP_EVENT_FIRED", Bundle.EMPTY),
-                                Bundle.EMPTY
-                            )
+                            session.sendCustomCommand(controller, event, payload)
                             clipEventMessage = null
                         }?.apply {
                             setPosition(mediaItemIndex, positionMs)
@@ -965,6 +965,7 @@ class AudiobookPlayer(
     var relativeUriToClips: Map<String, List<OverlayPar>> = mapOf()
     var audioProgressCollector: Job? = null
     private var clipEventHandler: (() -> Unit)? = null
+    private var clipEventId = 0L
     private val sleepTimerHandler = Handler(Looper.getMainLooper())
     private val sleepTimerGeneration = AtomicLong()
     private var sleepTimerDeadline: Long? = null
@@ -1441,8 +1442,11 @@ class AudiobookPlayer(
             }
 
             "CLIP_EVENT_FIRED" -> {
-                clipEventHandler?.invoke()
-                clipEventHandler = null
+                if (args.getLong("clipEventId") == clipEventId) {
+                    val handler = clipEventHandler
+                    clipEventHandler = null
+                    handler?.invoke()
+                }
             }
         }
 
@@ -1450,15 +1454,18 @@ class AudiobookPlayer(
     }
 
 
-    fun scheduleClipEvent(fragmentId: String, fragmentProgress: Double, handler: () -> Unit) {
+    fun scheduleClipEvent(clip: OverlayPar, fragmentProgress: Double, handler: () -> Unit) {
         clipEventHandler = handler
+        val eventId = ++clipEventId
 
         val ctrl = controller ?: return
         Handler(ctrl.applicationLooper).post {
             ctrl.sendCustomCommand(
                 SessionCommand("SCHEDULE_CLIP_EVENT", Bundle.EMPTY),
                 Bundle().apply {
-                    putString("fragmentId", fragmentId)
+                    putString("fragmentId", clip.fragmentId)
+                    putString("textResource", clip.textResource)
+                    putLong("clipEventId", eventId)
                     putDouble("fragmentProgress", fragmentProgress)
                 }
             )

@@ -18,7 +18,8 @@ import {
 } from "./wiktionaryDefinitions"
 
 type Props = {
-  onCloseSelection: () => void
+  onExternalLookupStart: () => void
+  onExternalLookupFailure: () => void
   /** Receives the dictionary headword; the reader shows the definition. */
   onDefine: (term: string) => void
   getSelectedText: () => Promise<string | undefined>
@@ -55,7 +56,8 @@ async function openWikipediaApp(query: string, url: string): Promise<boolean> {
 }
 
 export function SelectionLookupActions({
-  onCloseSelection,
+  onExternalLookupStart,
+  onExternalLookupFailure,
   onDefine,
   getSelectedText,
   onXray,
@@ -86,7 +88,7 @@ export function SelectionLookupActions({
   const openWebLookup = async (provider: SelectionLookupProvider) => {
     try {
       const result = await openSelectionLookup(provider, getSelectedText, {
-        onOpen: onCloseSelection,
+        onOpen: onExternalLookupStart,
         openUrl: Linking.openURL,
         openWikipediaApp,
       })
@@ -108,6 +110,7 @@ export function SelectionLookupActions({
               }
       Alert.alert(message.title, message.body)
     } catch {
+      onExternalLookupFailure()
       logger.error(`Failed to open ${provider} lookup`)
       Alert.alert(
         "Could not open lookup",

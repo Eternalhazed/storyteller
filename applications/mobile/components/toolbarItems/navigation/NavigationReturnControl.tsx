@@ -1,10 +1,14 @@
-import { Undo2Icon } from "lucide-react-native"
+import { skipToken } from "@reduxjs/toolkit/query"
+import { ArrowDown, ArrowUp, Undo2Icon } from "lucide-react-native"
 import { View } from "react-native"
 
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Text } from "@/components/ui/text"
+import { positionToPageCount } from "@/links"
+import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
+import { useGetBookPositionsQuery } from "@/store/localApi"
 import {
   type PassageContext,
   isMoving,
@@ -15,6 +19,9 @@ import {
 type Props = PassageContext & {
   placement: "reader" | "player" | "menu"
   onContinue?: () => void
+  narrationLocator?: ReadiumLocator | undefined
+  narrationDirection?: "ahead" | "behind" | null
+  onPlayFromHere?: (() => void) | undefined
 }
 
 export function NavigationReturnControl({
@@ -23,6 +30,9 @@ export function NavigationReturnControl({
   surface,
   placement,
   onContinue,
+  narrationLocator,
+  narrationDirection,
+  onPlayFromHere,
 }: Props) {
   const dispatch = useAppDispatch()
   const context = { bookUuid, format, surface }
@@ -30,11 +40,36 @@ export function NavigationReturnControl({
     const active = state.passage.navigation
     return active && samePassageContext(active.context, context) ? active : null
   })
+  const narrationHeld = useAppSelector(
+    ({ passage }) =>
+      !!passage.narrationHold &&
+      samePassageContext(passage.narrationHold, context),
+  )
+  const { data: positions } = useGetBookPositionsQuery(
+    nav?.detached ? { bookUuid, format: "readaloud" } : skipToken,
+  )
 
   if (!nav || (placement === "menu" && (!nav.preview || nav.move))) return null
   const busy = isMoving(nav.move)
   const failed = nav.move?.state === "failed"
-  const remote = !!nav.remote && !nav.preview && !busy
+  const remote = !!nav.remote && !nav.preview && !nav.detached && !busy
+  const narrationProgress = narrationLocator?.locations?.totalProgression
+  const viewedProgress = nav.viewport.locator.locations?.totalProgression
+  const ahead = narrationDirection
+    ? narrationDirection === "ahead"
+    : narrationProgress !== undefined && viewedProgress !== undefined
+      ? narrationProgress >= viewedProgress
+      : (narrationLocator?.locations?.progression ?? 0) >=
+        (nav.viewport.locator.locations?.progression ?? 0)
+  const narrationPosition =
+    narrationLocator?.locations?.position ??
+    (narrationProgress !== undefined && positions?.length
+      ? 1 + Math.floor(narrationProgress * (positions.length - 1))
+      : undefined)
+  const pageLabel =
+    narrationPosition === undefined
+      ? narrationLocator?.title
+      : `Page ${positionToPageCount(narrationPosition)}`
 
   return (
     <View className="bg-background border-border max-w-full self-end rounded-lg border px-1">
@@ -110,21 +145,61 @@ export function NavigationReturnControl({
                   </View>
                 </View>
               )}
-              {!remote && (
-                <Button
-                  accessibilityLabel="Back to where I was"
-                  variant="ghost"
-                  className="h-auto min-h-12 max-w-full px-3"
-                  onPress={() =>
-                    dispatch(passageSlice.actions.command(context, "return"))
-                  }
-                >
-                  <Icon as={Undo2Icon} size={18} />
-                  <Text className="flex-shrink text-sm font-semibold">
-                    Back to where I was
-                  </Text>
-                </Button>
-              )}
+              <View className="flex-row flex-wrap items-center justify-end">
+                {nav.detached && (
+                  <Button
+                    accessibilityLabel={[
+                      "Back to narration",
+                      pageLabel,
+                      ahead ? "ahead" : "behind",
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    className="mx-1 mt-1 h-auto min-h-11 self-end rounded-full px-3"
+                    disabled={narrationHeld}
+                    onPress={() =>
+                      dispatch(
+                        passageSlice.actions.command(
+                          context,
+                          "reveal-narration",
+                        ),
+                      )
+                    }
+                  >
+                    <Icon as={ahead ? ArrowDown : ArrowUp} size={16} />
+                    <Text className="text-primary-foreground text-sm font-semibold">
+                      Back to narration{pageLabel ? ` · ${pageLabel}` : ""}
+                    </Text>
+                  </Button>
+                )}
+                {!remote && !nav.detached && (
+                  <Button
+                    accessibilityLabel="Back to where I was"
+                    variant="ghost"
+                    disabled={narrationHeld}
+                    className="h-auto min-h-12 max-w-full px-3"
+                    onPress={() =>
+                      dispatch(passageSlice.actions.command(context, "return"))
+                    }
+                  >
+                    <Icon as={Undo2Icon} size={18} />
+                    <Text className="flex-shrink text-sm font-semibold">
+                      Back to where I was
+                    </Text>
+                  </Button>
+                )}
+                {(nav.detached || nav.preview) && onPlayFromHere && (
+                  <Button
+                    variant="ghost"
+                    className="h-auto min-h-11 self-end rounded-full px-3"
+                    onPress={onPlayFromHere}
+                  >
+                    <Text className="text-sm font-semibold">
+                      Play from here
+                    </Text>
+                  </Button>
+                )}
+              </View>
               {nav.preview && surface === "audio" && !failed && (
                 <Text className="text-muted-foreground px-3 pb-2 text-xs">
                   Playback paused for preview

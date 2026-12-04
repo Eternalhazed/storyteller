@@ -29,6 +29,7 @@ import kotlin.math.ceil
 
 class SelectionActionModeCallback(private val epubView: EpubView) : BaseActionModeCallback() {
     override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
+        epubView.holdSelection()
         val activity: FragmentActivity? = epubView.appContext.currentActivity as FragmentActivity?
         activity?.lifecycleScope?.launch {
             val selection = epubView.navigator?.currentSelection() ?: return@launch
@@ -46,6 +47,10 @@ class SelectionActionModeCallback(private val epubView: EpubView) : BaseActionMo
         }
 
         return true
+    }
+
+    override fun onDestroyActionMode(mode: ActionMode) {
+        epubView.handleSelectionCleared()
     }
 }
 
@@ -89,7 +94,7 @@ class EpubFragment(
                 selectionActionModeCallback = SelectionActionModeCallback(listener)
 
                 registerJavascriptInterface("storytellerAPI") {
-                    listener.setupUserScript()
+                    listener.setupUserScript(it)
                 }
             },
             initialPreferences = listener.layoutPreferences(),

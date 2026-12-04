@@ -1,7 +1,7 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { Trash2 } from "lucide-react-native"
 import { useMemo } from "react"
-import { View } from "react-native"
+import { Platform, View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable"
 
@@ -22,6 +22,7 @@ import {
 import {
   formatTime,
   getCurrentlyPlayingFormat,
+  getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
 import { passageSlice } from "@/store/slices/passageSlice"
 import { type UUID } from "@/uuid"
@@ -40,6 +41,7 @@ export function Bookmarks({
   surface = "text",
 }: Props) {
   const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
+  const isPlaying = useAppSelector(getIsPlaying)
   const bookUuid = bookUuidProp
   const format = formatProp ?? selectedFormat
   const paddingBottom = useReaderFormSheetScrollPaddingBottom()
@@ -164,7 +166,13 @@ export function Bookmarks({
                     bookUuid,
                     format,
                     surface,
-                    purpose: "reference",
+                    purpose:
+                      Platform.OS === "android" &&
+                      surface === "text" &&
+                      format === "readaloud" &&
+                      isPlaying
+                        ? "browse"
+                        : "reference",
                     origin: book.position.locator,
                     target: { locator: bookmark.locator },
                   }),

@@ -4,7 +4,10 @@ import { Tabs, useRouter } from "expo-router"
 import { useVerticalBarEdgeIOS } from "expo-status-bar"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
+  Alert,
+  AppState,
   DeviceEventEmitter,
+  Platform,
   StatusBar,
   TouchableOpacity,
   View,
@@ -42,7 +45,7 @@ import { getCustomFontUrl } from "@/store/persistence/fonts"
 import { getIsPlaying } from "@/store/selectors/bookshelfSelectors"
 import { getShouldKeepReaderAwake } from "@/store/selectors/sleepTimerSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
-import { isMoving } from "@/store/slices/passageSlice"
+import { isMoving, passageSlice } from "@/store/slices/passageSlice"
 import { type XraySelection } from "@/store/xraySelection"
 import { type UUID } from "@/uuid"
 
@@ -147,7 +150,26 @@ export function Epub({ book, format, locator }: Props) {
   >(null)
   const [toolbarHeight, setToolbarHeight] = useState(0)
   const [passageExcerpt, setPassageExcerpt] = useState<string | null>(null)
+  const [externalLookup, setExternalLookup] = useState(false)
+  const [narrationDirection, setNarrationDirection] = useState<
+    "ahead" | "behind" | null
+  >(null)
   const isFocused = useIsFocused()
+  const narratedReader = Platform.OS === "android" && format === "readaloud"
+
+  useEffect(() => {
+    if (!narratedReader) return
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") setExternalLookup(false)
+    })
+    const focusSubscription = AppState.addEventListener("focus", () =>
+      setExternalLookup(false),
+    )
+    return () => {
+      subscription.remove()
+      focusSubscription.remove()
+    }
+  }, [narratedReader])
 
   const closeSelection = () => {
     setSelection(null)
@@ -170,43 +192,104 @@ export function Epub({ book, format, locator }: Props) {
 
   const epubViewRef = useRef<EPUBViewRef | null>(null)
 
-  const navigation = usePassageNavigation({
+  const passageContext = {
     bookUuid: book.uuid,
     format,
     surface: "text",
-  })
+  } as const
+  const navigation = usePassageNavigation(passageContext)
   const move = navigation?.move
   const preview = navigation?.preview ?? false
+  const detached = !!navigation?.detached
   const viewportLocator =
-    navigation && (preview || isMoving(move))
+    navigation && (preview || detached || isMoving(move))
       ? navigation.viewport.locator
       : locator
 
+  const startFromHere = (sentence: ReadiumLocator) => {
+    dispatch(
+      passageSlice.actions.jump({
+        ...passageContext,
+        purpose: "play-here",
+        target: { locator: sentence },
+        origin: viewportLocator,
+      }),
+    )
+  }
+
+  const displayMove = move?.state === "display" ? move : null
+  const displayTarget =
+    displayMove && "locator" in displayMove.target
+      ? displayMove.target.locator
+      : null
+  const displayId = displayMove?.id
+  const displayPurpose = displayMove?.purpose
+  const displayExcerpt = displayMove?.excerpt
+  const markMention = displayMove?.markMention ?? false
+
   useEffect(() => {
     const viewer = epubViewRef.current
-    if (
-      !isFocused ||
-      move?.state !== "display" ||
-      !("locator" in move.target) ||
-      !viewer
-    )
-      return
+    if (!isFocused || !displayTarget || !displayId || !viewer) return
     let active = true
-    const report = (arrived: boolean) => {
-      if (!active) return
-      if (arrived) setPassageExcerpt(move.excerpt ?? null)
-      dispatch(readerArrivalReported({ id: move.id, arrived }))
+    async function navigate(target: ReadiumLocator) {
+      if (!viewer || !displayId) return
+      const purpose = displayPurpose
+      const id = displayId
+      const live =
+        purpose === "reveal-narration" || purpose === "resume-narration"
+      try {
+        const arrived =
+          Platform.OS === "android"
+            ? await viewer.navigateAndroidPassage(
+                target,
+                live
+                  ? "live"
+                  : purpose === "play-here"
+                    ? "here"
+                    : purpose === "browse"
+                      ? "browse"
+                      : purpose === "chapter"
+                        ? "follow"
+                        : purpose === "return"
+                          ? "return"
+                          : "reference",
+                markMention,
+              )
+            : await viewer.navigateToReference(target)
+        const sentence =
+          arrived && narratedReader && purpose === "chapter"
+            ? await viewer.getNarrationViewportStart(target)
+            : null
+        if (!active) return
+        if (sentence)
+          dispatch(
+            passageSlice.actions.displayLocatorResolved({
+              id,
+              locator: sentence,
+            }),
+          )
+        if (arrived) {
+          setPassageExcerpt(displayExcerpt ?? null)
+          if (purpose !== "browse") setNarrationDirection(null)
+        }
+        dispatch(readerArrivalReported({ id, arrived }))
+      } catch {
+        if (active) dispatch(readerArrivalReported({ id, arrived: false }))
+      }
     }
-    void viewer
-      .navigateToReference(move.target.locator)
-      .then(report, () => report(false))
+    void navigate(displayTarget)
     return () => {
       active = false
     }
   }, [
     dispatch,
     isFocused,
-    move,
+    displayId,
+    displayPurpose,
+    displayTarget,
+    displayExcerpt,
+    markMention,
+    narratedReader,
     isLoadingPreferences,
     isPreferencesUninitialized,
   ])
@@ -332,6 +415,37 @@ export function Epub({ book, format, locator }: Props) {
           getCurrentSelection={getCurrentSelection}
           existingHighlight={selection.highlightUuid ?? null}
           onClose={closeSelection}
+          onExternalLookupStart={() => {
+            setExternalLookup(true)
+            closeSelection()
+          }}
+          onExternalLookupFailure={() => setExternalLookup(false)}
+          onPlayFromHere={
+            narratedReader && !isMoving(move)
+              ? async (highlight) => {
+                  try {
+                    const sentence =
+                      await epubViewRef.current?.getNarrationSelectionStart(
+                        highlight,
+                      )
+                    if (sentence) {
+                      startFromHere(sentence)
+                      closeSelection()
+                      return
+                    }
+                  } catch (error) {
+                    logger.warn(
+                      "Could not locate the selected narration sentence",
+                      error,
+                    )
+                  }
+                  Alert.alert(
+                    "No narration here",
+                    "Select text that has narration and try again.",
+                  )
+                }
+              : undefined
+          }
           onDefine={(term) => {
             setDefinition({ term, x: selectionX, y: selectionY })
             closeSelection()
@@ -387,6 +501,43 @@ export function Epub({ book, format, locator }: Props) {
           ref={epubViewRef}
           style={{ flex: 1 }}
           bookUuid={book.uuid}
+          {...(narratedReader && {
+            narrationEnabled: true,
+            narrationDetached: detached,
+            narrationNavigationHeld: preview || isMoving(move),
+            narrationSuspended:
+              !!selection || !!definition || !!xrayCard || externalLookup,
+            onReaderMovement: ({ nativeEvent }) => {
+              if (nativeEvent.detached)
+                dispatch(
+                  passageSlice.actions.narrationDetached({
+                    context: passageContext,
+                    locator: nativeEvent.locator,
+                  }),
+                )
+            },
+            onNarrationFollowChange: ({ nativeEvent }) => {
+              if (nativeEvent.kind === "protected") {
+                dispatch(
+                  passageSlice.actions.narrationProtectionStarted(
+                    passageContext,
+                  ),
+                )
+                return
+              }
+              setNarrationDirection(nativeEvent.direction ?? null)
+              dispatch(
+                passageSlice.actions.narrationViewportMeasured({
+                  context: passageContext,
+                  locator: nativeEvent.locator,
+                  released: nativeEvent.kind === "released",
+                  ...(nativeEvent.sentenceVisible !== undefined && {
+                    sentenceVisible: nativeEvent.sentenceVisible,
+                  }),
+                }),
+              )
+            },
+          })}
           locator={viewportLocator}
           highlights={highlights ?? []}
           bookmarks={bookmarks?.map((bookmark) => bookmark.locator) ?? []}
@@ -426,10 +577,6 @@ export function Epub({ book, format, locator }: Props) {
             )
           }}
           onLocatorChange={(event) => {
-            if (isPlaying) {
-              return
-            }
-
             dispatch(
               bookLocatorChanged({
                 bookUuid: book.uuid,
@@ -445,7 +592,7 @@ export function Epub({ book, format, locator }: Props) {
             })
           }}
           onDoubleTouch={(event) => {
-            if (preview || isMoving(move)) return
+            if (preview || detached || isMoving(move)) return
             dispatch(
               bookDoubleTapped({
                 bookUuid: book.uuid,
@@ -485,7 +632,7 @@ export function Epub({ book, format, locator }: Props) {
                 : 0) + (floatingToolbar && preferences?.showReaderUi ? 76 : 8),
           }}
         >
-          {passageExcerpt && preview && !move && (
+          {passageExcerpt && (preview || detached) && !move && (
             <View
               accessibilityLiveRegion="polite"
               className="bg-background border-border mb-2 max-w-md rounded-lg border px-3 py-2"
@@ -501,6 +648,33 @@ export function Epub({ book, format, locator }: Props) {
             format={format}
             surface="text"
             placement="reader"
+            narrationLocator={narratedReader ? locator : undefined}
+            narrationDirection={narrationDirection}
+            onPlayFromHere={
+              narratedReader
+                ? async () => {
+                    try {
+                      const sentence =
+                        await epubViewRef.current?.getNarrationViewportStart(
+                          null,
+                        )
+                      if (sentence) {
+                        startFromHere(sentence)
+                        return
+                      }
+                    } catch (error) {
+                      logger.warn(
+                        "Could not locate the visible narration sentence",
+                        error,
+                      )
+                    }
+                    Alert.alert(
+                      "No narration on this page",
+                      "Turn to a page that has narration and try again.",
+                    )
+                  }
+                : undefined
+            }
           />
         </View>
       </View>

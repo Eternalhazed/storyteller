@@ -186,3 +186,126 @@ test("leaving listening mode restores the exact track and timestamp before clear
     target: origin,
   })
 })
+
+test("a manual move detaches and a visible sentence reattaches only the narrated viewport", () => {
+  const text: PassageContext = { ...listener, surface: "text" }
+  const detached = reducer(
+    undefined,
+    actions.narrationDetached({ context: text, locator: chapter(25) }),
+  )
+  expect(detached.navigation).toMatchObject({
+    detached: true,
+    preview: false,
+    viewport: { locator: chapter(25) },
+  })
+  const pagedAhead = reducer(
+    detached,
+    actions.viewportChanged({ context: text, locator: chapter(26) }),
+  )
+  const measured = (context: PassageContext, sentenceVisible: boolean) =>
+    actions.narrationViewportMeasured({
+      context,
+      locator: chapter(26),
+      released: false,
+      sentenceVisible,
+    })
+  expect(
+    reducer(pagedAhead, measured(listener, true)).navigation?.viewport.locator,
+  ).toEqual(chapter(26))
+  expect(reducer(pagedAhead, measured(text, false)).navigation?.detached).toBe(
+    true,
+  )
+  expect(reducer(pagedAhead, measured(text, true)).navigation).toBeNull()
+  expect(
+    reducer(openReference(text), measured(text, true)).navigation?.preview,
+  ).toBe(true)
+})
+
+test.each([true, false])(
+  "a lookup freezes following and releases according to live sentence visibility (%s)",
+  (sentenceVisible) => {
+    const text: PassageContext = { ...listener, surface: "text" }
+    const locator = chapter(18)
+    const protectedView = reducer(
+      undefined,
+      actions.narrationProtectionStarted(text),
+    )
+    const whileLookingUp = reducer(
+      protectedView,
+      actions.narrationViewportMeasured({
+        context: text,
+        locator,
+        released: false,
+        sentenceVisible: false,
+      }),
+    )
+    expect(whileLookingUp.navigation).toBeNull()
+    const released = reducer(
+      whileLookingUp,
+      actions.narrationViewportMeasured({
+        context: text,
+        locator,
+        released: true,
+        sentenceVisible,
+      }),
+    )
+    expect(released.narrationHold).toBeNull()
+    if (sentenceVisible) {
+      expect(released.navigation).toBeNull()
+    } else {
+      expect(released.navigation).toMatchObject({
+        detached: true,
+        viewport: { locator },
+      })
+    }
+  },
+)
+
+test("resume waits for the lookup to close and supersedes neither the viewed page nor its hold", () => {
+  const text: PassageContext = { ...listener, surface: "text" }
+  const locator = chapter(23)
+  const detached = reducer(
+    undefined,
+    actions.narrationDetached({ context: text, locator }),
+  )
+  const holding = reducer(detached, actions.narrationProtectionStarted(text))
+  const play = actions.command(text, "resume-narration")
+  expect(reducer(holding, play).navigation?.move).toBeNull()
+  const released = reducer(
+    holding,
+    actions.narrationViewportMeasured({
+      context: text,
+      locator,
+      released: true,
+      sentenceVisible: false,
+    }),
+  )
+  expect(reducer(released, play).navigation?.move).toMatchObject({
+    id: play.payload.id,
+    purpose: "resume-narration",
+    target: { locator },
+  })
+})
+
+test("Contents leaves a paused read-along reference preview and commits a chapter jump", () => {
+  const text: PassageContext = { ...listener, surface: "text" }
+  const contents = actions.jump({
+    ...text,
+    purpose: "chapter",
+    origin: chapter(19),
+    target: { locator: chapter(25) },
+  })
+  const pending = reducer(openReference(text), contents)
+  expect(pending.navigation?.preview).toBe(false)
+  expect(pending.navigation?.move?.purpose).toBe("chapter")
+  const arrived = reducer(
+    pending,
+    actions.moveCompleted({
+      id: contents.payload.id,
+      viewport: { locator: chapter(25) },
+    }),
+  )
+  expect(
+    reducer(arrived, actions.command(text, "return")).navigation?.move?.target,
+  ).toEqual({ locator: chapter(19) })
+})

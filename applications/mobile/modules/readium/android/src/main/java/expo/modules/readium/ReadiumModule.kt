@@ -260,6 +260,8 @@ class ReadiumModule : Module(), Listener {
         View(EpubView::class) {
             Events(
                 "onLocatorChange",
+                "onReaderMovement",
+                "onNarrationFollowChange",
                 "onMiddleTouch",
                 "onSelection",
                 "onDoubleTouch",
@@ -274,19 +276,29 @@ class ReadiumModule : Module(), Listener {
             }
 
             AsyncFunction("goForward") { view: EpubView ->
-                val navigator = view.navigator ?: return@AsyncFunction
-                navigator.goForward(animated = true)
+                view.turnPage(forward = true)
             }
 
             AsyncFunction("goBackward") { view: EpubView ->
-                val navigator = view.navigator ?: return@AsyncFunction
-                navigator.goBackward(animated = true)
+                view.turnPage(forward = false)
             }
 
-            AsyncFunction("navigateToReference") Coroutine { view: EpubView, locatorMap: Map<String, Any> ->
+            AsyncFunction("navigateAndroidPassage") Coroutine { view: EpubView, locatorMap: Map<String, Any>, mode: String, markMention: Boolean ->
                 val locator = Locator.fromJSON(JSONObject(locatorMap)) ?: return@Coroutine false
+                withContext(Dispatchers.Main) { view.navigateAndroidPassage(locator, mode, markMention) }
+            }
+
+            AsyncFunction("getNarrationViewportStart") Coroutine { view: EpubView, chapterMap: Map<String, Any>? ->
+                val chapter = chapterMap?.let { Locator.fromJSON(JSONObject(it)) }
                 withContext(Dispatchers.Main) {
-                    view.navigateToReference(locator)
+                    view.findNarrationSentence(selection = false, chapter = chapter)?.toJSON()?.toMap()
+                }
+            }
+
+            AsyncFunction("getNarrationSelectionStart") Coroutine { view: EpubView, locatorMap: Map<String, Any>? ->
+                val highlight = locatorMap?.let { Locator.fromJSON(JSONObject(it)) }
+                withContext(Dispatchers.Main) {
+                    view.findNarrationSentence(selection = true, highlight = highlight)?.toJSON()?.toMap()
                 }
             }
 
@@ -321,6 +333,22 @@ class ReadiumModule : Module(), Listener {
             Prop("isPlaying") { view: EpubView, prop: Boolean? ->
                 val isPlaying = prop ?: false
                 view.pendingProps.isPlaying = isPlaying
+            }
+
+            Prop("narrationEnabled") { view: EpubView, prop: Boolean ->
+                view.pendingProps.narrationEnabled = prop
+            }
+
+            Prop("narrationSuspended") { view: EpubView, prop: Boolean ->
+                view.pendingProps.narrationSuspended = prop
+            }
+
+            Prop("narrationNavigationHeld") { view: EpubView, prop: Boolean ->
+                view.pendingProps.narrationNavigationHeld = prop
+            }
+
+            Prop("narrationDetached") { view: EpubView, prop: Boolean ->
+                view.pendingProps.narrationDetached = prop
             }
 
             Prop("highlights") { view: EpubView, prop: List<Map<String, Any>> ->
@@ -420,6 +448,7 @@ class ReadiumModule : Module(), Listener {
     }
 
     override fun onClipChanged(overlayPar: OverlayPar, locator: Locator) {
+        EpubView.current?.let { view -> view.post { view.narrationChanged(locator) } }
         val json = overlayPar.toJson().toMutableMap()
         json["locator"] = locator.toJSON().toMap()
         this.sendEvent(
