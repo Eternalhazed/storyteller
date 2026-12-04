@@ -79,6 +79,8 @@
     "expo-file-system@npm:~19.0.19": "patch:expo-file-system@npm%3A19.0.19#~/.yarn/patches/expo-file-system-npm-19.0.19-800f9ff305.patch",
     "expo-file-system@npm:~19.0.21": "patch:expo-file-system@npm%3A19.0.21#~/.yarn/patches/expo-file-system-npm-19.0.21-64dc8cb1bc.patch",
     "@storyteller/mapping": "workspace:*",
-    "yauzl-promise": "patch:yauzl-promise@npm%3A4.0.0#~/.yarn/patches/yauzl-promise-npm-4.0.0-8d2a0279b2.patch"
+    "yauzl-promise": "patch:yauzl-promise@npm%3A4.0.0#~/.yarn/patches/yauzl-promise-npm-4.0.0-8d2a0279b2.patch",
+    "@expo/dom-webview@npm:^58.0.2": "patch:@expo/dom-webview@npm%3A58.0.2#~/.yarn/patches/@expo-dom-webview-npm-58.0.2-75e517a47f.patch",
+    "@expo/dom-webview@npm:~58.0.2": "patch:@expo/dom-webview@npm%3A58.0.2#~/.yarn/patches/@expo-dom-webview-npm-58.0.2-75e517a47f.patch"
   }
 }

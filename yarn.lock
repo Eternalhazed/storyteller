@@ -7108,7 +7108,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@expo/dom-webview@npm:^58.0.2, @expo/dom-webview@npm:~58.0.2":
+"@expo/dom-webview@npm:58.0.2":
   version: 58.0.2
   resolution: "@expo/dom-webview@npm:58.0.2"
   peerDependencies:
@@ -7116,6 +7116,17 @@ __metadata:
     react: "*"
     react-native: "*"
   checksum: 10c0/0d12e0694d711a68d2b46d84aac9304050214f289294318a938f1645eb97c58cbf7b60daaf6c05fff6ff5cf968d2fe224d2e20efc4d3b3233920a7d605650133
+  languageName: node
+  linkType: hard
+
+"@expo/dom-webview@patch:@expo/dom-webview@npm%3A58.0.2#~/.yarn/patches/@expo-dom-webview-npm-58.0.2-75e517a47f.patch":
+  version: 58.0.2
+  resolution: "@expo/dom-webview@patch:@expo/dom-webview@npm%3A58.0.2#~/.yarn/patches/@expo-dom-webview-npm-58.0.2-75e517a47f.patch::version=58.0.2&hash=9a53d3"
+  peerDependencies:
+    expo: "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10c0/591c128fe14eeb79cdb0414d2981e3a6c053ce6df73b378a13a4a0539175afc4582fbdac3df37ac601dbb78b564345620fc225abc8289d490d517cdfe23d19d5
   languageName: node
   linkType: hard
 
