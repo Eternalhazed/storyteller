@@ -1,5 +1,7 @@
 import { type ColumnType } from "kysely"
 
+import { type SeriesSummary } from "@storyteller/web/src/catalog/seriesSummaryTypes"
+
 import { type HighlightTint } from "@/colors"
 import {
   type ReadiumClip,
@@ -214,6 +216,7 @@ export interface ServerAccount {
   serverUuid: UUID
   username: string
   lastListBooksResponse: Generated<string | null>
+  seriesSummaries: Generated<ColumnType<SeriesSummary[] | null, string, string>>
 }
 
 export interface AccountBook {

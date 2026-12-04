@@ -1,5 +1,6 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { useLocalSearchParams } from "expo-router"
+import { useCallback, useRef } from "react"
 import { View } from "react-native"
 
 import {
@@ -17,7 +18,11 @@ import { parseRequestUuid } from "@/store/requestNavigation"
 import { serverApi } from "@/store/serverApi"
 
 export default function RequestDetailScreen() {
-  const params = useLocalSearchParams<{ uuid: string; serverUuid?: string }>()
+  const params = useLocalSearchParams<{
+    uuid: string
+    serverUuid?: string
+    open?: string
+  }>()
   const requestUuid = parseRequestUuid(params.uuid)
   const { serverUuid, isLoading: loadingServer } = useRequestServer(
     params.serverUuid,
@@ -28,6 +33,7 @@ export default function RequestDetailScreen() {
   const {
     currentData: request,
     isLoading,
+    isFetching,
     isError,
     error,
     refetch,
@@ -37,6 +43,21 @@ export default function RequestDetailScreen() {
       : skipToken,
     { pollingInterval: focused ? 15_000 : 0, refetchOnMountOrArgChange: true },
   )
+  const opened = useRef<string | null>(null)
+  const claimAutomaticOpen = useCallback(() => {
+    if (
+      params.open !== "true" ||
+      !focused ||
+      isFetching ||
+      !request ||
+      !serverUuid
+    )
+      return false
+    const key = `${serverUuid}:${request.uuid}`
+    if (opened.current === key) return false
+    opened.current = key
+    return true
+  }, [params.open, focused, isFetching, request, serverUuid])
 
   if (requestErrorStatus(error) === 403) return <OtherRequestAccount />
 
@@ -48,7 +69,7 @@ export default function RequestDetailScreen() {
         <Text>Book requests aren’t available on this server.</Text>
       ) : !requestUuid || requestErrorStatus(error) === 404 ? (
         <Text>Request not found.</Text>
-      ) : isError ? (
+      ) : isError && !request ? (
         <View className="items-start gap-2">
           <RequestError>Could not load this request.</RequestError>
           <Button variant="outline" onPress={() => refetch()}>
@@ -58,7 +79,12 @@ export default function RequestDetailScreen() {
       ) : (
         request && (
           <>
-            <RequestSummary request={request} serverUuid={serverUuid} />
+            <RequestSummary
+              key={`${serverUuid}:${request.uuid}`}
+              request={request}
+              serverUuid={serverUuid}
+              claimAutomaticOpen={claimAutomaticOpen}
+            />
             <Text variant="h3">History</Text>
             {request.events.length ? (
               <View className="gap-3">

@@ -15,7 +15,11 @@ import { LoadingView } from "@/components/LoadingView"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
 import { calculateBookGridLayout } from "@/components/bookGridLayout"
-import { seriesCardLabel } from "@/components/seriesLabel"
+import {
+  seriesAnnouncementLabel,
+  seriesCardLabel,
+  seriesNextLabel,
+} from "@/components/seriesLabel"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useSeriesProgress } from "@/hooks/useSeriesProgress"
@@ -54,7 +58,10 @@ export default function SeriesListScreen() {
     return selected.sort((a, b) => {
       const byName = () => a.name.localeCompare(b.name)
       if (sort === "Most ahead")
-        return b.ahead.length - a.ahead.length || byName()
+        return (
+          (b.catalog?.remaining ?? b.ahead.length) -
+            (a.catalog?.remaining ?? a.ahead.length) || byName()
+        )
       if (sort === "Not started") {
         return (
           Number(b.state === "notStarted") - Number(a.state === "notStarted") ||
@@ -162,6 +169,13 @@ export default function SeriesListScreen() {
         }
         renderItem={({ item }) => {
           const cover = item.next ?? item.books[0]
+          const next = item.catalog?.next
+          const nextLabel = next
+            ? seriesNextLabel(next.entry, next.book?.title)
+            : null
+          const announced = seriesAnnouncementLabel(
+            item.catalog?.announced?.entry,
+          )
           return (
             <Link
               href={{ pathname: "/series/[uuid]", params: { uuid: item.uuid } }}
@@ -171,7 +185,14 @@ export default function SeriesListScreen() {
                 accessibilityRole="link"
                 className="border-border bg-card active:bg-secondary flex-row items-start gap-3 rounded-lg border p-3"
                 style={{ width: cardWidth }}
-                accessibilityLabel={`${item.name}, ${item.owned} books, ${seriesCardLabel(item)}`}
+                accessibilityLabel={[
+                  item.name,
+                  seriesCardLabel(item),
+                  nextLabel,
+                  announced,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
               >
                 {cover && (
                   <BookThumbnailImage
@@ -185,12 +206,24 @@ export default function SeriesListScreen() {
                   <Text numberOfLines={2} className="text-base font-semibold">
                     {item.name}
                   </Text>
-                  <Text className="text-muted-foreground text-sm">
-                    {item.owned} {item.owned === 1 ? "book" : "books"} owned
-                  </Text>
+                  {!item.catalog && (
+                    <Text className="text-muted-foreground text-sm">
+                      {item.owned} {item.owned === 1 ? "book" : "books"} owned
+                    </Text>
+                  )}
                   <Text className="text-primary text-sm font-semibold">
                     {seriesCardLabel(item)}
                   </Text>
+                  {nextLabel && (
+                    <Text className="text-muted-foreground text-sm">
+                      {nextLabel}
+                    </Text>
+                  )}
+                  {announced && (
+                    <Text className="text-muted-foreground text-sm">
+                      {announced}
+                    </Text>
+                  )}
                 </View>
               </Pressable>
             </Link>

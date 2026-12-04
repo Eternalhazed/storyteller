@@ -9,6 +9,11 @@ import {
 
 import { type SeriesCatalogResult } from "@storyteller/web/src/catalog/seriesListing"
 import {
+  type SeriesAutomation,
+  type SeriesBatchResponse,
+  type SeriesSummariesResponse,
+} from "@storyteller/web/src/catalog/seriesSummaryTypes"
+import {
   type BookDetailsView,
   type BookWithRelations,
 } from "@storyteller/web/src/database/books"
@@ -48,6 +53,7 @@ import type { ReaderSync } from "@storyteller/web/src/syncs"
 import { readServerSession, withServerSession } from "@/auth/serverSession"
 import { type ReaderAccount, accountListsBook } from "@/database/accounts"
 import { upsertServerBooks } from "@/database/serverBooks"
+import { storeSeriesSummaries } from "@/database/series"
 import { getServer } from "@/database/servers"
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { type UUID } from "@/uuid"
@@ -88,6 +94,7 @@ export type RequestConfig = {
   enabled: boolean
   collection: UUID | null
   collections: { uuid: UUID; name: string }[]
+  autoReplaceStalled: boolean
 }
 
 export type RequestSearchResult = {
@@ -364,18 +371,42 @@ export const serverApi = createApi({
         { type: "RequestConfig", id: serverUuid },
       ],
     }),
-    setRequestCollection: build.mutation<
+    updateRequestConfig: build.mutation<
       void,
-      RequestServer & { collection: UUID }
+      RequestServer &
+        (
+          | { collection: UUID; autoReplaceStalled?: boolean }
+          | { collection?: UUID; autoReplaceStalled: boolean }
+        )
     >({
-      query: ({ serverUuid, collection }) => ({
+      query: ({ serverUuid, ...body }) => ({
         url: "/requests/config",
         serverUuid,
         method: "PUT",
-        body: { collection },
+        body,
       }),
       invalidatesTags: (_result, error, { serverUuid }) =>
         error ? [] : [{ type: "RequestConfig", id: serverUuid }],
+    }),
+    listSeriesSummaries: build.query<SeriesSummariesResponse, ReaderAccount>({
+      async queryFn(account, { dispatch }, _, baseQuery) {
+        const result = await baseQuery({
+          url: "/series/catalogs",
+          ...account,
+          timeout: 5_000,
+        })
+        if (result.error) return { error: result.error }
+        const data = result.data as SeriesSummariesResponse
+        await withServerSession(account.serverUuid, async () => {
+          if (
+            (await getServer(account.serverUuid)).username !== account.username
+          )
+            return
+          await storeSeriesSummaries(account, data.series)
+          dispatch(localApi.util.invalidateTags(["Series"]))
+        })
+        return { data }
+      },
     }),
     getSeriesCatalog: build.query<
       SeriesCatalogResult,
@@ -386,7 +417,81 @@ export const serverApi = createApi({
         ...account,
         timeout: 10_000,
       }),
+      async onQueryStarted(
+        { seriesUuid: _, ...account },
+        { dispatch, queryFulfilled },
+      ) {
+        try {
+          await queryFulfilled
+        } catch {
+          return // Keep the cached summary when the catalog lookup fails.
+        }
+        // The detail endpoint refreshes the server's stored summary. A books
+        // sync might already be fetching the snapshot from before that refresh.
+        await dispatch(
+          serverApi.util.getRunningQueryThunk("listSeriesSummaries", account),
+        )
+        await dispatch(
+          serverApi.endpoints.listSeriesSummaries.initiate(account, {
+            subscribe: false,
+            forceRefetch: true,
+          }),
+        )
+      },
       providesTags: (_result, _error, { serverUuid }) => [
+        requestTag(serverUuid),
+      ],
+    }),
+    getSeriesAutomation: build.query<
+      SeriesAutomation,
+      ReaderAccount & { seriesUuid: UUID }
+    >({
+      query: ({ seriesUuid, ...account }) => ({
+        url: `/series/${seriesUuid}/automation`,
+        ...account,
+      }),
+    }),
+    updateSeriesAutomation: build.mutation<
+      SeriesAutomation,
+      ReaderAccount & { seriesUuid: UUID; settings: Partial<SeriesAutomation> }
+    >({
+      query: ({ seriesUuid, settings, ...account }) => ({
+        url: `/series/${seriesUuid}/automation`,
+        ...account,
+        method: "PUT",
+        body: settings,
+      }),
+      async onQueryStarted(
+        { settings: _, ...account },
+        { dispatch, queryFulfilled },
+      ) {
+        try {
+          const { data } = await queryFulfilled
+          await dispatch(
+            serverApi.util.upsertQueryData(
+              "getSeriesAutomation",
+              account,
+              data,
+            ),
+          )
+        } catch {
+          // Retain the last saved preferences; the screen reports the refusal.
+        }
+      },
+    }),
+    requestSeries: build.mutation<
+      SeriesBatchResponse,
+      ReaderAccount & { seriesUuid: UUID; positions?: number[] }
+    >({
+      query: ({ serverUuid, username, ...body }) => ({
+        url: "/requests/series",
+        serverUuid,
+        username,
+        method: "POST",
+        body,
+      }),
+      // A refusal can occur partway through a batch; refetch the actual requests.
+      invalidatesTags: (_result, _error, { serverUuid }) => [
         requestTag(serverUuid),
       ],
     }),

@@ -42,7 +42,10 @@ export function FinishPrompt({
   const { data: statuses } = useListStatusesQuery()
   const [updateStatus] = useUpdateStatusMutation()
   const [downloadBook] = useDownloadBookMutation()
-  const next = useNextAfterFinish(bookUuid)
+  const { next, announced } = useNextAfterFinish(
+    bookUuid,
+    prompt?.kind === "ask",
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const readStatus = statuses?.find((status) => status.name === "Read")
@@ -138,7 +141,8 @@ export function FinishPrompt({
     dispatch(finishSlice.actions.promptCleared({ bookUuid }))
     if (startNext && next) {
       try {
-        await openNext(next.book)
+        if ("book" in next) await openNext(next.book)
+        else router.replace(next.href)
       } catch {
         Alert.alert(
           "Could not start the next book",
@@ -208,6 +212,11 @@ export function FinishPrompt({
         <Text variant="h4" accessibilityLiveRegion="polite">
           {prompt.kind === "ask" ? "Finished?" : "Marked as read"}
         </Text>
+        {prompt.kind === "ask" && announced && (
+          <Text className="text-muted-foreground mt-2 text-sm">
+            {announced}
+          </Text>
+        )}
         {error && (
           <Text className="text-destructive mt-2" accessibilityRole="alert">
             {error}
@@ -239,12 +248,13 @@ export function FinishPrompt({
                   size="flex"
                   variant="secondary"
                   className="max-w-full"
-                  accessibilityLabel={`Mark as read and start next: ${next.label}`}
+                  accessibilityLabel={`Mark as read and ${"book" in next ? "start next:" : next.action} ${next.label}`}
                   disabled={busy || !readStatus}
                   onPress={() => void markRead(true)}
                 >
                   <Text className="shrink">
-                    Mark as read &amp; start next: {next.label}
+                    Mark as read &amp;{" "}
+                    {"book" in next ? "start next:" : next.action} {next.label}
                   </Text>
                 </Button>
               )}

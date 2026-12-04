@@ -44,12 +44,14 @@ export function OpenRequestedBook({
   serverUuid,
   label = "Open book",
   onOpened,
+  claimAutomaticOpen,
   compact,
 }: {
   bookUuid: UUID
   serverUuid: UUID
   label?: string
   onOpened?: (() => void) | undefined
+  claimAutomaticOpen?: (() => boolean) | undefined
   compact?: {
     showLabel?: boolean
     onError: (message: string | null) => void
@@ -120,14 +122,17 @@ export function OpenRequestedBook({
             ),
           ).unwrap()
         : null
+      if (target && book && openIn(book, target)) return
       if (!target || !book?.[target.format]) {
         router.push({ pathname: "/book/[uuid]", params: { uuid: bookUuid } })
         onOpened?.()
         return
       }
-      if (openIn(book, target)) return
       setWaitingFor(target)
-      await downloadBook({ bookUuid, format: target.format }).unwrap()
+      const status = book[target.format]?.downloadStatus
+      if (status !== "QUEUED" && status !== "DOWNLOADING") {
+        await downloadBook({ bookUuid, format: target.format }).unwrap()
+      }
     } catch {
       setWaitingFor(null)
       fail("Could not open the book. Try again.")
@@ -136,6 +141,12 @@ export function OpenRequestedBook({
     }
   }
   const busy = opening || waitingFor !== null
+  const openAutomatically = useEffectEvent(() => {
+    if (!busy && claimAutomaticOpen?.()) void openBook()
+  })
+  useEffect(() => {
+    if (claimAutomaticOpen) openAutomatically()
+  }, [claimAutomaticOpen])
 
   if (compact) {
     const shortLabel = compact.showLabel ? SHORT_LABEL[label] : undefined
@@ -292,11 +303,13 @@ export function RequestSummary({
   serverUuid,
   home = false,
   onNavigate,
+  claimAutomaticOpen,
 }: {
   request: RequestView
   serverUuid: UUID
   home?: boolean
   onNavigate?: () => void
+  claimAutomaticOpen?: (() => boolean) | undefined
 }) {
   const router = useRouter()
   const card = getRequestCard(request)
@@ -437,6 +450,7 @@ export function RequestSummary({
           serverUuid={serverUuid}
           bookUuid={request.bookUuid}
           label={card.primary}
+          claimAutomaticOpen={claimAutomaticOpen}
         />
       )}
       <Text className="text-muted-foreground text-sm">{card.status}</Text>

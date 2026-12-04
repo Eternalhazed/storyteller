@@ -10,10 +10,17 @@ export function pushDestination(
   const serverUuid = parseRequestUuid(data?.["serverUuid"])
   const server = serverUuid ? { serverUuid } : {}
   const requestUuid = parseRequestUuid(data?.["requestUuid"])
+  const milestone = data?.["milestone"]
   if (requestUuid)
     return {
       pathname: "/request/[uuid]" as const,
-      params: { uuid: requestUuid, ...server },
+      params: {
+        uuid: requestUuid,
+        ...server,
+        ...(milestone === "readable" || milestone === "synced"
+          ? { open: "true" }
+          : {}),
+      },
     }
   const recommendationUuid = parseRequestUuid(data?.["recommendationUuid"])
   if (recommendationUuid)

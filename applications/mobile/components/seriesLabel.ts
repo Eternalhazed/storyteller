@@ -1,5 +1,9 @@
+import { type SeriesSummaryBook } from "@storyteller/web/src/catalog/seriesSummaryTypes"
+
 import {
   getFeaturedSeries,
+  seriesPosition,
+  type SeriesMembership,
   type SeriesProgress,
   type SeriesProgressBook,
 } from "@/store/seriesProgress"
@@ -7,6 +11,10 @@ import {
 export function seriesCardLabel<Book extends SeriesProgressBook>(
   series: SeriesProgress<Book>,
 ): string {
+  if (series.catalog) {
+    const { releasedRead, releasedCount, releasedOwned } = series.catalog
+    return `Read ${releasedRead} of ${releasedCount} · ${releasedOwned} on your shelf · ${releasedCount - releasedOwned} not in your library`
+  }
   if (series.state === "notStarted") return `Not started · ${series.owned}`
   if (series.nextMissing !== null)
     return `#${series.nextMissing} not in library`
@@ -14,15 +22,54 @@ export function seriesCardLabel<Book extends SeriesProgressBook>(
   return series.ahead.length === 1 ? "1 left" : `${series.ahead.length} ahead`
 }
 
+export function bookSeriesPositionLabel<Book extends SeriesProgressBook>(
+  book: Book,
+  membership: SeriesMembership,
+  series?: SeriesProgress<Book>,
+) {
+  const position = seriesPosition(
+    book,
+    membership.uuid,
+    series?.catalog?.summary,
+  )
+  const bookNumber = position === null ? null : `Book ${position}`
+  if (series?.catalog)
+    return bookNumber
+      ? `${bookNumber} of ${series.catalog.releasedCount}`
+      : null
+  return series
+    ? [bookNumber, `${series.owned} on your shelf`].filter(Boolean).join(" · ")
+    : bookNumber
+}
+
+export function formatSeriesReleaseDate(date: string) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(undefined, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  })
+}
+
+export function seriesNextLabel(
+  entry: SeriesSummaryBook,
+  title = entry.work.title,
+) {
+  return `Next: #${entry.position} ${title}`
+}
+
+export function seriesAnnouncementLabel(entry: SeriesSummaryBook | undefined) {
+  return entry?.releaseDate
+    ? `#${entry.position} out ${formatSeriesReleaseDate(entry.releaseDate)}`
+    : null
+}
+
 export function seriesCoverLabel<Book extends SeriesProgressBook>(
   book: Book,
   progress: readonly SeriesProgress<Book>[] = [],
 ): string | null {
-  const series = getFeaturedSeries(book)
-  if (!series) return null
-  const label = `${series.name ?? ""}${series.position === null ? "" : ` #${series.position}`}`
-  const current = progress.find((entry) => entry.uuid === series.uuid)
-  return current?.state === "inProgress" && current.ahead.length > 0
-    ? `${label} · ${seriesCardLabel(current)}`
-    : label
+  const membership = getFeaturedSeries(book)
+  if (!membership) return null
+  const current = progress.find((entry) => entry.uuid === membership.uuid)
+  return current
+    ? bookSeriesPositionLabel(book, membership, current)
+    : `${membership.name ?? ""}${membership.position === null ? "" : ` #${membership.position}`}`
 }

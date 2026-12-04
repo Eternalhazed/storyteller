@@ -93,6 +93,7 @@ export const defaultPreferences: Preferences = {
     order: [...DEFAULT_HOME_SECTION_ORDER],
     hidden: ["collections"],
     coverSize: "medium",
+    showSeriesPosition: true,
   },
 }
 
@@ -180,6 +181,7 @@ export type HomePreferences = {
   /** Section ids the reader has hidden. */
   hidden: string[]
   coverSize: "small" | "medium" | "large"
+  showSeriesPosition?: boolean
 }
 
 export interface Preferences {

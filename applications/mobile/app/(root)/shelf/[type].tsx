@@ -4,7 +4,6 @@ import { useMemo } from "react"
 import { BookGrid } from "@/components/BookGrid"
 import { type BookWithRelations } from "@/database/books"
 import { type Collection } from "@/database/collections"
-import { useHomeSeriesInputs } from "@/hooks/useHomeSeriesInputs"
 import { useServerShelves } from "@/hooks/useServerShelves"
 import { buildHomeSections } from "@/store/homeSections"
 import { useListBooksQuery, useListCollectionsQuery } from "@/store/localApi"
@@ -26,7 +25,6 @@ export default function ShelfScreen() {
   const { data: books = EMPTY_BOOKS } = useListBooksQuery()
   const { data: collections = EMPTY_COLLECTIONS } = useListCollectionsQuery()
   const shelves = useServerShelves()
-  const { seriesNext, seriesStarts } = useHomeSeriesInputs(books)
 
   const sectionId =
     type === "shelf" && uuid ? `shelf:${uuid}` : SECTION_FOR_TYPE[type]
@@ -39,8 +37,8 @@ export default function ShelfScreen() {
         now: Date.now(),
         continueBookUuid: null,
         shortlist: [],
-        seriesNext,
-        seriesStarts,
+        seriesNext: [],
+        seriesStarts: [],
         shelves,
         collections,
         order: [sectionId],
@@ -48,12 +46,15 @@ export default function ShelfScreen() {
         dedupe: false,
       }).find((candidate) => candidate.id === sectionId) ?? null
     )
-  }, [books, collections, sectionId, seriesNext, seriesStarts, shelves])
+  }, [books, collections, sectionId, shelves])
 
   return (
     <BookGrid
       title={section?.title ?? "Books"}
-      books={section?.items.map(({ book }) => book) ?? EMPTY_BOOKS}
+      books={
+        section?.items.flatMap((item) => ("book" in item ? [item.book] : [])) ??
+        EMPTY_BOOKS
+      }
     />
   )
 }

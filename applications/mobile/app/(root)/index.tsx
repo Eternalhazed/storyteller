@@ -269,7 +269,11 @@ export default function Home() {
               <View key="continue" className="gap-6">
                 <ContinueReading
                   {...continueReading}
-                  seriesLabel={coverLabel(continueReading.book)}
+                  seriesLabel={
+                    home.showSeriesPosition !== false
+                      ? coverLabel(continueReading.book)
+                      : null
+                  }
                 />
                 <LooksFinishedCard />
               </View>
@@ -305,6 +309,7 @@ export default function Home() {
               label={section.title}
               items={section.items}
               coverSize={home.coverSize}
+              showSeriesPosition={home.showSeriesPosition !== false}
               href={section.viewAll ?? undefined}
               emptyMessage={
                 section.id === "shortlist" && books.length > 0

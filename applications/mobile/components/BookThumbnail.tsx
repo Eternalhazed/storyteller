@@ -38,12 +38,14 @@ interface Props {
   width?: number
   /** One line under the title saying why the book is shown here. */
   caption?: string | null | undefined
+  showSeriesPosition?: boolean
 }
 
 export function BookThumbnail({
   book,
   width = DEFAULT_THUMBNAIL_WIDTH,
   caption,
+  showSeriesPosition = true,
 }: Props) {
   const router = useRouter()
   const height = Math.round(width * THUMBNAIL_HEIGHT_RATIO)
@@ -68,7 +70,7 @@ export function BookThumbnail({
   const [updateStatus] = useUpdateStatusMutation()
   const shortlist = useShortlist()
   const shortlisted = shortlist.isShortlisted(book.uuid)
-  const seriesLabel = useSeriesCoverLabel(book)
+  const seriesLabel = useSeriesCoverLabel(book, showSeriesPosition)
   function openBookDetails() {
     router.push({
       pathname: "/book/[uuid]",

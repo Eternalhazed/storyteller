@@ -4,8 +4,10 @@ import { FlatList } from "react-native-gesture-handler"
 
 import { type BookWithRelations } from "@/database/books"
 import { type HomePreferences } from "@/database/preferencesTypes"
+import { type HomeItem } from "@/store/homeSections"
 
 import { BookThumbnail } from "./BookThumbnail"
+import { CatalogSeriesThumbnail } from "./CatalogSeriesThumbnail"
 import { Stack } from "./ui/Stack"
 import { Text } from "./ui/text"
 
@@ -24,14 +26,13 @@ export function shelfCoverWidth(
   return Math.round(BASE_COVER_WIDTH[size] * scale)
 }
 
-export type ShelfItem = { book: BookWithRelations; reason?: string | null }
-
 interface Props {
   label: string
   href?: string | HrefObject | undefined
   /** Books, or books with the one-line reason they're shown. */
-  items: readonly ShelfItem[]
+  items: readonly HomeItem<BookWithRelations>[]
   coverSize?: HomePreferences["coverSize"]
+  showSeriesPosition?: boolean
   /** The full count for "View all", when the row shows fewer. */
   total?: number
   emptyMessage?: string | undefined
@@ -42,6 +43,7 @@ export function Shelf({
   href,
   items,
   coverSize = "medium",
+  showSeriesPosition = true,
   total,
   emptyMessage,
 }: Props) {
@@ -83,11 +85,28 @@ export function Shelf({
         <FlatList
           horizontal
           data={items.slice(0, 25)}
-          keyExtractor={({ book }) => book.uuid}
+          keyExtractor={(item) =>
+            "book" in item
+              ? item.book.uuid
+              : `${item.serverUuid}:${item.seriesUuid}:${item.catalog.position}`
+          }
           contentContainerClassName="gap-4"
-          renderItem={({ item: { book, reason } }) => (
-            <BookThumbnail book={book} width={coverWidth} caption={reason} />
-          )}
+          renderItem={({ item }) =>
+            "book" in item ? (
+              <BookThumbnail
+                book={item.book}
+                width={coverWidth}
+                caption={item.reason}
+                showSeriesPosition={showSeriesPosition}
+              />
+            ) : (
+              <CatalogSeriesThumbnail
+                item={item}
+                width={coverWidth}
+                showSeriesPosition={showSeriesPosition}
+              />
+            )
+          }
         />
       ) : (
         <Text className="text-muted-foreground mr-6 text-sm">

@@ -2,12 +2,24 @@ import assert from "node:assert/strict"
 
 import { test } from "vitest"
 
-import { seriesCardLabel, seriesCoverLabel } from "@/components/seriesLabel"
+import {
+  type SeriesSummary,
+  type SeriesSummaryBook,
+} from "@storyteller/web/src/catalog/seriesSummaryTypes"
+
+import {
+  seriesAnnouncementLabel,
+  seriesCardLabel,
+  seriesCoverLabel,
+  seriesNextLabel,
+} from "@/components/seriesLabel"
+import { type UUID } from "@/uuid"
 import {
   getFeaturedSeries,
   getSeriesProgress,
   getSeriesProgressByUuid,
   nextInSeriesAfter,
+  seriesPosition,
   type SeriesMembership,
 } from "./seriesProgress"
 
@@ -82,7 +94,7 @@ test("Sharpe uses the furthest finished volume, not the earliest unfinished volu
       books.find((entry) => entry.uuid === "sharpe-21")!,
       [series],
     ),
-    "Sharpe #21 · 3 ahead",
+    "Book 21 · 19 on your shelf",
   )
 })
 
@@ -97,7 +109,10 @@ test("untouched series is not started, with ordered candidates and all owned boo
   assert.deepEqual(series.behind, [])
   assert.equal(series.nextMissing, null)
   assert.equal(seriesCardLabel(series), "Not started · 4")
-  assert.equal(seriesCoverLabel(books[0]!, [series]), "Sharpe #3")
+  assert.equal(
+    seriesCoverLabel(books[0]!, [series]),
+    "Book 3 · 4 on your shelf",
+  )
 })
 
 test("Reading without any Read books starts the series at its first unfinished volume", () => {
@@ -134,7 +149,7 @@ test("caught up ignores unfinished earlier books and reports the next missing nu
   assert.deepEqual(series.missing, [2])
   assert.equal(series.nextMissing, 4)
   assert.equal(seriesCardLabel(series), "#4 not in library")
-  assert.equal(seriesCoverLabel(furthest, [series]), "Sharpe #3")
+  assert.equal(seriesCoverLabel(furthest, [series]), "Book 3 · 2 on your shelf")
 })
 
 test("unnumbered books stay listed but never become ordered candidates or finished anchors", () => {
@@ -247,4 +262,149 @@ test("next missing is reported separately from owned-range gaps", () => {
   assert.deepEqual(series.missing, [])
   assert.equal(series.nextMissing, 2)
   assert.equal(seriesCardLabel(series), "#2 not in library")
+})
+
+const id = (value: number): UUID => `00000000-0000-0000-0000-${value}`
+const serverUuid = id(90)
+const seriesUuid = id(99)
+
+function catalogBook(
+  position: number,
+  releaseDate: string | null = null,
+): SeriesSummaryBook {
+  return {
+    position,
+    coverUrl: null,
+    releaseDate,
+    released: releaseDate === null,
+    work: {
+      title: `Catalog book ${position}`,
+      authors: ["A. Writer"],
+      series: { name: "Catalog Series", position },
+      language: "en",
+      ids: { catalog: `fixture-${position}` },
+    },
+  }
+}
+
+function copy(position: number, status = "To read") {
+  return {
+    ...book(position, status, seriesUuid),
+    uuid: id(position),
+    serverUuid,
+  }
+}
+
+function snapshot(
+  books: SeriesSummaryBook[],
+  copies: SeriesSummary["copies"],
+  status: SeriesSummary["status"] = "found",
+) {
+  return new Map([
+    [
+      serverUuid,
+      new Map([
+        [
+          seriesUuid,
+          {
+            uuid: seriesUuid,
+            status,
+            checkedAt: "2027-10-09T18:35:00.000Z",
+            books,
+            copies,
+          },
+        ],
+      ]),
+    ],
+  ])
+}
+
+test("catalog numbering and the furthest started volume keep a missing next ahead of later owned copies", () => {
+  const wrongEdition = copy(2, "Read")
+  const reading = copy(1)
+  reading.position.locator.locations.totalProgression = 0.25
+  const read = copy(9, "Read")
+  const later = copy(6)
+  const earlier = copy(3)
+  const entries = [1, 2, 4, 5, 6].map((n) => catalogBook(n))
+  entries.push(catalogBook(7, "2027-10-12"))
+  const summaries = snapshot(entries, {
+    [reading.uuid]: 4,
+    [read.uuid]: 1,
+    [earlier.uuid]: 2,
+  })
+  const [series] = getSeriesProgress(
+    [wrongEdition, later, reading, earlier, read],
+    summaries,
+    "2027-10-09",
+  )
+  assert.ok(series?.catalog)
+  assert.equal(seriesPosition(reading, seriesUuid, series.catalog.summary), 4)
+  assert.equal(seriesPosition(later, seriesUuid, series.catalog.summary), 6)
+  assert.equal(series.furthestRead, 1)
+  assert.equal(series.catalog.furthestReading, 4)
+  assert.deepEqual(series.behind, [earlier])
+  assert.equal(series.catalog.next?.entry.position, 5)
+  assert.equal(series.next, null)
+  assert.equal(
+    seriesNextLabel(series.catalog.next!.entry),
+    "Next: #5 Catalog book 5",
+  )
+  assert.equal(seriesCoverLabel(reading, [series]), "Book 4 of 5")
+  assert.equal(
+    seriesCardLabel(series),
+    "Read 1 of 5 · 4 on your shelf · 1 not in your library",
+  )
+  assert.equal(series.catalog.announced?.entry.position, 7)
+  const mediumDate = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(Date.UTC(2027, 9, 12, 12))
+  assert.equal(
+    seriesAnnouncementLabel(series.catalog.announced?.entry),
+    `#7 out ${mediumDate}`,
+  )
+})
+
+test("an unreleased volume is skipped unless owned, and a cached announcement becomes available on its UTC date", () => {
+  const first = copy(1, "Read")
+  const earlyCopy = copy(3)
+  const summaries = snapshot(
+    [
+      catalogBook(1),
+      catalogBook(2, "2027-10-12"),
+      catalogBook(3, "2027-10-13"),
+    ],
+    {},
+  )
+  const [early] = getSeriesProgress([first, earlyCopy], summaries, "2027-10-11")
+  assert.equal(early?.catalog?.next?.book, earlyCopy)
+  assert.equal(early?.catalog?.releasedCount, 1)
+  const [dayBefore] = getSeriesProgress([first], summaries, "2027-10-11")
+  assert.equal(dayBefore?.catalog?.next, undefined)
+  assert.equal(dayBefore?.catalog?.announced?.entry.position, 2)
+  const [dayOf] = getSeriesProgress([first], summaries, "2027-10-12")
+  assert.equal(dayOf?.catalog?.next?.entry.position, 2)
+  assert.equal(dayOf?.catalog?.announced?.entry.position, 3)
+  assert.equal(dayOf?.catalog?.releasedCount, 2)
+})
+
+test("unchecked and unlisted series keep local progression without borrowing another server's snapshot", () => {
+  const first = copy(1, "Reading")
+  const second = copy(2)
+  const [notFound] = getSeriesProgress(
+    [first, second],
+    snapshot([], {}, "not_found"),
+  )
+  assert.equal(notFound?.catalog, undefined)
+  assert.equal(notFound?.next, first)
+  const [unchecked] = getSeriesProgress(
+    [
+      { ...first, serverUuid: id(91) },
+      { ...second, serverUuid: id(91) },
+    ],
+    snapshot([catalogBook(1), catalogBook(2)], {}),
+  )
+  assert.equal(unchecked?.catalog, undefined)
+  assert.equal(unchecked?.next?.uuid, first.uuid)
 })

@@ -158,19 +158,19 @@ export function requestPickerHref(
       kind: target.kind,
       title: work.title,
       authors: JSON.stringify(work.authors),
-      language: work.language,
-      seriesUuid: input.seriesUuid,
+      language: work.language ?? undefined,
+      seriesUuid: input.seriesUuid ?? undefined,
       seriesName: work.series?.name,
-      position: work.series?.position,
-      sourceBookUuid: input.sourceBookUuid,
+      position: work.series?.position?.toString(),
+      sourceBookUuid: input.sourceBookUuid ?? undefined,
       resolved: target.resolved ? "true" : undefined,
-      recommendationUuid: input.recommendationUuid,
+      recommendationUuid: input.recommendationUuid ?? undefined,
       ids: work.ids ? JSON.stringify(work.ids) : undefined,
       altTitles: work.altTitles ? JSON.stringify(work.altTitles) : undefined,
       ...(target.kind === "add_format"
         ? { bookUuid: target.bookUuid, format: target.format }
         : {}),
-    },
+    } satisfies RequestPickerParams,
   }
 }
 

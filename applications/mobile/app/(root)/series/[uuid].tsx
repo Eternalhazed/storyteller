@@ -12,7 +12,13 @@ import {
   SeriesCatalogRow,
   type SeriesPageBook,
 } from "@/components/SeriesCatalogRow"
-import { seriesCardLabel } from "@/components/seriesLabel"
+import { SeriesBookAction } from "@/components/SeriesProgressSection"
+import { SeriesProgressBar } from "@/components/SeriesProgressBar"
+import { SeriesRequestControls } from "@/components/SeriesRequestControls"
+import {
+  seriesAnnouncementLabel,
+  seriesCardLabel,
+} from "@/components/seriesLabel"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,6 +35,7 @@ import type { BookWithRelations } from "@/database/books"
 import { describeError } from "@/describeError"
 import { useRequestServer, useRequestsEnabled } from "@/hooks/useBookRequests"
 import { useIsFocused } from "@/hooks/useIsFocused"
+import { useSeriesProgress } from "@/hooks/useSeriesProgress"
 import { usesSystemHeader } from "@/lib/nativeChrome"
 import {
   useGetSeriesQuery,
@@ -37,7 +44,7 @@ import {
   useUpdateStatusMutation,
 } from "@/store/localApi"
 import { serverApi } from "@/store/serverApi"
-import { getSeriesProgressByUuid } from "@/store/seriesProgress"
+import { seriesPosition } from "@/store/seriesProgress"
 import type { UUID } from "@/uuid"
 
 const EMPTY_BOOKS: BookWithRelations[] = []
@@ -45,10 +52,8 @@ const EMPTY_BOOKS: BookWithRelations[] = []
 export default function SeriesScreen() {
   const { uuid } = useLocalSearchParams() as { uuid: UUID }
   const { data: books = EMPTY_BOOKS, isLoading } = useListBooksQuery()
-  const series = useMemo(
-    () => getSeriesProgressByUuid(books, uuid),
-    [books, uuid],
-  )
+  const allSeries = useSeriesProgress(books)
+  const series = allSeries.find((entry) => entry.uuid === uuid)
   const { data: metadata } = useGetSeriesQuery({ uuid })
   const { data: statuses } = useListStatusesQuery()
   const [updateStatus] = useUpdateStatusMutation()
@@ -65,90 +70,56 @@ export default function SeriesScreen() {
     seriesServerUuid ?? undefined,
   )
   const requestsEnabled = useRequestsEnabled(seriesServerUuid)
-  const { currentData, isError, isFetching } =
+  const account =
+    seriesServerUuid && serverUuid && username
+      ? { serverUuid, username, seriesUuid: uuid }
+      : null
+  const { currentData, isFetching, isError } =
     serverApi.useGetSeriesCatalogQuery(
-      focused && seriesServerUuid && serverUuid && username
-        ? { serverUuid, username, seriesUuid: uuid }
-        : skipToken,
+      focused && account ? account : skipToken,
       { refetchOnMountOrArgChange: true },
     )
-  const catalog = isError ? undefined : currentData
-  const catalogBooks = catalog?.status === "found" ? catalog.books : undefined
-  const { rows, next, successor, furthestRead, summary } = useMemo(() => {
-    const ownedRows: SeriesPageBook[] = (series?.books ?? []).map((book) => ({
-      position:
-        book.series.find((entry) => entry.uuid === uuid)?.position ?? null,
-      book,
-      entry: undefined,
-    }))
-    if (!catalogBooks) {
-      return {
-        rows: ownedRows,
-        next: ownedRows.find(({ book }) => book === series?.next),
-        successor: undefined,
-        furthestRead: series?.furthestRead ?? null,
-        summary: series ? seriesCardLabel(series) : null,
-      }
-    }
-
-    const byUuid = new Map(series?.books.map((book) => [book.uuid, book]))
-    // Catalog positions only: the library may number the series differently.
-    let furthestRead: number | null = null
-    let furthestStarted: number | null = null
-    const catalogRows = catalogBooks.map((entry) => {
-      const book = entry.bookUuid ? byUuid.get(entry.bookUuid) : undefined
-      if (entry.bookUuid) byUuid.delete(entry.bookUuid)
-      const started =
-        book?.status?.name === "Reading" ||
-        (book?.position?.locator.locations?.totalProgression ?? 0) > 0
-      if (book?.status?.name === "Read") {
-        furthestRead = Math.max(furthestRead ?? -Infinity, entry.position)
-      } else if (started) {
-        furthestStarted = Math.max(furthestStarted ?? -Infinity, entry.position)
-      }
-      return { entry, book, position: entry.position }
-    })
-    // A book in progress past the last finished one is the current book.
-    const current =
-      furthestStarted !== null &&
-      (furthestRead === null || furthestStarted > furthestRead)
-        ? catalogRows.find(({ position }) => position === furthestStarted)
-        : undefined
-    const remaining = catalogRows.filter(
-      ({ position, entry }) =>
-        (current
-          ? position >= current.position
-          : furthestRead === null || position > furthestRead) &&
-        (entry.released || entry.bookUuid !== null),
+  const catalog = series?.catalog
+  const announced = seriesAnnouncementLabel(catalog?.announced?.entry)
+  const { rows, next, missing } = useMemo(() => {
+    const seen = new Set<BookWithRelations>()
+    const requests = new Map(
+      currentData?.status === "found"
+        ? currentData.books.map(({ position, requestUuid }) => [
+            position,
+            requestUuid,
+          ])
+        : [],
     )
-    const [next] = remaining
-    const lastOwned = catalogRows.findLast(({ entry }) => entry.bookUuid)
-    const successor =
-      lastOwned &&
-      catalogRows.find(({ position }) => position > lastOwned.position)
-    return {
-      rows: [
-        ...catalogRows,
-        ...ownedRows.filter(({ book }) => book && byUuid.has(book.uuid)),
-      ].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity)),
-      next,
-      successor:
-        successor && lastOwned?.entry.bookUuid
-          ? { row: successor, source: lastOwned.entry.bookUuid }
-          : undefined,
-      furthestRead,
-      summary:
-        series?.state === "notStarted"
-          ? seriesCardLabel(series)
-          : !next
-            ? "Caught up"
-            : next.entry.requestUuid && !next.entry.bookUuid
-              ? `#${next.position} requested`
-              : next.entry.bookUuid
-                ? `${remaining.length} left`
-                : `#${next.position} not in your library`,
+    let next: SeriesPageBook | undefined
+    const rows: SeriesPageBook[] = []
+    const missing: number[] = []
+    for (const row of catalog?.rows ?? []) {
+      const { book, entry, released } = row
+      const item = {
+        book,
+        entry,
+        released,
+        position: entry.position,
+        requestUuid: requests.get(entry.position),
+      }
+      if (book) seen.add(book)
+      if (row === catalog?.next) next = item
+      if (released && !book && !item.requestUuid) missing.push(entry.position)
+      rows.push(item)
     }
-  }, [catalogBooks, series, uuid])
+    for (const book of series?.books ?? []) {
+      if (seen.has(book)) continue
+      const row = {
+        book,
+        entry: undefined,
+        position: seriesPosition(book, uuid, catalog?.summary),
+      }
+      if (!catalog && book === series?.next) next = row
+      rows.push(row)
+    }
+    return { rows, next, missing }
+  }, [catalog, currentData, series, uuid])
 
   async function markEarlierBooks() {
     if (!readStatus || marking) return
@@ -203,16 +174,33 @@ export default function SeriesScreen() {
         }
         ListHeaderComponent={
           <View className="gap-3 py-3">
-            {summary && (
-              <Text className="text-primary font-semibold">{summary}</Text>
-            )}
             {series && (
+              <Text className="text-primary font-semibold">
+                {seriesCardLabel(series)}
+              </Text>
+            )}
+            {catalog && (
+              <>
+                <SeriesProgressBar rows={catalog.rows} />
+                <SeriesRequestControls
+                  key={`${serverUuid ?? ""}:${username ?? ""}:${uuid}`}
+                  account={account}
+                  positions={missing}
+                  checkingCatalog={isFetching}
+                  catalogCurrent={currentData?.status === "found" && !isError}
+                />
+              </>
+            )}
+            {series && !catalog && (
               <Text className="text-muted-foreground text-sm">
                 {series.owned} {series.owned === 1 ? "book" : "books"} owned
-                {furthestRead === null
+                {series.furthestRead === null
                   ? ""
-                  : ` · Read through #${furthestRead}`}
+                  : ` · Read through #${series.furthestRead}`}
               </Text>
+            )}
+            {announced && (
+              <Text className="text-muted-foreground text-sm">{announced}</Text>
             )}
             {next && (
               <SeriesCatalogRow
@@ -220,16 +208,12 @@ export default function SeriesScreen() {
                 seriesUuid={uuid}
                 serverUuid={serverUuid}
                 requestsEnabled={requestsEnabled}
-                successorSource={
-                  successor && successor.row === next
-                    ? successor.source
-                    : undefined
-                }
+                bookAction={next.book && <SeriesBookAction book={next.book} />}
                 next
                 featured
               />
             )}
-            {isFetching && !catalog && (
+            {isFetching && !catalog && !currentData && (
               <View className="flex-row items-center gap-2">
                 <ActivityIndicator size="small" />
                 <Text className="text-muted-foreground text-sm">
@@ -237,7 +221,7 @@ export default function SeriesScreen() {
                 </Text>
               </View>
             )}
-            {catalog?.status === "not_found" && (
+            {!catalog && currentData?.status === "not_found" && (
               <>
                 <Text className="text-muted-foreground text-sm">
                   The catalog doesn’t list this series.
@@ -289,9 +273,6 @@ export default function SeriesScreen() {
             seriesUuid={uuid}
             serverUuid={serverUuid}
             requestsEnabled={requestsEnabled}
-            successorSource={
-              successor && successor.row === item ? successor.source : undefined
-            }
             next={next === item}
             behind={!!item.book && !!series?.behind.includes(item.book)}
           />

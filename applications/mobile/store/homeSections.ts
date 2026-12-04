@@ -1,3 +1,5 @@
+import { type SeriesSummaryBook } from "@storyteller/web/src/catalog/seriesSummaryTypes"
+
 import { type UUID } from "@/uuid"
 
 import { isPeriodical, isPeriodicalsCollection } from "./periodicals"
@@ -25,7 +27,17 @@ export type HomeBook = {
   collections: readonly { uuid: string; name: string }[]
 }
 
-export type HomeItem<Book> = { book: Book; reason: string | null }
+export type HomeCatalogItem = {
+  catalog: SeriesSummaryBook
+  serverUuid: UUID
+  seriesUuid: UUID
+  released: boolean
+  releasedCount: number
+}
+
+export type HomeItem<Book> =
+  | { book: Book; reason?: string | null }
+  | HomeCatalogItem
 
 export type HomeSection<Book> = {
   /** A built-in section id, `collection:<uuid>`, or `shelf:<uuid>`. */
@@ -43,8 +55,8 @@ export type HomeInputs<Book extends HomeBook> = {
   /** The book on the Continue card, claimed before any row. */
   continueBookUuid: UUID | null
   shortlist: readonly UUID[]
-  /** Next unfinished book per started series, most recently active first. */
-  seriesNext: readonly { bookUuid: UUID; reason: string }[]
+  /** The next catalog or local book per started series, most recently active first. */
+  seriesNext: readonly ({ bookUuid: UUID; reason: string } | HomeCatalogItem)[]
   /** The first owned book of each series not started yet. */
   seriesStarts: readonly { bookUuid: UUID; reason: string }[]
   /** The account's shelves from the web app, other than the Shortlist. */
@@ -194,9 +206,12 @@ export function buildHomeSections<Book extends HomeBook>(
         id: "nextInSeries",
         preferenceId: "nextInSeries",
         title: "Next in your series",
-        items: inputs.seriesNext.flatMap(({ bookUuid, reason }) => {
-          const book = byUuid.get(bookUuid)
-          return book && !isFinished(book) ? [{ book, reason }] : []
+        items: inputs.seriesNext.flatMap((item): HomeItem<Book>[] => {
+          if ("catalog" in item) return [item]
+          const book = byUuid.get(item.bookUuid)
+          return book && !isFinished(book)
+            ? [{ book, reason: item.reason }]
+            : []
         }),
         viewAll: { pathname: "/series" },
       },
@@ -348,11 +363,15 @@ export function buildHomeSections<Book extends HomeBook>(
       const items =
         section.preferenceId === "shortlist"
           ? section.items
-          : section.items.filter(({ book }) => !claimed.has(book.uuid))
+          : section.items.filter(
+              (item) => !("book" in item) || !claimed.has(item.book.uuid),
+            )
       const limit =
         section.preferenceId === "jumpBackIn" ? JUMP_BACK_IN_LIMIT : Infinity
       const shown = items.slice(0, limit)
-      for (const { book } of shown) claimed.add(book.uuid)
+      for (const item of shown) {
+        if ("book" in item) claimed.add(item.book.uuid)
+      }
       return { ...section, items: shown }
     })
 }

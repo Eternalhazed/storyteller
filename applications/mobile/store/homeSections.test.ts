@@ -65,7 +65,11 @@ function section(
   id: string,
 ) {
   return (
-    sections.find((s) => s.id === id)?.items.map(({ book }) => book.title) ?? []
+    sections
+      .find((s) => s.id === id)
+      ?.items.map((item) =>
+        "book" in item ? item.book.title : item.catalog.work.title,
+      ) ?? []
   )
 }
 
@@ -131,8 +135,9 @@ test("nearly done lists half-read books left alone for a while, furthest first",
   })
   const sections = buildHomeSections({ ...defaults, books: [half, far, fresh] })
   assert.deepEqual(section(sections, "nearlyDone"), [far.title, half.title])
-  const reason = sections.find((s) => s.id === "nearlyDone")?.items[0]?.reason
-  assert.equal(reason, "86% · last opened 2 months ago")
+  const item = sections.find((s) => s.id === "nearlyDone")?.items[0]
+  assert.ok(item && "book" in item)
+  assert.equal(item.reason, "86% · last opened 2 months ago")
 })
 
 test("to read leaves series books to the series sections", () => {
@@ -238,4 +243,41 @@ test("finished books never appear in the Shortlist or Next in your series", () =
   })
   assert.deepEqual(section(sections, "shortlist"), [])
   assert.deepEqual(section(sections, "nextInSeries"), [])
+})
+
+test("a missing catalog next remains in Home next to other series' owned picks", () => {
+  const alreadyShown = book({ progress: 0.4, openedDaysAgo: 1 })
+  const ownedNext = book()
+  const catalogNext = {
+    serverUuid: alreadyShown.uuid,
+    seriesUuid: ownedNext.uuid,
+    released: true,
+    releasedCount: 5,
+    catalog: {
+      position: 3,
+      coverUrl: null,
+      releaseDate: null,
+      released: true,
+      work: {
+        title: "Missing volume",
+        authors: ["A. Writer"],
+        series: { name: "Catalog Series", position: 3 },
+        language: "en",
+        ids: { catalog: "fixture-3" },
+      },
+    },
+  }
+  const sections = buildHomeSections({
+    ...defaults,
+    books: [alreadyShown, ownedNext],
+    seriesNext: [
+      catalogNext,
+      { bookUuid: alreadyShown.uuid, reason: "already in Jump back in" },
+      { bookUuid: ownedNext.uuid, reason: "next in another series" },
+    ],
+  })
+  assert.deepEqual(section(sections, "nextInSeries"), [
+    "Missing volume",
+    ownedNext.title,
+  ])
 })

@@ -38,6 +38,7 @@ import {
 } from "@/database/positions"
 import type { DB } from "@/database/schema"
 import { deleteServer } from "@/database/servers"
+import { listSeriesSummaries, storeSeriesSummaries } from "@/database/series"
 import { changeShortlist, getShelves } from "@/database/shelves"
 import { getDirtyStatuses, getStatusByName } from "@/database/statuses"
 import { migrations } from "@/migrations/migrations"
@@ -122,6 +123,7 @@ const highlight = id(7)
 const localMarker = id(8)
 const date = "2026-01-01 00:00:00"
 const scope = "1795000000002_scope_reader_accounts"
+const seriesSummaries = "1795000000003_add_series_summaries"
 const locator = (href: string) =>
   JSON.stringify({
     href,
@@ -136,9 +138,10 @@ function sqliteParams(parameters: readonly unknown[]) {
 }
 
 function migrateReaderAccounts() {
-  return fixture.db
-    .transaction()
-    .execute((tr) => migrations[scope].up(tr as unknown as Kysely<unknown>))
+  return fixture.db.transaction().execute(async (tr) => {
+    await migrations[scope].up(tr as unknown as Kysely<unknown>)
+    await migrations[seriesSummaries].up(tr as unknown as Kysely<unknown>)
+  })
 }
 
 beforeEach(async () => {
@@ -166,7 +169,7 @@ beforeEach(async () => {
     ],
   })
   for (const [name, migration] of Object.entries(migrations)) {
-    if (name !== scope) await migration.up(fixture.db as never)
+    if (name < scope) await migration.up(fixture.db as never)
   }
   await sql`INSERT INTO server(uuid, base_url, username) VALUES (${david.serverUuid}, 'https://books.example', 'David')`.execute(
     fixture.db,
@@ -465,5 +468,34 @@ test("server removal detaches downloads without publishing the inactive reader's
   expect((await getBookPosition(sharedBook))?.locator.href).toBe("ashley")
   expect((await getBookBookmarks(sharedBook)).map(({ uuid }) => uuid)).toEqual([
     localMarker,
+  ])
+})
+
+test("series copy maps survive account switches but are never read by another account", async () => {
+  await migrateReaderAccounts()
+  const first = { serverUuid: id(1), username: "reader-a" }
+  const second = { serverUuid: first.serverUuid, username: "reader-b" }
+  const summary = {
+    uuid: id(20),
+    status: "found" as const,
+    checkedAt: "2027-10-10T00:00:00.000Z",
+    books: [],
+    copies: { [id(21)]: 4 },
+  }
+  await activateReaderAccount(first)
+  await storeSeriesSummaries(first, [summary])
+  expect(await listSeriesSummaries()).toEqual([
+    { serverUuid: first.serverUuid, seriesSummaries: [summary] },
+  ])
+  await activateReaderAccount(second)
+  expect(await listSeriesSummaries()).toEqual([])
+  await storeSeriesSummaries(second, [{ ...summary, copies: { [id(22)]: 1 } }])
+  await activateReaderAccount(first)
+  expect(await listSeriesSummaries()).toEqual([
+    { serverUuid: first.serverUuid, seriesSummaries: [summary] },
+  ])
+  await storeSeriesSummaries(first, [])
+  expect(await listSeriesSummaries()).toEqual([
+    { serverUuid: first.serverUuid, seriesSummaries: [] },
   ])
 })

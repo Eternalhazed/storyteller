@@ -1,36 +1,67 @@
 import { useCallback, useMemo } from "react"
 
-import { seriesCardLabel, seriesCoverLabel } from "@/components/seriesLabel"
+import {
+  seriesCardLabel,
+  seriesCoverLabel,
+  seriesNextLabel,
+} from "@/components/seriesLabel"
 import { type BookWithRelations } from "@/database/books"
 import { type UUID } from "@/uuid"
-import { withoutPeriodicals } from "@/store/periodicals"
-import { getSeriesProgress } from "@/store/seriesProgress"
+import { type HomeCatalogItem } from "@/store/homeSections"
+import { seriesPosition } from "@/store/seriesProgress"
 
-function seriesNumber(book: BookWithRelations, seriesUuid: string) {
-  return (
-    book.series.find((series) => series.uuid === seriesUuid)?.position ?? null
-  )
-}
+import { useSeriesProgress } from "./useSeriesProgress"
 
 /** The series-driven inputs for Home: next books, series to start, labels. */
 export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
-  const progress = useMemo(
-    () => getSeriesProgress(withoutPeriodicals(books)),
-    [books],
-  )
+  const progress = useSeriesProgress(books)
 
   const seriesNext = useMemo(
     () =>
       progress
-        .filter((series) => series.state === "inProgress" && series.next)
+        .filter((series) => series.state !== "notStarted")
         .sort((a, b) => b.lastActivity - a.lastActivity)
-        .map((series) => ({
-          bookUuid: series.next!.uuid as UUID,
-          reason:
-            series.furthestRead === null
-              ? `Next in ${series.name} · ${seriesCardLabel(series)}`
-              : `You finished ${series.name} #${series.furthestRead} · ${seriesCardLabel(series)}`,
-        })),
+        .flatMap(
+          (
+            series,
+          ): ({ bookUuid: UUID; reason: string } | HomeCatalogItem)[] => {
+            if (series.catalog) {
+              const { next, announced, summary, releasedCount } = series.catalog
+              if (next?.book) {
+                return [
+                  {
+                    bookUuid: next.book.uuid,
+                    reason: seriesNextLabel(next.entry, next.book.title),
+                  },
+                ]
+              }
+              const row = next ?? announced
+              const serverUuid = series.books[0]?.serverUuid
+              return row && serverUuid
+                ? [
+                    {
+                      catalog: row.entry,
+                      seriesUuid: summary.uuid,
+                      serverUuid,
+                      released: row.released,
+                      releasedCount,
+                    },
+                  ]
+                : []
+            }
+            return series.next
+              ? [
+                  {
+                    bookUuid: series.next.uuid,
+                    reason:
+                      series.furthestRead === null
+                        ? `Next in ${series.name} · ${seriesCardLabel(series)}`
+                        : `You finished ${series.name} #${series.furthestRead} · ${seriesCardLabel(series)}`,
+                  },
+                ]
+              : []
+          },
+        ),
     [progress],
   )
 
@@ -49,7 +80,11 @@ export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
             new Date(a.first.createdAt).valueOf(),
         )
         .map(({ series, first }) => {
-          const number = seriesNumber(first, series.uuid)
+          const number = seriesPosition(
+            first,
+            series.uuid,
+            series.catalog?.summary,
+          )
           return {
             bookUuid: first.uuid as UUID,
             reason:

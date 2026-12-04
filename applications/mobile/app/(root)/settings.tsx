@@ -305,6 +305,19 @@ export default function Settings() {
           </ButtonGroup>
         </View>
         <ReadingSettings />
+        <View className="mt-4 w-full flex-row items-center justify-between gap-4">
+          <Text className="flex-1">Show series position on Home</Text>
+          <Switch
+            accessibilityLabel="Show series position on Home"
+            checked={preferences.home.showSeriesPosition !== false}
+            onCheckedChange={(showSeriesPosition) =>
+              updatePreference({
+                name: "home",
+                value: { ...preferences.home, showSeriesPosition },
+              })
+            }
+          />
+        </View>
         <View className="mt-8 gap-4">
           <Text variant="h2">Logging</Text>
           <Button

@@ -45,6 +45,26 @@ test("opens on the server the notification names", () => {
   )
 })
 
+test("only readable and synced request taps ask the detail page to open the book", () => {
+  const serverUuid = "00000000-0000-4000-8000-000000000003"
+  for (const milestone of ["readable", "synced"]) {
+    assert.deepEqual(
+      pushDestination({ requestUuid: REQUEST, serverUuid, milestone }),
+      {
+        pathname: "/request/[uuid]",
+        params: { uuid: REQUEST, serverUuid, open: "true" },
+      },
+    )
+  }
+  assert.deepEqual(
+    pushDestination({ requestUuid: REQUEST, milestone: "stalled" }),
+    {
+      pathname: "/request/[uuid]",
+      params: { uuid: REQUEST },
+    },
+  )
+})
+
 test("ignores unknown and invalid notification payloads", () => {
   assert.equal(pushDestination(undefined), null)
   assert.equal(

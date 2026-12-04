@@ -18,6 +18,7 @@ import {
   RequestError,
   RequestPage,
 } from "@/components/RequestPage"
+import { RequestShelfChoices } from "@/components/RequestShelfChoices"
 import { OpenRequestedBook } from "@/components/RequestSummary"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -526,7 +527,7 @@ function Picker({
   const [search, { isLoading: searching }] =
     serverApi.useSearchRequestReleasesMutation()
   const [setCollection, { isLoading: savingShelf }] =
-    serverApi.useSetRequestCollectionMutation()
+    serverApi.useUpdateRequestConfigMutation()
   const [create, { isLoading: creating }] = serverApi.useCreateRequestMutation()
   const [replace, { isLoading: replacing }] =
     serverApi.useReplaceRequestReleaseMutation()
@@ -838,32 +839,12 @@ function Picker({
       </View>
       {error && <RequestError>{error}</RequestError>}
       {mustChooseShelf ? (
-        <View className="border-border bg-card gap-3 rounded-lg border p-4">
-          <Text className="font-semibold">
-            Choose a shelf for requested books
-          </Text>
-          {config.collections.map(({ uuid, name }) => (
-            <Button
-              key={uuid}
-              variant="outline"
-              size="flex"
-              disabled={busy}
-              onPress={() => saveShelf(uuid)}
-            >
-              <Text>{name}</Text>
-            </Button>
-          ))}
-          {!config.collections.length && (
-            <Text className="text-muted-foreground">
-              Requested books go on a shelf only you can see, and this account
-              doesn’t have one yet. Ask whoever runs this server to add a
-              collection shared only with you; it will show up here.
-            </Text>
-          )}
-          {savingShelf && (
-            <Text className="text-muted-foreground">Saving shelf…</Text>
-          )}
-        </View>
+        <RequestShelfChoices
+          collections={config.collections}
+          disabled={busy}
+          saving={savingShelf}
+          onChoose={(uuid) => void saveShelf(uuid)}
+        />
       ) : shelfBookUuid ? (
         <View className="gap-3">
           <Text>

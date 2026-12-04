@@ -39,7 +39,7 @@ const SECTION_LABELS: Record<string, { title: string; description: string }> = {
   },
   nextInSeries: {
     title: "Next in your series",
-    description: "The next unread book after the furthest you've read",
+    description: "The next book after the furthest you've read or started",
   },
   forYou: { title: "For you", description: "Recommendations picked for you" },
   nearlyDone: {

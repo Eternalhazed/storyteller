@@ -11,7 +11,15 @@ startAppListening({
     const meta = action.meta.baseQueryMeta as
       | { readerAccount?: ReaderAccount }
       | undefined
-    if (meta?.readerAccount) dispatch(serverBooksSynced(meta.readerAccount))
+    if (meta?.readerAccount) {
+      dispatch(serverBooksSynced(meta.readerAccount))
+      void dispatch(
+        serverApi.endpoints.listSeriesSummaries.initiate(meta.readerAccount, {
+          subscribe: false,
+          forceRefetch: true,
+        }),
+      )
+    }
     dispatch(
       localApi.util.invalidateTags([
         "Books",
