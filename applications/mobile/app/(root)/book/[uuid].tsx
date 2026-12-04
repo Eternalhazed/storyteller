@@ -12,6 +12,7 @@ import { RefreshControl, ScrollView, View } from "react-native"
 
 import { BackButton } from "@/components/BackButton"
 import BookDescription from "@/components/BookDescription"
+import { BookMoreLinks } from "@/components/BookMoreLinks"
 import { BookThumbnailImage } from "@/components/BookThumbnail"
 import { LoadingView } from "@/components/LoadingView"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
@@ -624,11 +625,21 @@ export default function BookDetailsScreen() {
               </>
             )}
           </Stack>
-          <View className="pb-safe px-safe-or-8">
+          <View className="px-safe-or-8 pb-safe gap-4">
             <Description
               description={book.description}
               textColor={foreground}
               dom={MATCH_CONTENTS}
+            />
+            <BookMoreLinks
+              title={book.title}
+              authors={book.authors.map(({ name }) => name)}
+              identifierGroups={[
+                serverBook?.identifiers,
+                serverBook?.ebook?.identifiers,
+                serverBook?.audiobook?.identifiers,
+                serverBook?.readaloud?.identifiers,
+              ]}
             />
           </View>
         </Stack>

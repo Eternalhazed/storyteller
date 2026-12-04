@@ -4,7 +4,6 @@ import { test } from "vitest"
 import { type PickWork } from "@storyteller/web/src/recommendations/types"
 
 import {
-  goodreadsReviewsUrl,
   recommendationLength,
   resolvedWorkHref,
   seriesLine,
@@ -50,20 +49,6 @@ test("details format optional catalog lengths and series order", () => {
       latestReleaseYear: null,
     }),
     "Blue Seas · 2 books",
-  )
-})
-
-test("Goodreads reviews are searched by title and first author", () => {
-  assert.equal(
-    goodreadsReviewsUrl({
-      title: "Quarter Share",
-      authors: ["Nathan Lowell", "Narrator Two"],
-    }),
-    "https://www.goodreads.com/search?q=Quarter%20Share%20Nathan%20Lowell",
-  )
-  assert.equal(
-    goodreadsReviewsUrl({ title: "Semiosis", authors: [] }),
-    "https://www.goodreads.com/search?q=Semiosis",
   )
 })
 
