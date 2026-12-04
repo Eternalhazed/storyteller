@@ -386,8 +386,29 @@ export type BookInRelease =
 
 /** Folder names that split one book: "CD1", "Disc 2", "Part 3". */
 const DISC_WORDS = new Set(["cd", "disc", "disk", "part", "side", "tape", "of"])
-/** Words a track's name adds that never name a book. */
-const TRACK_WORDS = new Set([...DISC_WORDS, "track", "chapter"])
+/** Words a track's name adds that never name another book. */
+const TRACK_WORDS = new Set([
+  ...DISC_WORDS,
+  "track",
+  "chapter",
+  "prologue",
+  "epilogue",
+  "introduction",
+  "intro",
+  "outro",
+  "foreword",
+  "afterword",
+  "preface",
+  "interlude",
+  "appendix",
+  "glossary",
+  "dedication",
+  "acknowledgements",
+  "acknowledgments",
+  "credits",
+  "bonus",
+  "interview",
+])
 
 /** "Dune 2 - 01": a book's place before a track number. "Dune 01" is a track. */
 function bookNumber(list: string[]): number | null {
@@ -487,21 +508,41 @@ export function findBookInRelease(
         !TRACK_WORDS.has(word),
     )
     return {
-      exact: rest.length === 0,
-      key: `${rest.join(" ")}|${bookNumber(list) ?? ""}|${places(label, false).join(",")}`,
+      rest: rest.join(" "),
+      place: `${bookNumber(list) ?? ""}|${places(label, false).join(",")}`,
     }
   }
-  // Tracks that name the work itself beside tracks that name it with more
-  // ("Dune.m4b" and "Dune Messiah.m4b", "Dune 1 - 01" and "Dune 2 - 01") are
-  // two books, whatever folder holds them. Tracks named for their chapters
-  // never name the work alone, so they stay one book.
+  // Tracks that name the work itself beside tracks that name another place
+  // ("Dune 1 - 01" and "Dune 2 - 01", "Dune Book 1" and "Dune Book 2"), or
+  // more words and a book's share of the audio ("Dune.m4b" and "Dune
+  // Messiah.m4b"), are two books, whatever folder holds them. A book's own
+  // "Prologue" or appendix track stays with it, and tracks named for their
+  // chapters never name the work alone.
+  const weight = (tracks: ReleaseFile[]) => sizeOf(tracks) || tracks.length
   const mixed = (tracks: ReleaseFile[]) => {
-    const found = tracks
-      .map((track) => identity(stem(track.path)))
-      .filter((id) => id !== null)
-    return (
-      found.some((id) => id.exact) &&
-      new Set(found.map((id) => id.key)).size > 1
+    const groups = new Map<
+      string,
+      { exact: boolean; place: string; tracks: ReleaseFile[] }
+    >()
+    for (const track of tracks) {
+      const id = identity(stem(track.path))
+      if (!id) continue
+      const key = `${id.rest}|${id.place}`
+      const group = groups.get(key)
+      if (group) group.tracks.push(track)
+      else
+        groups.set(key, { exact: !id.rest, place: id.place, tracks: [track] })
+    }
+    const work = [...groups.values()].filter((group) => group.exact)
+    if (!work.length) return false
+    if (work.length > 1) return true
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    const own = work[0]!
+    const total = weight(tracks)
+    return [...groups.values()].some(
+      (group) =>
+        group !== own &&
+        (group.place !== own.place || weight(group.tracks) * 3 >= total),
     )
   }
   const oneBook = (unit: Unit) => {

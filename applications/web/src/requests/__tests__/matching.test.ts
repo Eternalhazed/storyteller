@@ -591,6 +591,21 @@ describe("one book out of a collection", () => {
         "FH/Dune/Dune - 02 - Muad'Dib.mp3",
       ],
     )
+    // and keep their own prologue, epilogue and appendix, beside an intro
+    const elantris = { title: "Elantris", authors: ["Brandon Sanderson"] }
+    const book = [
+      "BS/Elantris/Elantris - Prologue.mp3",
+      "BS/Elantris/Elantris - Intro.mp3",
+      ...[1, 2, 3, 4, 5].map((n) => `BS/Elantris/Elantris - 0${n}.mp3`),
+      "BS/Elantris/Elantris - Epilogue.mp3",
+      "BS/Elantris/Elantris - Ars Arcanum.mp3",
+    ]
+    const sanderson = release("Sanderson Box Set", ["Brandon Sanderson"], {
+      kind: "audio",
+      facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
+      files: files(...book, "BS/Warbreaker/01.mp3"),
+    })
+    assert.deepStrictEqual(judge(elantris, sanderson).selection, book)
   })
 
   it("reads a series number before the title again, and a bitrate, as no other book", () => {
