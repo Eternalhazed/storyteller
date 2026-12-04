@@ -98,14 +98,20 @@ export function sameWorkAllowingInitials(a: WorkName, b: WorkName): boolean {
 /**
  * An edition that is the book itself, not an abridgement or a dramatized
  * or multi-part adaptation ("Hunting Party (1 of 2) [Dramatized Adaptation]").
+ * A full-cast drama can keep the plain title and credit its adapter as an
+ * author ("Marty Ross - adaptation").
  */
 export function isFullEdition(work: {
   title: string
   abridged: boolean | null
+  authors?: readonly string[]
 }): boolean {
   return (
     work.abridged !== true &&
-    !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title)
+    !/dramati[sz]|full[- ]cast|\(\d+ of \d+\)/i.test(work.title) &&
+    !work.authors?.some((name) =>
+      /\b(adaptation|adapted|adapter|dramati[sz])/i.test(name),
+    )
   )
 }
 

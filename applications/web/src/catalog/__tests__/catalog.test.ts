@@ -284,6 +284,26 @@ describe("composite catalog", () => {
     ).toMatchObject({ work: { key: "audible:B002UZI17C" } })
   })
 
+  it("resolves to the book itself before an edition credited to an adapter", async () => {
+    // A full-cast audio drama keeps the plain title and credits its adapter
+    // as an author.
+    const adapted = {
+      ...postCaptain,
+      asin: "0000000008",
+      authors: [
+        ...(postCaptain.authors ?? []),
+        { name: "Marty Ross - adaptation" },
+      ],
+    }
+    mockCatalog(() => ({ products: [adapted, postCaptain] }))
+    expect(
+      await getCatalog().resolve({
+        title: "Post Captain",
+        authors: ["Patrick O'Brian"],
+      }),
+    ).toMatchObject({ work: { key: "audible:B002UZI17C" } })
+  })
+
   it("falls back to Open Library only accepting a matching title and author", async () => {
     const sameTitleWrongAuthor = {
       ...postCaptain,
