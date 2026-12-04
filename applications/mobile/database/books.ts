@@ -1,17 +1,14 @@
-import { documentDirectory } from "expo-file-system/legacy"
-import { Image } from "expo-image"
 import { type Insertable, type Transaction, type Updateable, sql } from "kysely"
 import { jsonArrayFrom, jsonObjectFrom } from "kysely/helpers/sqlite"
 
-import { getCoverUrl } from "@/store/serverApi"
 import { type UUID, randomUUID } from "@/uuid"
 
 import { type NewCreator } from "./creators"
 import { db } from "./db"
+import { visibleBookUsername } from "./accounts"
 import { type NewPosition } from "./positions"
 import { type DB } from "./schema"
 import { type NewSeries } from "./series"
-import { type Server } from "./servers"
 import { type NewTag } from "./tags"
 
 export type NewBook = Insertable<DB["book"]>
@@ -200,6 +197,7 @@ export async function createBook(
 export function bookQuery(options?: { withManifests?: boolean }) {
   return db
     .selectFrom("book")
+    .innerJoin("visibleBook", "visibleBook.uuid", "book.uuid")
     .select([
       "book.alignedAt",
       "book.alignedByStorytellerVersion",
@@ -316,6 +314,7 @@ export function bookQuery(options?: { withManifests?: boolean }) {
             "collection.public",
             "collection.createdAt",
           ])
+          .whereRef("bookToCollection.username", "=", "visibleBook.username")
           .whereRef("bookToCollection.bookUuid", "=", "book.uuid"),
       ).as("collections"),
       jsonObjectFrom(
@@ -324,6 +323,7 @@ export function bookQuery(options?: { withManifests?: boolean }) {
           .select(["status.uuid", "status.name", "status.createdAt"])
           .innerJoin("bookToStatus", "bookToStatus.statusUuid", "status.uuid")
           .select(["bookToStatus.dirty"])
+          .whereRef("bookToStatus.username", "=", "visibleBook.username")
           .whereRef("bookToStatus.bookUuid", "=", "book.uuid"),
       ).as("status"),
       jsonObjectFrom(
@@ -335,6 +335,7 @@ export function bookQuery(options?: { withManifests?: boolean }) {
             "position.timestamp",
             "position.createdAt",
           ])
+          .whereRef("position.username", "=", "visibleBook.username")
           .whereRef("book.uuid", "=", "position.bookUuid"),
       ).as("position"),
       jsonObjectFrom(
@@ -389,25 +390,6 @@ export async function getBooks() {
   return await bookQuery().execute()
 }
 
-export async function getBooksWithAnnotations() {
-  return await bookQuery()
-    .select((eb) => [
-      jsonArrayFrom(
-        eb
-          .selectFrom("bookmark")
-          .select(["bookmark.uuid", "bookmark.locator"])
-          .whereRef("bookmark.bookUuid", "=", "book.uuid"),
-      ).as("bookmarks"),
-      jsonArrayFrom(
-        eb
-          .selectFrom("highlight")
-          .select(["highlight.uuid", "highlight.locator", "highlight.color"])
-          .whereRef("highlight.bookUuid", "=", "book.uuid"),
-      ).as("highlights"),
-    ])
-    .execute()
-}
-
 export async function getBook(uuid: UUID) {
   return (
     (await bookQuery({ withManifests: true })
@@ -444,16 +426,12 @@ export async function updateBookStatus(uuid: UUID, statusUuid: UUID) {
     .updateTable("bookToStatus")
     .set({ statusUuid, dirty: "true" })
     .where("bookUuid", "=", uuid)
+    .where("username", "=", visibleBookUsername(uuid))
     .execute()
 }
 
 export async function deleteBook(uuid: UUID) {
   await db.deleteFrom("book").where("uuid", "=", uuid).execute()
-}
-
-export async function deleteBooks(uuids: UUID[]) {
-  if (!uuids.length) return
-  await db.deleteFrom("book").where("uuid", "in", uuids).execute()
 }
 
 export async function getBookCoverShas(uuids: UUID[]) {
@@ -464,67 +442,6 @@ export async function getBookCoverShas(uuids: UUID[]) {
     .execute()
 
   return Object.fromEntries(shaRows.map((row) => [row.uuid, row]))
-}
-
-export async function detachBooksFromServer(
-  server: Omit<Server, "lastListBooksResponse">,
-  uuids: UUID[],
-) {
-  if (!uuids.length) return
-  const shasByUuid = await getBookCoverShas(uuids)
-
-  const urls = await Promise.all(
-    uuids.map(async (uuid) => {
-      const shas = shasByUuid[uuid]
-      if (!shas) return
-
-      const ebookCoverUrl = getCoverUrl(server.baseUrl, shas, "text")
-      const audiobookCoverUrl = getCoverUrl(server.baseUrl, shas, "audio")
-
-      return {
-        ebook:
-          (await Image.getCachePathAsync(ebookCoverUrl))?.replace(
-            documentDirectory!,
-            "",
-          ) ?? null,
-        audiobook:
-          (await Image.getCachePathAsync(audiobookCoverUrl))?.replace(
-            documentDirectory!,
-            "",
-          ) ?? null,
-      }
-    }),
-  )
-
-  await db
-    .updateTable("book")
-    .from(
-      uuids
-        .slice(1)
-        .reduce(
-          (qb, uuid, index) =>
-            qb.union(
-              db.selectNoFrom([
-                sql<string>`${uuid}`.as("uuid"),
-                sql<string>`${urls[index + 1]?.ebook}`.as("ebookUrl"),
-                sql<string>`${urls[index + 1]?.audiobook}`.as("audiobookUrl"),
-              ]),
-            ),
-          db.selectNoFrom([
-            sql<string>`${uuids[0]}`.as("uuid"),
-            sql<string>`${urls[0]?.ebook}`.as("ebookUrl"),
-            sql<string>`${urls[0]?.audiobook}`.as("audiobookUrl"),
-          ]),
-        )
-        .as("dataTable"),
-    )
-    .set((eb) => ({
-      serverUuid: null,
-      ebookCoverUrl: eb.ref("dataTable.ebookUrl"),
-      audiobookCoverUrl: eb.ref("dataTable.audiobookUrl"),
-    }))
-    .whereRef("book.uuid", "=", "dataTable.uuid")
-    .execute()
 }
 
 export async function deleteBooksFromServer(
@@ -561,6 +478,33 @@ export async function deleteBooksFromServer(
         ),
       )
       .execute()
+
+    // Detached books are shared device books. Keep the active account's
+    // annotations and progress available without exposing inactive accounts'.
+    const server = await tr
+      .selectFrom("server")
+      .select("username")
+      .where("uuid", "=", serverUuid)
+      .executeTakeFirstOrThrow()
+    if (server.username) {
+      const books = tr
+        .selectFrom("book")
+        .select("uuid")
+        .where("serverUuid", "=", serverUuid)
+      for (const table of [
+        "bookmark",
+        "highlight",
+        "position",
+        "bookToStatus",
+      ] as const) {
+        await tr
+          .updateTable(table)
+          .set({ username: "" })
+          .where("username", "=", server.username)
+          .where("bookUuid", "in", books)
+          .execute()
+      }
+    }
 
     await tr
       .updateTable("book")

@@ -1,0 +1,469 @@
+import { randomUUID } from "node:crypto"
+import * as fs from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { DatabaseSync, type SQLInputValue } from "node:sqlite"
+import {
+  CamelCasePlugin,
+  Kysely,
+  ParseJSONResultsPlugin,
+  SqliteDialect,
+  sql,
+} from "kysely"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+
+import type { BookWithRelations as ServerBook } from "@storyteller/web/src/database/books"
+
+import {
+  activateReaderAccount,
+  getLastListBooksResponse,
+} from "@/database/accounts"
+import {
+  createBookmark,
+  deleteBookmarks,
+  getBookBookmarks,
+} from "@/database/bookmarks"
+import { getBook, getBooks, updateBookStatus } from "@/database/books"
+import { getCollections } from "@/database/collections"
+import {
+  createHighlight,
+  deleteHighlight,
+  getBookHighlights,
+  getHighlight,
+} from "@/database/highlights"
+import {
+  getBookPosition,
+  getDownloadedPositions,
+  updateBookPosition,
+} from "@/database/positions"
+import type { DB } from "@/database/schema"
+import { deleteServer } from "@/database/servers"
+import { changeShortlist, getShelves } from "@/database/shelves"
+import { getDirtyStatuses, getStatusByName } from "@/database/statuses"
+import { migrations } from "@/migrations/migrations"
+import type { UUID } from "@/uuid"
+
+import { getLocalBookExtractedUrl } from "./persistence/files"
+import { persistServerCatalog } from "./persistence/serverCatalog"
+
+const fixture = vi.hoisted(() => ({
+  db: undefined as unknown as Kysely<DB>,
+  directory: "",
+}))
+vi.mock("@/database/db", () => ({
+  get db() {
+    return fixture.db
+  },
+}))
+vi.mock("@/uuid", () => ({ randomUUID: () => randomUUID() }))
+vi.mock("@react-native-async-storage/async-storage", () => ({
+  default: { getItem: async () => null },
+}))
+vi.mock("expo-device", () => ({ brand: null }))
+vi.mock("expo-image", () => ({ Image: { prefetch: async () => true } }))
+vi.mock("expo-secure-store", () => ({ getItemAsync: async () => "test-token" }))
+vi.mock("./serverApi", () => ({
+  getCoverUrl: () => "https://books.example/cover",
+}))
+vi.mock("@/legacy/persistence/books", () => ({ readBookIds: async () => [] }))
+vi.mock("@/legacy/persistence/files", () => ({}))
+vi.mock("@/legacy/persistence/preferences", () => ({
+  readGlobalPreferences: async () => null,
+}))
+vi.mock("@/modules/readium", () => ({}))
+vi.mock("@/logger", () => ({ logger: { debug() {} } }))
+vi.mock("./persistence/fonts", () => ({
+  listCustomFontUrls: async () => [],
+  parseCustomFont: () => undefined,
+}))
+vi.mock("expo-file-system/legacy", () => ({
+  get documentDirectory() {
+    return `${fixture.directory}/`
+  },
+  deleteAsync(path: string) {
+    return fs.promises.rm(path, { recursive: true, force: true })
+  },
+}))
+vi.mock("expo-file-system", () => {
+  class Directory {
+    constructor(private path: string) {}
+    get exists() {
+      return fs.existsSync(this.path)
+    }
+    get parentDirectory() {
+      return new Directory(dirname(this.path))
+    }
+    list() {
+      return fs.readdirSync(this.path)
+    }
+    delete() {
+      fs.rmdirSync(this.path)
+    }
+  }
+  class File {
+    constructor(private path: string) {}
+    get parentDirectory() {
+      return new Directory(dirname(this.path))
+    }
+  }
+  return { Directory, File }
+})
+
+const id = (suffix: number): UUID =>
+  `00000000-0000-0000-0000-${String(suffix).padStart(12, "0")}`
+const david = { serverUuid: id(1), username: "David" }
+const ashley = { ...david, username: "Ashley" }
+const privateBook = id(2)
+const sharedBook = id(3)
+const localBook = id(4)
+const orphanBook = id(5)
+const marker = id(6)
+const highlight = id(7)
+const localMarker = id(8)
+const date = "2026-01-01 00:00:00"
+const scope = "1795000000002_scope_reader_accounts"
+const locator = (href: string) =>
+  JSON.stringify({
+    href,
+    type: "application/xhtml+xml",
+    locations: { progression: 0.3 },
+  })
+
+function sqliteParams(parameters: readonly unknown[]) {
+  return parameters.map((value) =>
+    typeof value === "boolean" ? Number(value) : (value as SQLInputValue),
+  )
+}
+
+function migrateReaderAccounts() {
+  return fixture.db
+    .transaction()
+    .execute((tr) => migrations[scope].up(tr as unknown as Kysely<unknown>))
+}
+
+beforeEach(async () => {
+  vi.stubGlobal("__DEV__", false)
+  const sqlite = new DatabaseSync(":memory:")
+  fixture.directory = fs.mkdtempSync(join(tmpdir(), "storyteller-accounts-"))
+  fixture.db = new Kysely<DB>({
+    dialect: new SqliteDialect({
+      database: {
+        close: () => sqlite.close(),
+        prepare(query) {
+          const stmt = sqlite.prepare(query)
+          return {
+            reader: stmt.columns().length > 0,
+            all: (parameters) => stmt.all(...sqliteParams(parameters)),
+            run: (parameters) => stmt.run(...sqliteParams(parameters)),
+            iterate: (parameters) => stmt.iterate(...sqliteParams(parameters)),
+          }
+        },
+      },
+    }),
+    plugins: [
+      new CamelCasePlugin(),
+      new ParseJSONResultsPlugin({ objectStrategy: "create" }),
+    ],
+  })
+  for (const [name, migration] of Object.entries(migrations)) {
+    if (name !== scope) await migration.up(fixture.db as never)
+  }
+  await sql`INSERT INTO server(uuid, base_url, username) VALUES (${david.serverUuid}, 'https://books.example', 'David')`.execute(
+    fixture.db,
+  )
+  await sql`INSERT INTO book (uuid, title) VALUES (${localBook}, 'Device book')`.execute(
+    fixture.db,
+  )
+})
+
+afterEach(async () => {
+  vi.unstubAllGlobals()
+  await fixture.db.destroy()
+  fs.rmSync(fixture.directory, { recursive: true, force: true })
+})
+
+function book(
+  uuid: UUID,
+  collection?: { uuid: UUID; name: string },
+): ServerBook {
+  return {
+    uuid,
+    title: uuid,
+    id: null,
+    subtitle: null,
+    description: null,
+    publicationDate: null,
+    rating: null,
+    language: null,
+    alignedAt: null,
+    alignedByStorytellerVersion: null,
+    alignedWith: null,
+    createdAt: date,
+    updatedAt: date,
+    status: null,
+    position: null,
+    authors: [],
+    narrators: [],
+    creators: [],
+    series: [],
+    tags: [],
+    collections: collection
+      ? [
+          {
+            ...collection,
+            description: null,
+            public: false,
+            createdAt: date,
+            updatedAt: date,
+          },
+        ]
+      : [],
+    ebook: null,
+    audiobook: null,
+    readaloud: null,
+  } as unknown as ServerBook
+}
+
+async function sync(account: typeof david, books: ServerBook[]) {
+  await persistServerCatalog(account, books)
+}
+
+const titles = async () => (await getBooks()).map(({ uuid }) => uuid).sort()
+
+async function expectPersonalState(bookUuid: UUID, href: string) {
+  expect(
+    (await getBookBookmarks(bookUuid)).map((bookmark) => bookmark.uuid),
+  ).toEqual([marker])
+  expect((await getBookHighlights(bookUuid)).map((row) => row.uuid)).toEqual([
+    highlight,
+  ])
+  expect((await getBookPosition(bookUuid))?.locator.href).toBe(href)
+  expect((await getBook(bookUuid))?.position?.locator.href).toBe(href)
+}
+
+test("switching accounts hides unreadable books and account state without discarding shared downloads", async () => {
+  await migrateReaderAccounts()
+  const davidBooks = [
+    book(privateBook),
+    book(sharedBook, { uuid: id(11), name: "David's collection" }),
+  ]
+  await sync(david, davidBooks)
+  expect(await titles()).toEqual([privateBook, sharedBook, localBook])
+  await fixture.db
+    .insertInto("readaloud")
+    .values({
+      bookUuid: sharedBook,
+      uuid: id(9),
+      status: "ALIGNED",
+      downloadStatus: "DOWNLOADED",
+    })
+    .execute()
+  await createBookmark({
+    bookUuid: sharedBook,
+    uuid: marker,
+    locator: locator("david"),
+  })
+  await createHighlight({
+    bookUuid: sharedBook,
+    uuid: highlight,
+    color: "yellow",
+    locator: locator("david"),
+  })
+  await updateBookPosition(sharedBook, {
+    locator: locator("david"),
+    timestamp: 200,
+  })
+  await updateBookPosition(privateBook, {
+    locator: locator("private"),
+    timestamp: 200,
+  })
+  await createBookmark({
+    bookUuid: localBook,
+    uuid: localMarker,
+    locator: locator("local"),
+  })
+  await updateBookStatus(sharedBook, (await getStatusByName("Reading")).uuid)
+  await changeShortlist({ ...david, bookUuid: sharedBook, change: "add" })
+
+  await activateReaderAccount(ashley)
+  expect(await getLastListBooksResponse(ashley)).toBeNull()
+  expect(await persistServerCatalog(david, [])).toBe(false)
+  expect(await titles()).toEqual([localBook])
+  await sync(ashley, [
+    book(sharedBook, { uuid: id(12), name: "Ashley's collection" }),
+  ])
+  expect(await titles()).toEqual([sharedBook, localBook])
+  expect(await getBook(privateBook)).toBeNull()
+  expect((await getBook(sharedBook))?.readaloud?.downloadStatus).toBe(
+    "DOWNLOADED",
+  )
+  expect(
+    (await getBook(sharedBook))?.collections.map(({ name }) => name),
+  ).toEqual(["Ashley's collection"])
+  expect((await getCollections()).map(({ name }) => name)).toEqual([
+    "Ashley's collection",
+  ])
+  expect((await getBook(sharedBook))?.status?.name).toBe("To read")
+  expect(await getDirtyStatuses()).toEqual([])
+  expect(await getShelves()).toEqual([])
+  expect(await getDownloadedPositions()).toEqual([])
+  expect(await getBookBookmarks(sharedBook)).toEqual([])
+  expect(await getBookHighlights(sharedBook)).toEqual([])
+  expect(await getHighlight(highlight)).toBeNull()
+  expect(await getBookPosition(sharedBook)).toBeUndefined()
+  expect((await getBookBookmarks(localBook)).map(({ uuid }) => uuid)).toEqual([
+    localMarker,
+  ])
+  await deleteBookmarks(sharedBook, [marker])
+  await deleteHighlight(highlight)
+  await updateBookPosition(sharedBook, {
+    locator: locator("ashley"),
+    timestamp: 100,
+  })
+  expect(
+    (await getDownloadedPositions()).map(({ locator }) => locator.href),
+  ).toEqual(["ashley"])
+
+  await activateReaderAccount(david)
+  expect(
+    (await getLastListBooksResponse(david))?.map(({ uuid }) => uuid),
+  ).toEqual([privateBook, sharedBook])
+  await sync(david, davidBooks)
+  expect(await titles()).toEqual([privateBook, sharedBook, localBook])
+  expect((await getBook(sharedBook))?.status?.name).toBe("Reading")
+  expect((await getCollections()).map(({ name }) => name)).toEqual([
+    "David's collection",
+  ])
+  expect((await getShelves())[0]?.bookUuids).toEqual([sharedBook])
+  expect((await getBook(sharedBook))?.readaloud?.downloadStatus).toBe(
+    "DOWNLOADED",
+  )
+  await expectPersonalState(sharedBook, "david")
+  await sync(david, [davidBooks[1]!])
+  expect(await getBook(privateBook)).toBeNull()
+  expect(
+    await fixture.db
+      .selectFrom("book")
+      .select("uuid")
+      .where("uuid", "=", privateBook)
+      .executeTakeFirst(),
+  ).toEqual({ uuid: privateBook })
+})
+
+test("an unannotated download is deleted only after the last account stops listing it", async () => {
+  await migrateReaderAccounts()
+  await sync(david, [book(orphanBook)])
+  await fixture.db
+    .insertInto("ebook")
+    .values({
+      bookUuid: orphanBook,
+      uuid: id(10),
+      downloadStatus: "DOWNLOADED",
+    })
+    .execute()
+  const file = join(
+    getLocalBookExtractedUrl(orphanBook, "ebook"),
+    "chapter.xhtml",
+  )
+  fs.mkdirSync(dirname(file), { recursive: true })
+  fs.writeFileSync(file, "a shared download")
+
+  await activateReaderAccount(ashley)
+  await sync(ashley, [book(orphanBook)])
+  await activateReaderAccount(david)
+  await sync(david, [])
+  expect(await getBook(orphanBook)).toBeNull()
+  expect(fs.readFileSync(file, "utf8")).toBe("a shared download")
+  await activateReaderAccount(ashley)
+  expect((await getBook(orphanBook))?.ebook?.downloadStatus).toBe("DOWNLOADED")
+  await sync(ashley, [])
+  expect(await titles()).toEqual([localBook])
+  expect(
+    await fixture.db
+      .selectFrom("book")
+      .select("uuid")
+      .where("uuid", "=", orphanBook)
+      .executeTakeFirst(),
+  ).toBeUndefined()
+  expect(fs.existsSync(file)).toBe(false)
+})
+
+test("the migration gives existing server reading data to its signed-in user and keeps local reading data shared", async () => {
+  const db = fixture.db
+  await sql`INSERT INTO book (uuid, title, server_uuid) VALUES (${privateBook}, 'Migrated', ${david.serverUuid})`.execute(
+    db,
+  )
+  await sql`UPDATE server SET last_list_books_response = ${JSON.stringify([{ uuid: privateBook }])}`.execute(
+    db,
+  )
+  await sql`INSERT INTO bookmark (uuid, book_uuid, locator) VALUES (${marker}, ${privateBook}, ${locator("old")}), (${localMarker}, ${localBook}, ${locator("local")})`.execute(
+    db,
+  )
+  await sql`INSERT INTO highlight (uuid, book_uuid, locator, color) VALUES (${highlight}, ${privateBook}, ${locator("old")}, 'yellow')`.execute(
+    db,
+  )
+  await sql`INSERT INTO position (uuid, book_uuid, locator, timestamp) VALUES (${id(13)}, ${privateBook}, ${locator("old")}, 10)`.execute(
+    db,
+  )
+  await sql`INSERT INTO book_to_status (uuid, book_uuid, status_uuid, dirty) VALUES (${id(14)}, ${privateBook}, ${(await getStatusByName("Read")).uuid}, 'true')`.execute(
+    db,
+  )
+  await migrateReaderAccounts()
+  await expectPersonalState(privateBook, "old")
+  expect((await getBook(privateBook))?.status?.name).toBe("Read")
+  expect(await getLastListBooksResponse(david)).toBeNull()
+
+  await activateReaderAccount(ashley)
+  await sync(ashley, [book(privateBook)])
+  expect(await getBookHighlights(privateBook)).toEqual([])
+  expect(await getBookPosition(privateBook)).toBeUndefined()
+  expect((await getBook(privateBook))?.status?.name).toBe("To read")
+  expect((await getBookBookmarks(localBook))[0]?.username).toBe("")
+  await activateReaderAccount(david)
+  await expectPersonalState(privateBook, "old")
+})
+
+test("server removal detaches downloads without publishing the inactive reader's annotations", async () => {
+  await migrateReaderAccounts()
+  await sync(david, [book(privateBook), book(sharedBook)])
+  await fixture.db
+    .insertInto("ebook")
+    .values({
+      bookUuid: sharedBook,
+      uuid: id(10),
+      downloadStatus: "DOWNLOADED",
+    })
+    .execute()
+  await createBookmark({
+    bookUuid: sharedBook,
+    uuid: marker,
+    locator: locator("david"),
+  })
+  await updateBookPosition(sharedBook, {
+    locator: locator("david"),
+    timestamp: 200,
+  })
+
+  await activateReaderAccount(ashley)
+  await sync(ashley, [book(sharedBook)])
+  await createBookmark({
+    bookUuid: sharedBook,
+    uuid: localMarker,
+    locator: locator("ashley"),
+  })
+  await updateBookPosition(sharedBook, {
+    locator: locator("ashley"),
+    timestamp: 100,
+  })
+
+  expect((await deleteServer(david.serverUuid)).downloadedBooks).toEqual([
+    sharedBook,
+  ])
+  expect(await titles()).toEqual([sharedBook, localBook])
+  expect((await getBook(sharedBook))?.serverUuid).toBeNull()
+  expect((await getBook(sharedBook))?.ebook?.downloadStatus).toBe("DOWNLOADED")
+  expect((await getBookPosition(sharedBook))?.locator.href).toBe("ashley")
+  expect((await getBookBookmarks(sharedBook)).map(({ uuid }) => uuid)).toEqual([
+    localMarker,
+  ])
+})

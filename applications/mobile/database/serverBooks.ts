@@ -2,7 +2,6 @@ import { type Insertable, sql } from "kysely"
 
 import { type BookWithRelations as ServerBook } from "@storyteller/web/src/database/books"
 
-import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { type UUID, randomUUID } from "@/uuid"
 
 import {
@@ -15,8 +14,8 @@ import {
   type NewBookToTag,
   type NewEbook,
   type NewReadaloud,
-  getBook,
 } from "./books"
+import { type ReaderAccount } from "./accounts"
 import { type CollectionUpdate, type NewCollection } from "./collections"
 import { type NewCreator } from "./creators"
 import { db } from "./db"
@@ -27,8 +26,7 @@ import { type NewTag } from "./tags"
 
 export async function upsertServerBooks(
   serverBooks: ServerBook[],
-  serverUuid: UUID,
-  isReadaloudDownloaded?: boolean,
+  { serverUuid, username }: ReaderAccount,
 ) {
   if (!serverBooks.length) return
 
@@ -76,17 +74,8 @@ export async function upsertServerBooks(
       .select(["uuid", "name", "isDefault"])
       .execute()
 
-    const existingPositions = await tr
-      .selectFrom("position")
-      .select(["timestamp", "bookUuid"])
-      .execute()
-
-    const existingPositionMap = new Map(
-      existingPositions.map((p) => [p.bookUuid, p.timestamp]),
-    )
-
     const statusMap = new Map(statuses.map((s) => [s.name, s.uuid]))
-    const defaultStatus = statuses.find((s) => s.isDefault)!
+    const defaultStatus = statuses.find((s) => s.name === "To read")!
 
     const booksToInsert: NewBook[] = []
     const bookToStatusRecords: NewBookToStatus[] = []
@@ -133,25 +122,19 @@ export async function upsertServerBooks(
 
       bookToStatusRecords.push({
         uuid: randomUUID(),
+        username,
         bookUuid: serverBook.uuid,
         statusUuid: statusUuid,
       })
 
       if (serverBook.position) {
-        const existingPositionTimestamp = existingPositionMap.get(
-          serverBook.uuid,
-        )
-        if (
-          !existingPositionTimestamp ||
-          serverBook.position.timestamp > existingPositionTimestamp
-        ) {
-          positionsToInsert.push({
-            uuid: serverBook.position.uuid,
-            bookUuid: serverBook.uuid,
-            locator: JSON.stringify(serverBook.position.locator),
-            timestamp: serverBook.position.timestamp,
-          })
-        }
+        positionsToInsert.push({
+          uuid: randomUUID(),
+          bookUuid: serverBook.uuid,
+          username,
+          locator: JSON.stringify(serverBook.position.locator),
+          timestamp: serverBook.position.timestamp,
+        })
       }
 
       if (serverBook.ebook) {
@@ -173,7 +156,6 @@ export async function upsertServerBooks(
           uuid: serverBook.readaloud.uuid,
           bookUuid: serverBook.uuid,
           status: serverBook.readaloud.status,
-          ...(isReadaloudDownloaded && { downloadStatus: "DOWNLOADED" }),
         })
       }
 
@@ -256,6 +238,7 @@ export async function upsertServerBooks(
           }
           bookToCollectionRecords.push({
             uuid: randomUUID(),
+            username,
             bookUuid: serverBook.uuid,
             collectionUuid: existingUuid,
           })
@@ -272,6 +255,7 @@ export async function upsertServerBooks(
 
           bookToCollectionRecords.push({
             uuid: randomUUID(),
+            username,
             bookUuid: serverBook.uuid,
             collectionUuid: collection.uuid,
           })
@@ -435,10 +419,12 @@ export async function upsertServerBooks(
           .insertInto("bookToStatus")
           .values(chunk)
           .onConflict((oc) =>
-            oc.column("bookUuid").doUpdateSet((eb) => ({
-              dirty: "false",
-              statusUuid: eb.ref("excluded.statusUuid"),
-            })),
+            oc
+              .columns(["bookUuid", "username"])
+              .doUpdateSet((eb) => ({
+                statusUuid: eb.ref("excluded.statusUuid"),
+              }))
+              .where("bookToStatus.dirty", "=", "false"),
           )
           .execute()
       }
@@ -451,10 +437,13 @@ export async function upsertServerBooks(
           .insertInto("position")
           .values(chunk as unknown as Insertable<DB["position"]>[])
           .onConflict((oc) =>
-            oc.column("bookUuid").doUpdateSet((eb) => ({
-              locator: eb.ref("excluded.locator"),
-              timestamp: eb.ref("excluded.timestamp"),
-            })),
+            oc
+              .columns(["bookUuid", "username"])
+              .doUpdateSet((eb) => ({
+                locator: eb.ref("excluded.locator"),
+                timestamp: eb.ref("excluded.timestamp"),
+              }))
+              .whereRef("excluded.timestamp", ">", "position.timestamp"),
           )
           .execute()
       }
@@ -513,6 +502,7 @@ export async function upsertServerBooks(
       await tr
         .deleteFrom("bookToCollection")
         .where("bookUuid", "in", chunk)
+        .where("username", "=", username)
         .execute()
       await tr.deleteFrom("bookToTag").where("bookUuid", "in", chunk).execute()
     }
@@ -556,7 +546,7 @@ export async function upsertServerBooks(
           .insertInto("bookToCollection")
           .values(chunk)
           .onConflict((oc) =>
-            oc.column("bookUuid").column("collectionUuid").doNothing(),
+            oc.columns(["bookUuid", "username", "collectionUuid"]).doNothing(),
           )
           .execute()
       }
@@ -592,358 +582,109 @@ function partitionByLength<T>(input: T[], length: number): [T[], ...T[][]] {
   )
 }
 
-export async function createBookFromServer(
-  serverUuid: UUID,
-  serverBook: ServerBook,
-  isReadaloudDownloaded?: boolean,
+export function getLegacyBooks(serverUuid: UUID) {
+  return db
+    .selectFrom("book")
+    .select(["uuid", "id"])
+    .where("serverUpdatedAt", "is", null)
+    .where("id", "is not", null)
+    .where((eb) =>
+      eb.or([eb("serverUuid", "=", serverUuid), eb("serverUuid", "is", null)]),
+    )
+    .execute()
+}
+
+export async function moveLegacyBookData(
+  oldUuid: UUID,
+  bookUuid: UUID,
+  username: string,
 ) {
   await db.transaction().execute(async (tr) => {
-    const status =
-      (await tr
-        .selectFrom("status")
-        .select("uuid")
-        .where("name", "=", serverBook.status?.name ?? "To read")
-        .executeTakeFirst()) ??
-      (await tr
-        .selectFrom("status")
-        .select("uuid")
-        .where("isDefault", "=", "true")
-        .executeTakeFirstOrThrow())
-
-    await tr
-      .insertInto("book")
-      .values({
-        uuid: serverBook.uuid,
-        id: serverBook.id,
-        title: serverBook.title,
-        subtitle: serverBook.subtitle,
-        serverUuid: serverUuid,
-        description: serverBook.description,
-        publicationDate: serverBook.publicationDate,
-        rating: serverBook.rating,
-        language: serverBook.language,
-        alignedAt: serverBook.alignedAt,
-        alignedByStorytellerVersion: serverBook.alignedByStorytellerVersion,
-        alignedWith: serverBook.alignedWith,
-        textCoverSha256:
-          serverBook.ebook?.cover?.sha256 ??
-          serverBook.readaloud?.cover?.sha256 ??
-          null,
-        audioCoverSha256: serverBook.audiobook?.cover?.sha256 ?? null,
-        serverUpdatedAt: serverBook.updatedAt,
-        createdAt: serverBook.createdAt,
-      })
+    // Legacy imported books can have an unassigned row. The first account
+    // that receives its replacement owns the old reading activity.
+    for (const table of ["bookmark", "highlight"] as const) {
+      await tr
+        .updateTable(table)
+        .set((eb) => ({
+          bookUuid,
+          username: eb
+            .case()
+            .when("username", "=", "")
+            .then(username)
+            .else(eb.ref("username"))
+            .end(),
+        }))
+        .where("bookUuid", "=", oldUuid)
+        .execute()
+    }
+    const positions = await tr
+      .selectFrom("position")
+      .selectAll()
+      .where("bookUuid", "=", oldUuid)
       .execute()
-
-    await tr
-      .insertInto("bookToStatus")
-      .values({
-        uuid: randomUUID(),
-        bookUuid: serverBook.uuid,
-        statusUuid: status.uuid,
-      })
-      .execute()
-
-    if (serverBook.position) {
+    for (const position of positions) {
       await tr
         .insertInto("position")
         .values({
-          uuid: serverBook.position.uuid,
-          bookUuid: serverBook.uuid,
+          ...position,
+          uuid: randomUUID(),
+          bookUuid,
+          username: position.username || username,
           locator: JSON.stringify(
-            serverBook.position.locator,
-          ) as unknown as ReadiumLocator,
-          timestamp: serverBook.position.timestamp,
+            position.locator,
+          ) as unknown as DB["position"]["locator"],
         })
+        .onConflict((oc) =>
+          oc
+            .columns(["bookUuid", "username"])
+            .doUpdateSet((eb) => ({
+              locator: eb.ref("excluded.locator"),
+              timestamp: eb.ref("excluded.timestamp"),
+            }))
+            .whereRef("excluded.timestamp", ">", "position.timestamp"),
+        )
         .execute()
     }
-
-    if (serverBook.ebook) {
-      await tr
-        .insertInto("ebook")
-        .values({ uuid: serverBook.ebook.uuid, bookUuid: serverBook.uuid })
-        .execute()
-    }
-
-    if (serverBook.audiobook) {
-      await tr
-        .insertInto("audiobook")
-        .values({ uuid: serverBook.audiobook.uuid, bookUuid: serverBook.uuid })
-        .execute()
-    }
-
-    if (serverBook.readaloud) {
-      await tr
-        .insertInto("readaloud")
-        .values({
-          uuid: serverBook.readaloud.uuid,
-          bookUuid: serverBook.uuid,
-          status: serverBook.readaloud.status,
-          ...(isReadaloudDownloaded && { downloadStatus: "DOWNLOADED" }),
-        })
-        .execute()
-    }
-
-    for (const creator of [
-      ...serverBook.authors,
-      ...serverBook.narrators,
-      ...serverBook.creators,
-    ]) {
-      const existing = await tr
-        .selectFrom("creator")
-        .select("uuid")
-        .where("name", "=", creator.name)
-        .where("serverUuid", "=", serverUuid)
-        .executeTakeFirst()
-
-      if (existing) {
-        const bookToCreators = await tr
-          .selectFrom("bookToCreator")
-          .selectAll()
-          .where("creatorUuid", "=", existing.uuid)
-          .execute()
-        await tr
-          .deleteFrom("bookToCreator")
-          .where("creatorUuid", "=", existing.uuid)
-          .execute()
-
-        await tr
-          .updateTable("creator")
-          .set({
-            uuid: creator.uuid,
-            fileAs: creator.fileAs,
-          })
-          .where("uuid", "=", existing.uuid)
-          .execute()
-
-        for (const bookToCreator of bookToCreators) {
-          await tr
-            .insertInto("bookToCreator")
-            .values({
-              ...bookToCreator,
-              creatorUuid: creator.uuid,
-            })
-            .execute()
-        }
-      } else {
-        await tr
-          .insertInto("creator")
-          .values({
-            uuid: creator.uuid,
-            name: creator.name,
-            fileAs: creator.fileAs,
-            serverUuid,
-          })
-          .execute()
-      }
-    }
-
-    for (const author of serverBook.authors) {
-      await tr
-        .insertInto("bookToCreator")
-        .values({
-          uuid: randomUUID(),
-          bookUuid: serverBook.uuid,
-          creatorUuid: author.uuid,
-          role: "aut",
-        })
-        .execute()
-    }
-
-    for (const narrator of serverBook.narrators) {
-      await tr
-        .insertInto("bookToCreator")
-        .values({
-          uuid: randomUUID(),
-          bookUuid: serverBook.uuid,
-          creatorUuid: narrator.uuid,
-          role: "nrt",
-        })
-        .execute()
-    }
-
-    for (const creator of serverBook.creators) {
-      await tr
-        .insertInto("bookToCreator")
-        .values({
-          uuid: randomUUID(),
-          bookUuid: serverBook.uuid,
-          creatorUuid: creator.uuid,
-          role: creator.role,
-        })
-        .execute()
-    }
-
-    for (const series of serverBook.series) {
-      const existing = await tr
-        .selectFrom("series")
-        .select("uuid")
-        .where("name", "=", series.name)
-        .where("serverUuid", "=", serverUuid)
-        .executeTakeFirst()
-
-      if (existing) {
-        await tr
-          .updateTable("series")
-          .set({
-            uuid: series.uuid,
-          })
-          .where("uuid", "=", existing.uuid)
-          .execute()
-      } else {
-        await tr
-          .insertInto("series")
-          .values({
-            uuid: series.uuid,
-            name: series.name,
-            serverUuid,
-          })
-          .execute()
-      }
-
-      await tr
-        .insertInto("bookToSeries")
-        .values({
-          uuid: randomUUID(),
-          bookUuid: serverBook.uuid,
-          seriesUuid: series.uuid,
-          featured: series.featured ? "true" : "false",
-          position: series.position,
-        })
-        .execute()
-    }
-
-    for (const collection of serverBook.collections) {
-      const existing = await tr
-        .selectFrom("collection")
-        .select("uuid")
-        .where("name", "=", collection.name)
-        .where("serverUuid", "=", serverUuid)
-        .executeTakeFirst()
-
-      if (existing) {
-        await tr
-          .updateTable("collection")
-          .set({
-            uuid: collection.uuid,
-            description: collection.description,
-            public: collection.public ? "true" : "false",
-          })
-          .where("uuid", "=", existing.uuid)
-          .execute()
-      } else {
-        await tr
-          .insertInto("collection")
-          .values({
-            uuid: collection.uuid,
-            name: collection.name,
-            description: collection.description,
-            public: collection.public ? "true" : "false",
-            serverUuid,
-          })
-          .execute()
-      }
-
-      await tr
-        .insertInto("bookToCollection")
-        .values({
-          uuid: randomUUID(),
-          bookUuid: serverBook.uuid,
-          collectionUuid: collection.uuid,
-        })
-        .execute()
-    }
-
-    for (const tag of serverBook.tags) {
-      const existing = await tr
-        .selectFrom("tag")
-        .select("uuid")
-        .where("name", "=", tag.name)
-        .where("serverUuid", "=", serverUuid)
-        .executeTakeFirst()
-
-      if (existing) {
-        await tr
-          .updateTable("tag")
-          .set({
-            uuid: tag.uuid,
-          })
-          .where("uuid", "=", existing.uuid)
-          .execute()
-      } else {
-        await tr
-          .insertInto("tag")
-          .values({
-            uuid: tag.uuid,
-            name: tag.name,
-            serverUuid,
-          })
-          .execute()
-      }
-
-      await tr
-        .insertInto("bookToTag")
-        .values({
-          uuid: randomUUID(),
-          bookUuid: serverBook.uuid,
-          tagUuid: tag.uuid,
-        })
-        .execute()
-    }
-  })
-
-  return await getBook(serverBook.uuid)
-}
-
-export async function trimDeletedServerBooks(
-  serverBooks: ServerBook[],
-  serverUuid: UUID,
-) {
-  const allCreatorUuids = Array.from(
-    new Set(
-      serverBooks.flatMap((book) => [
-        ...book.creators.map((creator) => creator.uuid),
-        ...book.authors.map((author) => author.uuid),
-        ...book.narrators.map((narrator) => narrator.uuid),
-      ]),
-    ),
-  )
-  const allSeriesUuids = Array.from(
-    new Set(
-      serverBooks.flatMap((book) => book.series.map((series) => series.uuid)),
-    ),
-  )
-  const allCollectionUuids = Array.from(
-    new Set(
-      serverBooks.flatMap((book) =>
-        book.collections.map((collection) => collection.uuid),
-      ),
-    ),
-  )
-  const allTagUuids = Array.from(
-    new Set(serverBooks.flatMap((book) => book.tags.map((tag) => tag.uuid))),
-  )
-
-  await db.transaction().execute(async (tr) => {
     await tr
-      .deleteFrom("creator")
-      .where("uuid", "not in", allCreatorUuids)
-      .where("serverUuid", "=", serverUuid)
+      .updateTable("bookPreferences")
+      .set({ bookUuid })
+      .where("bookUuid", "=", oldUuid)
       .execute()
-    await tr
-      .deleteFrom("series")
-      .where("uuid", "not in", allSeriesUuids)
-      .where("serverUuid", "=", serverUuid)
+    const statuses = await tr
+      .selectFrom("bookToStatus")
+      .selectAll()
+      .where("bookUuid", "=", oldUuid)
       .execute()
-    await tr
-      .deleteFrom("collection")
-      .where("uuid", "not in", allCollectionUuids)
-      .where("serverUuid", "=", serverUuid)
-      .execute()
-    await tr
-      .deleteFrom("tag")
-      .where("uuid", "not in", allTagUuids)
-      .where("serverUuid", "=", serverUuid)
-      .execute()
+    for (const status of statuses) {
+      await tr
+        .insertInto("bookToStatus")
+        .values({
+          ...status,
+          uuid: randomUUID(),
+          bookUuid,
+          username: status.username || username,
+        })
+        .onConflict((oc) =>
+          oc.columns(["bookUuid", "username"]).doUpdateSet({
+            statusUuid: status.statusUuid,
+            dirty: status.dirty,
+          }),
+        )
+        .execute()
+    }
+    for (const [format, cache] of [
+      ["ebook", "manifest, positions"],
+      ["audiobook", "manifest"],
+      ["readaloud", "audio_manifest, epub_manifest, positions, clips"],
+    ] as const) {
+      const table = sql.table(format)
+      const fields = sql.raw(`download_status, download_progress, ${cache}`)
+      await sql`UPDATE ${table} SET (${fields}) = (
+        SELECT ${fields} FROM ${table} WHERE book_uuid = ${oldUuid}
+      ) WHERE book_uuid = ${bookUuid} AND EXISTS (
+        SELECT 1 FROM ${table} WHERE book_uuid = ${oldUuid}
+      )`.execute(tr)
+    }
+    await tr.deleteFrom("book").where("uuid", "=", oldUuid).execute()
   })
 }

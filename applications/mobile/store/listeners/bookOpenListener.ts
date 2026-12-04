@@ -1,6 +1,7 @@
 import { File } from "expo-file-system"
 
 import { db } from "@/database/db"
+import { initializeBookPosition } from "@/database/positions"
 import { describeError } from "@/describeError"
 import { logger } from "@/logger"
 import {
@@ -25,8 +26,6 @@ import { getLocalBookExtractedUrl } from "@/store/persistence/files"
 import { getPlaybackRateFromAudioPreferences } from "@/store/selectors/bookshelfSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 import { generateTracks } from "@/store/tracks"
-import { randomUUID } from "@/uuid"
-
 import { startAppListening } from "./listenerMiddleware"
 
 startAppListening({
@@ -101,23 +100,23 @@ startAppListening({
         const manifestText = await manifestFile.text()
         const manifest = JSON.parse(manifestText) as ReadiumManifest
 
-        await db
-          .insertInto("position")
-          .values({
-            uuid: randomUUID(),
-            bookUuid,
-            locator: JSON.stringify({
-              href: manifest.readingOrder[0]!.href,
-              type: manifest.readingOrder[0]!.type,
-              locations: {
-                fragments: ["t=0"],
-                progression: 0,
-                totalProgression: 0,
-              },
-            }) as unknown as ReadiumLocator,
-            timestamp: Date.now(),
-          })
-          .execute()
+        if (
+          listenerApi.getState().bookshelf.currentlyPlayingBookUuid !== bookUuid
+        )
+          return
+        await initializeBookPosition(
+          bookUuid,
+          JSON.stringify({
+            href: manifest.readingOrder[0]!.href,
+            type: manifest.readingOrder[0]!.type,
+            locations: {
+              fragments: ["t=0"],
+              progression: 0,
+              totalProgression: 0,
+            },
+          }),
+          Date.now(),
+        )
       }
     } else {
       logger.debug("Opening Readium publication")
@@ -169,20 +168,20 @@ startAppListening({
           )
           .unwrap()
 
-        await db
-          .insertInto("position")
-          .values({
-            uuid: randomUUID(),
-            bookUuid,
-            locator: JSON.stringify(
-              positions![0]!,
-            ) as unknown as ReadiumLocator,
-            timestamp: Date.now(),
-          })
-          .execute()
+        if (
+          listenerApi.getState().bookshelf.currentlyPlayingBookUuid !== bookUuid
+        )
+          return
+        await initializeBookPosition(
+          bookUuid,
+          JSON.stringify(positions![0]!),
+          Date.now(),
+        )
       }
     }
 
+    if (listenerApi.getState().bookshelf.currentlyPlayingBookUuid !== bookUuid)
+      return
     listenerApi.throwIfCancelled()
 
     let positions: ReadiumLocator[] | null = null
@@ -234,7 +233,7 @@ startAppListening({
       .dispatch(
         localApi.endpoints.getBook.initiate(
           { uuid: bookUuid },
-          { subscribe: false },
+          { subscribe: false, forceRefetch: true },
         ),
       )
       .unwrap()
@@ -287,6 +286,10 @@ startAppListening({
         .unwrap()
 
       listenerApi.throwIfCancelled()
+      if (
+        listenerApi.getState().bookshelf.currentlyPlayingBookUuid !== bookUuid
+      )
+        return
 
       const playerSpeed = getPlaybackRateFromAudioPreferences(
         bookPreferences.audio,

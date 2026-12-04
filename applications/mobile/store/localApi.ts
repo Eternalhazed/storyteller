@@ -5,6 +5,7 @@ import { current } from "immer"
 
 import { type Xray } from "@storyteller/xray/view"
 
+import { withServerSession } from "@/auth/serverSession"
 import { type HighlightTint } from "@/colors"
 import {
   getBookPreferences,
@@ -64,7 +65,7 @@ import {
   getServers,
 } from "@/database/servers"
 import { type Shelf, changeShortlist, getShelves } from "@/database/shelves"
-import { type Status, getStatus, getStatuses } from "@/database/statuses"
+import { type Status, getStatuses } from "@/database/statuses"
 import { type Tag, getTag } from "@/database/tags"
 import { deepEquals } from "@/deepEquals"
 import {
@@ -79,6 +80,7 @@ import {
   applyShortlistChange,
   getShortlists,
 } from "./shortlist"
+import type { RootState } from "./appState"
 import { deleteLocalBookFiles } from "./persistence/files"
 import {
   readLocalBookXray,
@@ -126,7 +128,14 @@ export const localApi = createApi({
           return { error: String(error) }
         }
       },
-      onQueryStarted({ bookUuid, serverUuid, change }, { dispatch }) {
+      onQueryStarted({ bookUuid, serverUuid, change }, { dispatch, getState }) {
+        const servers = localApi.endpoints.listServers.select()(
+          getState() as RootState,
+        ).data
+        const username = servers?.find(
+          (server) => server.uuid === serverUuid,
+        )?.username
+        if (!username) return
         dispatch(
           localApi.util.updateQueryData("listShelves", undefined, (draft) => {
             const shortlist = getShortlists(draft).find(
@@ -145,6 +154,7 @@ export const localApi = createApi({
                 uuid: randomUUID(),
                 remoteUuid: null,
                 serverUuid,
+                username,
                 name: "Shortlist",
                 kind: "manual",
                 position:
@@ -200,6 +210,10 @@ export const localApi = createApi({
             {
               table: "book",
             },
+            { table: "server" },
+            { table: "account_book" },
+            { table: "book_to_status" },
+            { table: "book_to_collection" },
             {
               table: "creator",
             },
@@ -640,47 +654,29 @@ export const localApi = createApi({
         await updateBookStatus(bookUuid, statusUuid)
         return { data: null }
       },
-      async onQueryStarted(
-        { bookUuid, statusUuid },
-        { dispatch, queryFulfilled },
-      ) {
-        const status = await getStatus(statusUuid)
-        const getBookPatch = dispatch(
-          localApi.util.updateQueryData(
-            "getBook",
-            { uuid: bookUuid },
-            (draft) => {
-              if (!draft) return
-
-              draft.status = { ...status, dirty: "true" }
-            },
-          ),
-        )
-
-        const listBooksPatch = dispatch(
-          localApi.util.updateQueryData("listBooks", undefined, (draft) => {
-            const draftBook = draft.find(({ uuid }) => uuid === bookUuid)
-            if (!draftBook) return
-
-            draftBook.status = { ...status, dirty: "true" }
-          }),
-        )
-
-        await queryFulfilled.catch(() => {
-          getBookPatch.undo()
-          listBooksPatch.undo()
-        })
-      },
+      invalidatesTags: (_result, _error, { bookUuid }) => [
+        "Books",
+        { type: "Books", id: bookUuid },
+      ],
     }),
     updatePosition: build.mutation<
       null,
-      { bookUuid: UUID; locator: ReadiumLocator; timestamp: number }
+      {
+        bookUuid: UUID
+        locator: ReadiumLocator
+        timestamp: number
+        username?: string
+      }
     >({
-      async queryFn({ bookUuid, locator, timestamp }) {
-        await updateBookPosition(bookUuid, {
-          locator: JSON.stringify(locator),
-          timestamp,
-        })
+      async queryFn({ bookUuid, locator, timestamp, username }) {
+        await updateBookPosition(
+          bookUuid,
+          {
+            locator: JSON.stringify(locator),
+            timestamp,
+          },
+          username,
+        )
         return { data: null }
       },
       async onQueryStarted(
@@ -715,10 +711,7 @@ export const localApi = createApi({
       },
       providesTags: () => [{ type: "Servers" as const, id: "LIST" }],
     }),
-    getServer: build.query<
-      Omit<Server, "lastListBooksResponse">,
-      { uuid: UUID }
-    >({
+    getServer: build.query<Server, { uuid: UUID }>({
       async queryFn({ uuid }) {
         try {
           return { data: await getServer(uuid) }
@@ -734,7 +727,7 @@ export const localApi = createApi({
       { uuid: UUID }
     >({
       async queryFn({ uuid }) {
-        return { data: await deleteServer(uuid) }
+        return { data: await withServerSession(uuid, () => deleteServer(uuid)) }
       },
       invalidatesTags: (_res, _err, { uuid }) => [
         { type: "Servers", id: uuid },

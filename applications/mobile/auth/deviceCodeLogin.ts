@@ -1,4 +1,5 @@
 import { type Token } from "@/apiModels"
+import type { AppDispatch } from "@/store/appState"
 
 import { saveServerSession } from "./saveServerSession"
 
@@ -72,6 +73,7 @@ async function getCurrentUser(serverUrl: string, accessToken: string) {
 export async function signInWithDeviceCode(
   serverUrl: string,
   deviceCode: string,
+  dispatch: AppDispatch,
 ) {
   const normalizedServerUrl = new URL("/", serverUrl).toString()
   const sessionToken = await exchangeDeviceCode(normalizedServerUrl, deviceCode)
@@ -88,6 +90,7 @@ export async function signInWithDeviceCode(
     serverUrl: normalizedServerUrl,
     sessionToken,
     username: user.username,
+    dispatch,
   })
 
   return {

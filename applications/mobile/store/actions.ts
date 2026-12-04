@@ -1,5 +1,6 @@
 import { createAction } from "@reduxjs/toolkit"
 
+import type { ReaderAccount } from "@/database/accounts"
 import {
   type ReadiumClip,
   type ReadiumLocator,
@@ -12,9 +13,8 @@ export const bookImported = createAction(
 )
 
 /** Book metadata and membership for this account have been persisted locally. */
-export const serverBooksSynced = createAction<{ serverUuid: UUID }>(
-  "serverBooksSynced",
-)
+export const serverBooksSynced =
+  createAction<ReaderAccount>("serverBooksSynced")
 
 export const bookDoubleTapped = createAction(
   "bookDoubleTapped",
@@ -63,6 +63,7 @@ export type RemoteBookPosition = {
   bookUuid: UUID
   locator: ReadiumLocator
   timestamp: number
+  username?: string
 }
 
 export const serverPositionUpdated = createAction(

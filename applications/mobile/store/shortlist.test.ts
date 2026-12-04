@@ -30,6 +30,7 @@ function shelf(overrides: Partial<Shelf> = {}): Shelf {
     uuid: a,
     remoteUuid: b,
     serverUuid: server,
+    username: "reader",
     name: "Shortlist",
     kind: "manual",
     position: 0,

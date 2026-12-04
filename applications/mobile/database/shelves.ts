@@ -11,6 +11,7 @@ import {
 } from "@/store/shortlist"
 import { type UUID, randomUUID } from "@/uuid"
 
+import type { ReaderAccount } from "./accounts"
 import { db } from "./db"
 import { type DB } from "./schema"
 
@@ -21,25 +22,34 @@ function storedBooks(bookUuids: UUID[]) {
   return sql<UUID[]>`${JSON.stringify(bookUuids)}`
 }
 
-export function getShelves(serverUuid?: UUID, connection: Connection = db) {
+export function getShelves(
+  serverUuid?: UUID,
+  connection: Connection = db,
+  username?: string,
+) {
   let query = connection
     .selectFrom("shelf")
     .innerJoin("server", "server.uuid", "shelf.serverUuid")
     .selectAll("shelf")
+    .whereRef("shelf.username", "=", "server.username")
     .orderBy("server.createdAt", "asc")
     .orderBy("server.uuid", "asc")
     .orderBy("shelf.position", "asc")
     .orderBy("shelf.createdAt", "asc")
     .orderBy("shelf.uuid", "asc")
   if (serverUuid) query = query.where("shelf.serverUuid", "=", serverUuid)
+  if (username !== undefined)
+    query = query.where("shelf.username", "=", username)
   return query.execute()
 }
 
 export function getShelf(uuid: UUID, connection: Connection = db) {
   return connection
     .selectFrom("shelf")
-    .selectAll()
-    .where("uuid", "=", uuid)
+    .innerJoin("server", "server.uuid", "shelf.serverUuid")
+    .selectAll("shelf")
+    .where("shelf.uuid", "=", uuid)
+    .whereRef("shelf.username", "=", "server.username")
     .executeTakeFirst()
 }
 
@@ -55,8 +65,8 @@ export async function changeShortlist({
   return db.transaction().execute(async (tr) => {
     const book = await tr
       .selectFrom("book")
-      .innerJoin("server", "server.uuid", "book.serverUuid")
-      .select("book.uuid")
+      .innerJoin("visibleBook", "visibleBook.uuid", "book.uuid")
+      .select("visibleBook.username")
       .where("book.uuid", "=", bookUuid)
       .where("book.serverUuid", "=", serverUuid)
       .executeTakeFirst()
@@ -74,6 +84,7 @@ export async function changeShortlist({
           uuid: randomUUID(),
           remoteUuid: null,
           serverUuid,
+          username: book.username,
           name: "Shortlist",
           kind: "manual",
           position: Math.max(-1, ...shelves.map((shelf) => shelf.position)) + 1,
@@ -118,8 +129,9 @@ export async function prepareShelfPush(
       (
         await tr
           .selectFrom("book")
-          .select("uuid")
-          .where("serverUuid", "=", snapshot.serverUuid)
+          .innerJoin("visibleBook", "visibleBook.uuid", "book.uuid")
+          .select("book.uuid")
+          .where("book.serverUuid", "=", snapshot.serverUuid)
           .execute()
       ).map((book) => book.uuid),
     )
@@ -217,12 +229,16 @@ export async function acknowledgeShelfPush(snapshot: Shelf, remote: Shelf) {
   })
 }
 
-export async function applyShelfPull(serverUuid: UUID, pulledShelves: Shelf[]) {
+export async function applyShelfPull(
+  { serverUuid, username }: ReaderAccount,
+  pulledShelves: Shelf[],
+) {
   await db.transaction().execute(async (tr) => {
     const server = await tr
       .selectFrom("server")
       .select("uuid")
       .where("uuid", "=", serverUuid)
+      .where("username", "=", username)
       .executeTakeFirst()
     if (!server) return // The account may have been removed during the request.
     const local = await getShelves(serverUuid, tr)

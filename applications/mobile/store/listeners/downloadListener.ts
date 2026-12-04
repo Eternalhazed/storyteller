@@ -41,7 +41,7 @@ import {
 } from "@/store/readaloudRepair"
 import { getDownloadUrl, serverApi } from "@/store/serverApi"
 import { transferFeedbackSlice } from "@/store/slices/transferFeedbackSlice"
-import { type UUID, randomUUID } from "@/uuid"
+import { type UUID } from "@/uuid"
 
 import {
   createDownloadProgressHandler,
@@ -326,19 +326,6 @@ async function downloadBook(
         .execute()
 
       logger.debug("Cached publication metadata in local db")
-
-      if (!book.position) {
-        logger.debug(`No local position for book, starting at beginning`)
-        await db
-          .insertInto("position")
-          .values({
-            uuid: randomUUID(),
-            bookUuid,
-            locator: JSON.stringify(positions[0]!) as unknown as ReadiumLocator,
-            timestamp: Date.now(),
-          })
-          .execute()
-      }
     }
 
     await db

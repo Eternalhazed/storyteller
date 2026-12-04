@@ -60,6 +60,7 @@ export interface Book {
 export interface Bookmark {
   uuid: UUID
   bookUuid: UUID
+  username: Generated<string>
   locator: ReadiumLocator
   createdAt: Generated<string>
   updatedAt: Generated<string>
@@ -76,6 +77,7 @@ export interface BookPreferences {
 
 export interface BookToCollection {
   bookUuid: UUID
+  username: Generated<string>
   collectionUuid: UUID
   createdAt: Generated<string>
   updatedAt: Generated<string>
@@ -103,6 +105,7 @@ export interface BookToSeries {
 
 export interface BookToStatus {
   bookUuid: UUID
+  username: Generated<string>
   createdAt: Generated<string>
   statusUuid: UUID
   updatedAt: Generated<string>
@@ -154,6 +157,7 @@ export interface Ebook {
 export interface Highlight {
   uuid: UUID
   bookUuid: UUID
+  username: Generated<string>
   color: HighlightTint
   locator: ReadiumLocator
   createdAt: Generated<string>
@@ -165,6 +169,7 @@ export interface Position {
   locator: ReadiumLocator
   timestamp: number
   bookUuid: UUID
+  username: Generated<string>
   updatedAt: Generated<string>
   uuid: UUID
 }
@@ -201,9 +206,25 @@ export interface Server {
   name: Generated<string | null>
   baseUrl: string
   username: Generated<string | null>
-  lastListBooksResponse: Generated<string | null>
   updatedAt: Generated<string>
   uuid: UUID
+}
+
+export interface ServerAccount {
+  serverUuid: UUID
+  username: string
+  lastListBooksResponse: Generated<string | null>
+}
+
+export interface AccountBook {
+  bookUuid: UUID
+  serverUuid: UUID
+  username: string
+}
+
+export interface VisibleBook {
+  uuid: UUID
+  username: string
 }
 
 export interface Preferences {
@@ -220,6 +241,7 @@ export interface Shelf {
   /** The shelf's uuid on the server; null until a local shelf is saved there. */
   remoteUuid: UUID | null
   serverUuid: UUID
+  username: Generated<string>
   name: string
   kind: "manual" | "smart"
   position: Generated<number>
@@ -249,6 +271,7 @@ export interface Tag {
 }
 
 export interface DB {
+  accountBook: AccountBook
   audiobook: Audiobook
   book: Book
   bookmark: Bookmark
@@ -267,7 +290,9 @@ export interface DB {
   readaloud: Readaloud
   series: Series
   server: Server
+  serverAccount: ServerAccount
   shelf: Shelf
   status: Status
   tag: Tag
+  visibleBook: VisibleBook
 }

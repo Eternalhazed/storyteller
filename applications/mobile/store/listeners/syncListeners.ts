@@ -70,6 +70,10 @@ startAppListening({
           bookUuid,
           locator,
           timestamp,
+          ...("username" in action.payload &&
+          typeof action.payload.username === "string"
+            ? { username: action.payload.username }
+            : {}),
         },
         { track: false },
       ),

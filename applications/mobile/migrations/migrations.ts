@@ -61,6 +61,7 @@ import {
   down as addShelfTableDown,
   up as addShelfTableUp,
 } from "./1795000000001_add_shelf_table"
+import { up as scopeReaderAccountsUp } from "./1795000000002_scope_reader_accounts"
 
 export const migrations = {
   "1757893743063_init": {
@@ -129,5 +130,8 @@ export const migrations = {
   "1795000000001_add_shelf_table": {
     up: addShelfTableUp,
     down: addShelfTableDown,
+  },
+  "1795000000002_scope_reader_accounts": {
+    up: scopeReaderAccountsUp,
   },
 }

@@ -1,8 +1,9 @@
 import { AppState } from "react-native"
 
-import { getBook } from "@/database/books"
+import { withServerSession } from "@/auth/serverSession"
 import { getDownloadedPositions } from "@/database/positions"
 import { getDirtyStatuses, setBookStatusClean } from "@/database/statuses"
+import { getServer } from "@/database/servers"
 import { logger } from "@/logger"
 import { areLocatorsEqual } from "@/modules/readium"
 import { serverPositionUpdated } from "@/store/actions"
@@ -18,7 +19,7 @@ export async function syncPositions(dispatch: AppDispatch) {
   const positions = await getDownloadedPositions()
 
   for (const position of positions) {
-    const { bookUuid, timestamp, locator, serverUuid } = position
+    const { bookUuid, timestamp, locator, serverUuid, username } = position
 
     try {
       logger.debug(`Calling updatePosition`)
@@ -26,7 +27,7 @@ export async function syncPositions(dispatch: AppDispatch) {
 
       await dispatch(
         serverApi.endpoints.updatePosition.initiate(
-          { bookUuid, serverUuid: serverUuid!, timestamp, locator },
+          { bookUuid, serverUuid: serverUuid!, username, timestamp, locator },
           { track: false },
         ),
       ).unwrap()
@@ -49,6 +50,7 @@ export async function syncPositions(dispatch: AppDispatch) {
                 {
                   bookUuid,
                   serverUuid: serverUuid!,
+                  username,
                 },
                 { forceRefetch: true, subscribe: false },
               ),
@@ -61,13 +63,17 @@ export async function syncPositions(dispatch: AppDispatch) {
             logger.debug(
               "Server position is different from local position, updating local position",
             )
-            dispatch(
-              serverPositionUpdated({
-                bookUuid,
-                locator: serverLocator,
-                timestamp: serverTimestamp,
-              }),
-            )
+            await withServerSession(serverUuid!, async () => {
+              if ((await getServer(serverUuid!)).username !== username) return
+              dispatch(
+                serverPositionUpdated({
+                  bookUuid,
+                  locator: serverLocator,
+                  timestamp: serverTimestamp,
+                  username,
+                }),
+              )
+            })
           } else {
             logger.debug("Ignoring server update, equal to local position")
             logger.debug(serverLocator)
@@ -87,16 +93,12 @@ export async function syncPositions(dispatch: AppDispatch) {
   const statuses = await getDirtyStatuses()
 
   for (const status of statuses) {
-    const book = await getBook(status.bookUuid)
-
-    if (!book?.serverUuid) {
-      continue
-    }
+    const { bookUuid, serverUuid, username } = status
 
     try {
       const serverStatuses = await dispatch(
         serverApi.endpoints.listStatuses.initiate(
-          { serverUuid: book.serverUuid },
+          { serverUuid: serverUuid!, username },
           { forceRefetch: false, subscribe: false },
         ),
       ).unwrap()
@@ -107,15 +109,16 @@ export async function syncPositions(dispatch: AppDispatch) {
       await dispatch(
         serverApi.endpoints.updateStatus.initiate(
           {
-            bookUuid: book.uuid,
-            serverUuid: book.serverUuid,
+            bookUuid,
+            serverUuid: serverUuid!,
+            username,
             statusUuid: serverStatus.uuid,
           },
           { track: false },
         ),
       ).unwrap()
 
-      await setBookStatusClean(book.uuid)
+      await setBookStatusClean(bookUuid, username, status.uuid)
     } catch (e) {
       logger.debug(`Failed to call updateStatus`)
       logger.debug(e)

@@ -1,5 +1,6 @@
 import { isAnyOf } from "@reduxjs/toolkit"
 
+import type { ReaderAccount } from "@/database/accounts"
 import { getBook } from "@/database/books"
 import { getPreference } from "@/database/preferences"
 import {
@@ -22,13 +23,13 @@ import {
   isShortlistShelf,
   shouldRemoveFromShortlist,
 } from "@/store/shortlist"
-import { type UUID, randomUUID } from "@/uuid"
+import { randomUUID } from "@/uuid"
 
 import { startAppListening } from "./listenerMiddleware"
 
 function cachedShelf(
   remote: ServerShelf,
-  serverUuid: UUID,
+  { serverUuid, username }: ReaderAccount,
   position: number,
 ): Shelf {
   const bookUuids = [...remote.books]
@@ -38,6 +39,7 @@ function cachedShelf(
     uuid: randomUUID(),
     remoteUuid: remote.uuid,
     serverUuid,
+    username,
     name: remote.name,
     kind:
       remote.filter !== null || remote.filterIssues?.length
@@ -52,21 +54,25 @@ function cachedShelf(
   }
 }
 
-async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
+async function syncServerShelves(
+  account: ReaderAccount,
+  dispatch: AppDispatch,
+) {
+  const { serverUuid, username } = account
   // Fetch before creating, including after a failed POST whose response may
   // have been lost. Only the oldest manual Shortlist is ever adopted.
   const remoteShelves = [
     ...(await dispatch(
-      serverApi.endpoints.listShelves.initiate(
-        { serverUuid },
-        { subscribe: false, forceRefetch: true },
-      ),
+      serverApi.endpoints.listShelves.initiate(account, {
+        subscribe: false,
+        forceRefetch: true,
+      }),
     ).unwrap()),
   ]
 
-  for (const dirty of (await getShelves(serverUuid)).filter(
-    (shelf) => shelf.dirty === "true",
-  )) {
+  for (const dirty of (
+    await getShelves(serverUuid, undefined, username)
+  ).filter((shelf) => shelf.dirty === "true")) {
     try {
       let snapshot = await getShelf(dirty.uuid)
       if (!snapshot || snapshot.dirty !== "true") continue
@@ -78,7 +84,7 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
       if (isShortlistShelf(snapshot)) {
         const existing = getShortlists(
           remoteShelves.map((remote, index) =>
-            cachedShelf(remote, serverUuid, index),
+            cachedShelf(remote, account, index),
           ),
         )[0]
         if (existing) {
@@ -98,7 +104,7 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
       const remoteBookUuids =
         remoteIndex === -1
           ? null
-          : cachedShelf(remoteShelves[remoteIndex]!, serverUuid, remoteIndex)
+          : cachedShelf(remoteShelves[remoteIndex]!, account, remoteIndex)
               .bookUuids
       const prepared = await prepareShelfPush(snapshot.uuid, remoteBookUuids)
       if (!prepared) continue
@@ -108,7 +114,7 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
       if (remoteIndex === -1) {
         saved = await dispatch(
           serverApi.endpoints.createShelf.initiate(
-            { serverUuid, name: snapshot.name, books: prepared.bookUuids },
+            { ...account, name: snapshot.name, books: prepared.bookUuids },
             { track: false },
           ),
         ).unwrap()
@@ -118,7 +124,7 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
         saved = await dispatch(
           serverApi.endpoints.updateShelfBooks.initiate(
             {
-              serverUuid,
+              ...account,
               shelfUuid: remoteShelves[remoteIndex]!.uuid,
               books: prepared.bookUuids,
             },
@@ -129,7 +135,7 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
       }
       await acknowledgeShelfPush(
         snapshot,
-        cachedShelf(saved, serverUuid, remoteIndex),
+        cachedShelf(saved, account, remoteIndex),
       )
     } catch (error) {
       logger.warn(`Could not push shelf ${dirty.uuid} for ${serverUuid}`, error)
@@ -137,11 +143,14 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
   }
 
   const cached = new Map(
-    (await getShelves(serverUuid)).map((shelf) => [shelf.remoteUuid, shelf]),
+    (await getShelves(serverUuid, undefined, username)).map((shelf) => [
+      shelf.remoteUuid,
+      shelf,
+    ]),
   )
   const pulled = await Promise.all(
     remoteShelves.map(async (remote, index) => {
-      const shelf = cachedShelf(remote, serverUuid, index)
+      const shelf = cachedShelf(remote, account, index)
       if (shelf.kind === "smart") {
         const previous = cached.get(remote.uuid)
         shelf.bookUuids = previous?.bookUuids ?? []
@@ -156,7 +165,7 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
         try {
           const books = await dispatch(
             serverApi.endpoints.getShelfBooks.initiate(
-              { serverUuid, shelfUuid: remote.uuid, limit: 50 },
+              { ...account, shelfUuid: remote.uuid, limit: 50 },
               { subscribe: false, forceRefetch: true },
             ),
           ).unwrap()
@@ -174,33 +183,34 @@ async function syncServerShelves(serverUuid: UUID, dispatch: AppDispatch) {
   )
   // Re-read in the transaction: an edit made during the requests stays dirty
   // and cannot be overwritten by this older server snapshot.
-  await applyShelfPull(serverUuid, pulled)
+  await applyShelfPull(account, pulled)
 }
 
 // Serialize per account, including first-use POSTs. An edit made while syncing
 // queues one more pass; a failed pass leaves dirty rows for the next refresh.
-const syncing = new Map<UUID, { again: boolean }>()
+const syncing = new Map<string, { again: boolean }>()
 
-async function requestShelfSync(serverUuid: UUID, dispatch: AppDispatch) {
-  const running = syncing.get(serverUuid)
+async function requestShelfSync(account: ReaderAccount, dispatch: AppDispatch) {
+  const key = JSON.stringify([account.serverUuid, account.username])
+  const running = syncing.get(key)
   if (running) {
     running.again = true
     return
   }
   const run = { again: false }
-  syncing.set(serverUuid, run)
+  syncing.set(key, run)
   try {
     do {
       run.again = false
       try {
-        await syncServerShelves(serverUuid, dispatch)
+        await syncServerShelves(account, dispatch)
       } catch (error) {
-        logger.warn(`Keeping cached shelves for ${serverUuid}`, error)
+        logger.warn(`Keeping cached shelves for ${account.serverUuid}`, error)
       }
       dispatch(localApi.util.invalidateTags(["Shelves"]))
     } while (run.again)
   } finally {
-    syncing.delete(serverUuid)
+    syncing.delete(key)
   }
 }
 
@@ -213,12 +223,12 @@ startAppListening({
     // Wait for successful metadata persistence before pulling shelves, so the
     // push path can prune against the refreshed account's local book rows.
     if (serverBooksSynced.match(action)) {
-      await requestShelfSync(action.payload.serverUuid, dispatch)
+      await requestShelfSync(action.payload, dispatch)
     } else if (
       localApi.endpoints.updateShortlist.matchFulfilled(action) &&
       action.payload?.dirty === "true"
     ) {
-      await requestShelfSync(action.meta.arg.originalArgs.serverUuid, dispatch)
+      await requestShelfSync(action.payload, dispatch)
     }
   },
 })

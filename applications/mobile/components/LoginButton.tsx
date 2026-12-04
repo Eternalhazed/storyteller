@@ -7,8 +7,6 @@ import { type Token } from "@/apiModels"
 import { saveServerSession } from "@/auth/saveServerSession"
 import { logger } from "@/logger"
 import { useAppDispatch } from "@/store/appState"
-import { localApi } from "@/store/localApi"
-import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
 
 import { Button } from "./ui/button"
@@ -88,12 +86,9 @@ export function LoginButton({ serverUrl, serverUuid, switchAccount }: Props) {
           serverUrl,
           sessionToken,
           username,
+          dispatch,
           ...(serverUuid ? { serverUuid } : {}),
         })
-
-        // Cached server responses belong to the previous account.
-        if (switchAccount) dispatch(serverApi.util.resetApiState())
-        dispatch(localApi.util.invalidateTags(["Servers"]))
 
         // A first sign-in goes Home, where the library starts arriving;
         // switching accounts stays in Settings where it began.

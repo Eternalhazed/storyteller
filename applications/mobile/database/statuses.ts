@@ -31,15 +31,30 @@ export function getDirtyStatuses() {
     .selectFrom("status")
     .selectAll("status")
     .innerJoin("bookToStatus", "bookToStatus.statusUuid", "status.uuid")
-    .select(["bookToStatus.bookUuid", "bookToStatus.dirty"])
+    .innerJoin("visibleBook", "visibleBook.uuid", "bookToStatus.bookUuid")
+    .innerJoin("book", "book.uuid", "bookToStatus.bookUuid")
+    .whereRef("bookToStatus.username", "=", "visibleBook.username")
+    .select([
+      "bookToStatus.bookUuid",
+      "bookToStatus.dirty",
+      "bookToStatus.username",
+      "book.serverUuid",
+    ])
+    .where("book.serverUuid", "is not", null)
     .where("bookToStatus.dirty", "=", "true")
     .execute()
 }
 
-export async function setBookStatusClean(bookUuid: UUID) {
+export async function setBookStatusClean(
+  bookUuid: UUID,
+  username: string,
+  statusUuid: UUID,
+) {
   await db
     .updateTable("bookToStatus")
     .set({ dirty: "false" })
     .where("bookUuid", "=", bookUuid)
+    .where("username", "=", username)
+    .where("statusUuid", "=", statusUuid)
     .execute()
 }

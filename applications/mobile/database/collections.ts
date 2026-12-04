@@ -35,14 +35,33 @@ export async function updateCollectionFromServer(
   })
 }
 
+function visibleCollections() {
+  return db
+    .selectFrom("collection")
+    .selectAll()
+    .where((eb) =>
+      eb.or([
+        eb("collection.serverUuid", "is", null),
+        eb.exists(
+          eb
+            .selectFrom("bookToCollection")
+            .innerJoin(
+              "visibleBook",
+              "visibleBook.uuid",
+              "bookToCollection.bookUuid",
+            )
+            .select("bookToCollection.bookUuid")
+            .whereRef("bookToCollection.collectionUuid", "=", "collection.uuid")
+            .whereRef("bookToCollection.username", "=", "visibleBook.username"),
+        ),
+      ]),
+    )
+}
+
 export async function getCollections() {
-  return await db.selectFrom("collection").selectAll().execute()
+  return visibleCollections().execute()
 }
 
 export async function getCollection(uuid: UUID) {
-  return await db
-    .selectFrom("collection")
-    .selectAll()
-    .where("uuid", "=", uuid)
-    .executeTakeFirstOrThrow()
+  return visibleCollections().where("uuid", "=", uuid).executeTakeFirstOrThrow()
 }

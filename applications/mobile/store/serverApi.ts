@@ -1,9 +1,11 @@
 import {
   type FetchArgs as BaseFetchArgs,
+  type FetchBaseQueryError,
+  type FetchBaseQueryMeta,
+  type QueryReturnValue,
   createApi,
   fetchBaseQuery,
 } from "@reduxjs/toolkit/query/react"
-import * as SecureStore from "expo-secure-store"
 
 import {
   type BookDetailsView,
@@ -42,9 +44,13 @@ import {
 } from "@storyteller/web/src/requests/types"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 
+import { readServerSession, withServerSession } from "@/auth/serverSession"
+import { type ReaderAccount, accountListsBook } from "@/database/accounts"
 import { upsertServerBooks } from "@/database/serverBooks"
+import { getServer } from "@/database/servers"
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { type UUID } from "@/uuid"
+import { persistServerCatalog } from "./persistence/serverCatalog"
 
 import { localApi } from "./localApi"
 import type {
@@ -54,7 +60,10 @@ import type {
 
 interface FetchArgs extends BaseFetchArgs {
   serverUuid: UUID
+  username?: string
 }
+
+type AccountFetchMeta = FetchBaseQueryMeta & { readerAccount?: ReaderAccount }
 
 /** Account-scoped shelf metadata and ordered manual membership from /shelves. */
 export interface ServerShelf {
@@ -135,32 +144,26 @@ export const serverApi = createApi({
     args: FetchArgs,
     baseQueryApi,
     extraOptions?: { auth?: boolean },
-  ) {
-    const serverUuid = args.serverUuid
-
-    const { data: servers = [] } = await baseQueryApi.dispatch(
-      localApi.endpoints.listServers.initiate(undefined, { subscribe: false }),
-    )
-
-    const server = servers.find((server) => server.uuid === serverUuid)
-
-    if (!server) {
-      throw new Error("Failed to make server request, no server configured")
+  ): Promise<QueryReturnValue<unknown, FetchBaseQueryError, AccountFetchMeta>> {
+    const { serverUuid, username, ...request } = args
+    const { server, token } = await readServerSession(serverUuid)
+    if (username !== undefined && username !== server.username) {
+      return {
+        error: {
+          status: "CUSTOM_ERROR" as const,
+          error: "Server account changed",
+        },
+      }
     }
+    const readerAccount = server.username
+      ? { serverUuid, username: server.username }
+      : undefined
 
     const makeRequest = fetchBaseQuery({
       baseUrl: new URL("/api/v2", server.baseUrl).toString(),
-      async prepareHeaders(headers) {
-        if (extraOptions?.auth === false) return
-
-        const accessToken = await SecureStore.getItemAsync(
-          `server.${server.uuid}.token`,
-        )
-        if (!accessToken) return
-
-        headers.set("Authorization", `Bearer ${accessToken}`)
-
-        return headers
+      prepareHeaders(headers) {
+        if (extraOptions?.auth === false || !token) return
+        headers.set("Authorization", `Bearer ${token}`)
       },
       // We use token based auth on mobile. We want to
       // prompt users to log in and produce a mobile app token
@@ -170,7 +173,10 @@ export const serverApi = createApi({
       credentials: "omit",
     })
 
-    return makeRequest(args, baseQueryApi, extraOptions ?? {})
+    const result = await makeRequest(request, baseQueryApi, extraOptions ?? {})
+    return result.meta && readerAccount
+      ? { ...result, meta: { ...result.meta, readerAccount } }
+      : result
   },
   endpoints: (build) => ({
     getRecommendationsConfig: build.query<HelperConfig, RequestServer>({
@@ -461,82 +467,117 @@ export const serverApi = createApi({
       }),
       invalidatesTags: (result, _error, args) => changedRequest(result, args),
     }),
-    listShelves: build.query<ServerShelf[], { serverUuid: UUID }>({
-      query: ({ serverUuid }) => ({ url: "/shelves", serverUuid }),
+    listShelves: build.query<ServerShelf[], ReaderAccount>({
+      query: ({ serverUuid, username }) => ({
+        url: "/shelves",
+        serverUuid,
+        username,
+      }),
     }),
     getShelfBooks: build.query<
       BookWithRelations[],
-      { serverUuid: UUID; shelfUuid: UUID; limit?: number }
+      ReaderAccount & { shelfUuid: UUID; limit?: number }
     >({
-      query: ({ serverUuid, shelfUuid, limit = 50 }) => ({
+      query: ({ serverUuid, username, shelfUuid, limit = 50 }) => ({
         url: `/shelves/${shelfUuid}/books`,
         serverUuid,
+        username,
         params: { limit },
       }),
     }),
     createShelf: build.mutation<
       ServerShelf,
-      { serverUuid: UUID; name: string; books: UUID[] }
+      ReaderAccount & { name: string; books: UUID[] }
     >({
-      query: ({ serverUuid, name, books }) => ({
+      query: ({ serverUuid, username, name, books }) => ({
         url: "/shelves",
         serverUuid,
+        username,
         method: "POST",
         body: { name, filter: null, books },
       }),
     }),
     updateShelfBooks: build.mutation<
       ServerShelf,
-      { serverUuid: UUID; shelfUuid: UUID; books: UUID[] }
+      ReaderAccount & { shelfUuid: UUID; books: UUID[] }
     >({
-      query: ({ serverUuid, shelfUuid, books }) => ({
+      query: ({ serverUuid, username, shelfUuid, books }) => ({
         url: `/shelves/${shelfUuid}`,
         serverUuid,
+        username,
         method: "PUT",
         // PUT is partial: omitting name/filter preserves both. `books`
         // replaces all membership and assigns positions in array order.
         body: { books },
       }),
     }),
-    listBooks: build.query<BookWithRelations[], { serverUuid: UUID }>({
-      query: ({ serverUuid }) => ({ url: "/books", serverUuid }),
+    listBooks: build.query<
+      BookWithRelations[],
+      { serverUuid: UUID; username?: string }
+    >({
+      query: ({ serverUuid, username }) => ({
+        url: "/books",
+        serverUuid,
+        ...(username === undefined ? {} : { username }),
+      }),
+      async transformResponse(books: BookWithRelations[], meta) {
+        if (
+          meta?.readerAccount &&
+          !(await persistServerCatalog(meta.readerAccount, books))
+        )
+          return []
+        return books
+      },
     }),
     getBook: build.query<BookDetailsView, { serverUuid: UUID; bookUuid: UUID }>(
       {
-        query: ({ bookUuid, serverUuid }) => ({
-          url: `/books/${bookUuid}`,
-          serverUuid,
-        }),
-        async transformResponse(book: BookDetailsView, _meta, { serverUuid }) {
-          // Callers opening a just-delivered book need its formats in SQLite
-          // before the existing local book screen mounts.
-          await upsertServerBooks([book], serverUuid)
-          return book
-        },
-        async onQueryStarted(
-          { serverUuid, bookUuid },
-          { queryFulfilled, dispatch },
-        ) {
-          const result = await queryFulfilled.catch(() => null)
-          if (!result) return
-          const { data: book } = result
-          dispatch(
-            serverApi.util.updateQueryData(
-              "listBooks",
-              { serverUuid },
-              (draft) => {
-                const draftBookIndex = draft.findIndex(
-                  (book) => book.uuid === bookUuid,
-                )
-                if (draftBookIndex === -1) {
-                  draft.push(book)
-                  return
+        async queryFn(
+          { bookUuid, serverUuid },
+          { dispatch },
+          _,
+          baseQuery,
+        ): Promise<
+          QueryReturnValue<
+            BookDetailsView,
+            FetchBaseQueryError,
+            AccountFetchMeta
+          >
+        > {
+          const detail = await baseQuery({
+            url: `/books/${bookUuid}`,
+            serverUuid,
+          })
+          if (detail.error) return { error: detail.error }
+          const book = detail.data as BookDetailsView
+          const account = detail.meta?.readerAccount
+          if (account) {
+            // A newly delivered book must be in the reader's catalog before
+            // the detail response can make it available to local screens.
+            if (!(await accountListsBook(account, bookUuid))) {
+              const catalog = await dispatch(
+                serverApi.endpoints.listBooks.initiate(account, {
+                  forceRefetch: true,
+                  subscribe: false,
+                }),
+              )
+              if (catalog.error)
+                return {
+                  error: {
+                    status: "CUSTOM_ERROR",
+                    error: "Could not refresh the reader's library",
+                  },
                 }
-                draft.splice(draftBookIndex, 1, book)
-              },
-            ),
-          )
+            }
+            await withServerSession(serverUuid, async () => {
+              if ((await getServer(serverUuid)).username !== account.username)
+                return
+              if (await accountListsBook(account, bookUuid)) {
+                await upsertServerBooks([book], account)
+              }
+            })
+          }
           dispatch(localApi.util.invalidateTags(["Books"]))
+          return { data: book }
         },
       },
     ),
@@ -566,13 +607,15 @@ export const serverApi = createApi({
       {
         bookUuid: UUID
         serverUuid: UUID
+        username: string
         locator: ReadiumLocator
         timestamp: number
       }
     >({
-      query: ({ bookUuid, serverUuid, locator, timestamp }) => ({
+      query: ({ bookUuid, serverUuid, username, locator, timestamp }) => ({
         url: `/books/${bookUuid}/positions`,
         serverUuid,
+        username,
         method: "POST",
         body: {
           locator,
@@ -580,25 +623,33 @@ export const serverApi = createApi({
         },
       }),
     }),
-    getPosition: build.query<Position, { bookUuid: UUID; serverUuid: UUID }>({
-      query: ({ bookUuid, serverUuid }) => ({
+    getPosition: build.query<
+      Position,
+      { bookUuid: UUID; serverUuid: UUID; username: string }
+    >({
+      query: ({ bookUuid, serverUuid, username }) => ({
         url: `/books/${bookUuid}/positions`,
         serverUuid,
+        username,
       }),
     }),
-    listStatuses: build.query<Status[], { serverUuid: UUID }>({
-      query: ({ serverUuid }) => ({
-        url: `/statuses`,
-        serverUuid,
-      }),
-    }),
+    listStatuses: build.query<Status[], { serverUuid: UUID; username: string }>(
+      {
+        query: ({ serverUuid, username }) => ({
+          url: `/statuses`,
+          serverUuid,
+          username,
+        }),
+      },
+    ),
     updateStatus: build.mutation<
       void,
-      { bookUuid: UUID; serverUuid: UUID; statusUuid: UUID }
+      { bookUuid: UUID; serverUuid: UUID; statusUuid: UUID; username: string }
     >({
-      query: ({ bookUuid, serverUuid, statusUuid }) => ({
+      query: ({ bookUuid, serverUuid, statusUuid, username }) => ({
         url: `/books/${bookUuid}/status`,
         serverUuid,
+        username,
         method: "PUT",
         body: {
           status: statusUuid,

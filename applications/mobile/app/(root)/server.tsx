@@ -20,7 +20,6 @@ import { usesSystemHeader } from "@/lib/nativeChrome"
 import { cn } from "@/lib/utils"
 import { logger } from "@/logger"
 import { useAppDispatch } from "@/store/appState"
-import { localApi } from "@/store/localApi"
 
 export default function ServerPage() {
   const router = useRouter()
@@ -69,9 +68,9 @@ export default function ServerPage() {
       const session = await signInWithDeviceCode(
         scannedServerUrl,
         scannedDeviceCode,
+        dispatch,
       )
 
-      dispatch(localApi.util.invalidateTags(["Servers"]))
       setIsScannerOpen(false)
       Alert.alert(
         "Signed in",
