@@ -38,7 +38,8 @@ export function SeriesCatalogRow({
   featured?: boolean
   behind?: boolean
 }) {
-  const title = entry?.work.title ?? book?.title
+  // The reader's own copy keeps its own title; the catalog names the others.
+  const title = book?.title ?? entry?.work.title
   const bookUuid = entry?.bookUuid ?? book?.uuid
   const requestUuid = entry?.requestUuid
   const progression = book?.position?.locator.locations?.totalProgression ?? 0

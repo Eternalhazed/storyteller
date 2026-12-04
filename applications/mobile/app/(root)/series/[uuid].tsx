@@ -133,9 +133,7 @@ export default function SeriesScreen() {
             : next.entry.requestUuid && !next.entry.bookUuid
               ? `#${next.position} requested`
               : next.entry.bookUuid
-                ? remaining.length === 1
-                  ? "1 left"
-                  : `${remaining.length} ahead`
+                ? `${remaining.length} left`
                 : `#${next.position} not in your library`,
     }
   }, [catalogBooks, series, uuid])
