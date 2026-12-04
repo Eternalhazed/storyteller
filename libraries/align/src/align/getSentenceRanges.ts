@@ -549,6 +549,28 @@ export function enforceMonotonicAudioRanges(
 }
 
 /**
+ * Aligned chapters in the order the audio narrates them, by their first
+ * sentence's clip. A chapter the search entered but matched no sentence in is
+ * left out: it adds no ranges to the book's run, so it must not take a share
+ * of it either. Sliced by its sentence count it would get the run's end, or
+ * nothing, and be written as a media overlay with no clips.
+ */
+export function orderChaptersByAudio<
+  Chapter extends { sentenceRanges: SentenceRange[] },
+>(chapters: Chapter[], audiofiles: string[]): Chapter[] {
+  const place = (chapter: Chapter) => {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    const first = chapter.sentenceRanges[0]!.first
+    return [audiofiles.indexOf(first.audiofile), first.start] as const
+  }
+  return chapters
+    .filter((chapter) => chapter.sentenceRanges.length > 0)
+    .map((chapter) => ({ chapter, at: place(chapter) }))
+    .toSorted((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1])
+    .map(({ chapter }) => chapter)
+}
+
+/**
  * Apply a length-preserving transform to every clip of a list of sentence
  * ranges, in book order, and pack the results back into their sentences. This
  * lets the clip-level helpers below treat a sentence that spans several audio

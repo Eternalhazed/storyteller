@@ -66,6 +66,7 @@ import {
   getChapterDuration,
   getSentenceRanges,
   mapTranscriptionTimeline,
+  orderChaptersByAudio,
 } from "./getSentenceRanges.ts"
 import {
   LEGACY_RANGE_BEHAVIOUR,
@@ -840,22 +841,10 @@ export class Aligner {
       )
     }
 
-    const audioOrderedChapters = this.alignedChapters.toSorted((a, b) => {
-      const firstRangeA = a.sentenceRanges[0]
-      const firstRangeB = b.sentenceRanges[0]
-      if (!firstRangeA) return 1
-      if (!firstRangeB) return -1
-      const firstAudiofileIndexA = this.audiofiles.indexOf(
-        firstRangeA.first.audiofile,
-      )
-      const firstAudiofileIndexB = this.audiofiles.indexOf(
-        firstRangeB.first.audiofile,
-      )
-      if (firstAudiofileIndexA === firstAudiofileIndexB) {
-        return firstRangeA.first.start - firstRangeB.first.start
-      }
-      return firstAudiofileIndexA - firstAudiofileIndexB
-    })
+    const audioOrderedChapters = orderChaptersByAudio(
+      this.alignedChapters,
+      this.audiofiles,
+    )
 
     const sentenceRanges: SentenceRange[] = []
     const chapterSentenceCounts: Record<string, number> = {}

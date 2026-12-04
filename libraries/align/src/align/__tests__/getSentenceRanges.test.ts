@@ -5,6 +5,7 @@ import { describe, it } from "vitest"
 import {
   SentenceRange,
   enforceMonotonicAudioRanges,
+  orderChaptersByAudio,
 } from "../getSentenceRanges.ts"
 
 const files = ["a.mp3", "b.mp3", "c.mp3"]
@@ -96,6 +97,31 @@ describe("enforceMonotonicAudioRanges", () => {
         sr(1, ["a.mp3", 600, 610]),
         sr(2, ["a.mp3", 610, 615]),
       ],
+    )
+  })
+})
+
+describe("orderChaptersByAudio", () => {
+  it("orders chapters by where the audio reads them, leaving out chapters with no matched sentence", () => {
+    const chapter = (name: string, ...ranges: SentenceRange[]) => ({
+      name,
+      sentenceRanges: ranges,
+    })
+    const ordered = orderChaptersByAudio(
+      [
+        chapter("epilogue", sr(0, ["c.mp3", 10, 12])),
+        // back matter the search entered but matched nothing in: given a
+        // share of the book's ranges it would be written with no clips
+        chapter("publisher-ads"),
+        chapter("two", sr(0, ["b.mp3", 40, 42])),
+        chapter("one", sr(0, ["b.mp3", 3, 5])),
+        chapter("prologue", sr(0, ["a.mp3", 0, 2])),
+      ],
+      files,
+    )
+    assert.deepStrictEqual(
+      ordered.map(({ name }) => name),
+      ["prologue", "one", "two", "epilogue"],
     )
   })
 })
