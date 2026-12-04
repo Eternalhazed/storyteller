@@ -131,7 +131,7 @@ export default function ModalLayout() {
         options={{
           headerShown: true,
           headerShadowVisible: false,
-          title: "Request a book",
+          title: "Get a book",
           ...javaScriptBackButton(),
         }}
       />

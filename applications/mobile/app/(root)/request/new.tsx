@@ -37,6 +37,7 @@ import {
   NO_EDITION,
   otherLanguage,
   showsOwnTitle,
+  type ReleaseGroup,
 } from "@/store/releaseGroups"
 import {
   requestErrorCode,
@@ -61,7 +62,7 @@ const FLAG_LABEL: Record<ReleaseFlag, string> = {
   dramatized: "Dramatized",
   pack: "Multi-book pack",
   "from-collection": "One book from a collection",
-  "few-seeders": "Few seeders",
+  "few-seeders": "Few people sharing",
   "narrator-unverified": "Narrator not verified",
   "title-differs": "Different title",
   "author-differs": "Different author",
@@ -69,6 +70,40 @@ const FLAG_LABEL: Record<ReleaseFlag, string> = {
 
 type Picks = Record<RequestFormat, RankedRelease | null>
 const NO_PICKS: Picks = { ebook: null, audio: null }
+const NO_ONE_SHARING = "No one is sharing this version right now. Pick another."
+
+function pickerErrorMessage(cause: unknown, fallback: string) {
+  switch (requestErrorCode(cause)) {
+    case "no-seeders-ebook":
+    case "no-seeders-audio":
+      return NO_ONE_SHARING
+    case "daily-limit":
+    case "no-collection":
+    case "no-book":
+    case "empty":
+    case "kind":
+    case "excluded-ebook":
+    case "excluded-audio":
+    case "not-found":
+    case "not-choosing":
+    case "other-account":
+    case "disabled":
+      if (cause && typeof cause === "object" && "data" in cause) {
+        const { data } = cause
+        if (
+          data &&
+          typeof data === "object" &&
+          "message" in data &&
+          typeof data.message === "string" &&
+          data.message.trim()
+        ) {
+          return data.message
+        }
+      }
+      break
+  }
+  return requestErrorMessage(cause, fallback)
+}
 
 function fileTypes(release: Release) {
   return (
@@ -165,6 +200,31 @@ function releaseRef(release: RankedRelease | null) {
 
 /** Versions shown per group before "Show more", besides the chosen one. */
 const GROUP_PREVIEW = 2
+const NARRATOR_CHIP_LIMIT = 5
+const GROUP_CHIP = "border-border max-w-full rounded-full border px-3 py-1.5"
+
+function narratorChipPreview(
+  groups: ReleaseGroup[],
+  filter: string | null,
+  selected: RankedRelease | null,
+) {
+  const visible = groups.slice(0, NARRATOR_CHIP_LIMIT)
+  const pinned = (group: ReleaseGroup) =>
+    group.key === filter ||
+    (selected !== null &&
+      group.releases.some((release) => sameRelease(release, selected)))
+  for (let i = NARRATOR_CHIP_LIMIT; i < groups.length; i++) {
+    const group = groups[i]!
+    if (pinned(group)) {
+      visible.splice(
+        visible.findLastIndex((item) => !pinned(item)),
+        1,
+      )
+      visible.push(group)
+    }
+  }
+  return visible
+}
 
 function ReleaseRow({
   format,
@@ -209,8 +269,7 @@ function ReleaseRow({
             ? lengthLabel(release.facts.durationSeconds?.value)
             : null,
           sizeLabel(downloadSize(release)),
-          `${release.seeders} ${release.seeders === 1 ? "seeder" : "seeders"}`,
-          release.source,
+          `${release.seeders} ${release.seeders === 1 ? "person" : "people"} sharing`,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -262,10 +321,23 @@ function ReleaseOptions({
 }) {
   const [only, setOnly] = useState<string | null>(null)
   const [opened, setOpened] = useState<string[]>([])
+  const [showAllNarrators, setShowAllNarrators] = useState(false)
   const groups =
     format === "audio"
       ? narratorGroups(releases, work)
       : editionGroups(releases, work)
+  if (format === "audio" && recommended) {
+    const index = groups.findIndex((group) =>
+      group.releases.some((release) => sameRelease(release, recommended)),
+    )
+    if (index > 0) groups.unshift(...groups.splice(index, 1))
+  }
+  const hasMoreNarrators =
+    format === "audio" && groups.length > NARRATOR_CHIP_LIMIT
+  const chipGroups =
+    hasMoreNarrators && !showAllNarrators
+      ? narratorChipPreview(groups, only, selected)
+      : groups
   const several = groups.length > 1
   // A lone ebook group without an edition or language says nothing.
   const headed =
@@ -280,7 +352,7 @@ function ReleaseOptions({
         <View className="gap-1">
           <Text className="text-muted-foreground text-sm">{kind}</Text>
           <View className="flex-row flex-wrap gap-2">
-            {groups.map((group) => {
+            {chipGroups.map((group) => {
               const active = only === group.key
               const label = [
                 group.label,
@@ -296,9 +368,12 @@ function ReleaseOptions({
                   accessibilityLabel={`${group.label}${group.language ? `, ${group.language}` : ""}, ${group.releases.length} ${group.releases.length === 1 ? "version" : "versions"}`}
                   accessibilityState={{ selected: active, disabled }}
                   disabled={disabled}
-                  onPress={() => setOnly(active ? null : group.key)}
+                  onPress={() => {
+                    setOnly(active ? null : group.key)
+                    setShowAllNarrators(false)
+                  }}
                   className={cn(
-                    "border-border max-w-full rounded-full border px-3 py-1.5",
+                    GROUP_CHIP,
                     active && "border-primary bg-primary/10",
                   )}
                 >
@@ -308,6 +383,21 @@ function ReleaseOptions({
                 </Pressable>
               )
             })}
+            {hasMoreNarrators && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showAllNarrators, disabled }}
+                disabled={disabled}
+                onPress={() => setShowAllNarrators(!showAllNarrators)}
+                className={GROUP_CHIP}
+              >
+                <Text className="text-primary text-sm">
+                  {showAllNarrators
+                    ? "Fewer narrators"
+                    : `More narrators (${groups.length - chipGroups.length})`}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </View>
       )}
@@ -411,7 +501,8 @@ function Picker({
   const router = useRouter()
   const dispatch = useAppDispatch()
   const replacement = "requestUuid" in target
-  const resolved = !replacement && target.resolved === true
+  const addFormat = !replacement && target.kind === "add_format"
+  const resolved = !replacement && (addFormat || target.resolved === true)
   const needsTitle =
     !replacement &&
     !resolved &&
@@ -456,18 +547,15 @@ function Picker({
     addedCopy ??
     (replacement
       ? undefined
-      : target.kind === "add_format"
+      : addFormat
         ? library?.mine.find((copy) => copy.bookUuid === target.bookUuid)
         : usableCopy(library?.mine))
   const shelfBookUuid = mine?.ebook && mine.audiobook ? mine.bookUuid : null
   const elsewhere =
-    !mine && !replacement && target.kind !== "add_format"
+    !mine && !replacement && !addFormat
       ? usableCopy(library?.elsewhere)
       : undefined
-  const addFormatBookUuid =
-    !replacement && target.kind === "add_format"
-      ? target.bookUuid
-      : mine?.bookUuid
+  const addFormatBookUuid = addFormat ? target.bookUuid : mine?.bookUuid
   const lockedFormat =
     "format" in target
       ? target.format
@@ -498,11 +586,13 @@ function Picker({
   const runAutomaticSearch = useEffectEvent(() => {
     void searchFor(work)
   })
+  // A known book, or a replacement for a request's version: search on open.
+  const searchOnOpen = resolved || replacement
   useEffect(() => {
-    if (!resolved || mustChooseShelf || autoSearched.current) return
+    if (!searchOnOpen || mustChooseShelf || autoSearched.current) return
     autoSearched.current = true
     runAutomaticSearch()
-  }, [resolved, mustChooseShelf])
+  }, [searchOnOpen, mustChooseShelf])
 
   const recordNotFound = useEffectEvent(async (uuid: UUID) => {
     try {
@@ -568,11 +658,9 @@ function Picker({
     } catch (cause) {
       const message = requestErrorMessage(
         cause,
-        "Could not search for releases. Try again.",
+        "Could not find versions. Try again.",
       )
-      setError(
-        lost ? `That version is no longer available. ${message}` : message,
-      )
+      setError(lost ? `${NO_ONE_SHARING} ${message}` : message)
     }
   }
 
@@ -590,7 +678,7 @@ function Picker({
   }
 
   function showActionError(cause: unknown, fallback: string) {
-    setError(requestErrorMessage(cause, fallback))
+    setError(pickerErrorMessage(cause, fallback))
     if (requestErrorCode(cause) === "no-collection") {
       setChooseShelf(true)
       refreshConfig()
@@ -625,6 +713,11 @@ function Picker({
       }).unwrap()
       if (!resolved) router.dismissTo("/")
       else if (router.canGoBack()) router.back()
+      else if (addFormat)
+        router.replace({
+          pathname: "/book/[uuid]",
+          params: { uuid: target.bookUuid },
+        })
       else router.replace("/")
     } catch (cause) {
       showActionError(cause, "Could not start the request. Try again.")
@@ -693,19 +786,15 @@ function Picker({
       ? recommendation.reasons
       : []
   const selected = !!(ebook || audio)
-  const submitLabel = replacement
-    ? "Use this version"
-    : ebook && audio
+  const submitLabel =
+    ebook && audio
       ? "Get this pair"
       : audio || lockedFormat === "audio"
-        ? "Get audiobook"
-        : "Get ebook"
+        ? "Get this audiobook"
+        : "Get this ebook"
 
   return (
     <RequestPage>
-      {replacement && (
-        <Stack.Screen options={{ title: "Pick another version" }} />
-      )}
       <View className="gap-2">
         {needsTitle ? (
           <>
@@ -744,6 +833,7 @@ function Picker({
           </Text>
         )}
       </View>
+      {error && <RequestError>{error}</RequestError>}
       {mustChooseShelf ? (
         <View className="border-border bg-card gap-3 rounded-lg border p-4">
           <Text className="font-semibold">
@@ -785,7 +875,7 @@ function Picker({
           <Text>
             {elsewhere.ebook && elsewhere.audiobook
               ? "Both formats are already in the household library."
-              : `The ${elsewhere.ebook ? "ebook" : "audiobook"} is in the household library. Add it to your shelf to request the missing format.`}
+              : `The ${elsewhere.ebook ? "ebook" : "audiobook"} is in the household library. Add it to your shelf to get the missing format.`}
           </Text>
           <Button disabled={busy} onPress={() => addCopy(elsewhere)}>
             <Text>{adding ? "Adding…" : "Add to my shelf"}</Text>
@@ -793,12 +883,12 @@ function Picker({
         </View>
       ) : (
         <>
-          {mine && (
+          {mine && !addFormat && (
             <View className="gap-2">
               <Text>
                 {addedCopy ? "Added to your shelf." : "Already on your shelf."}
                 {lockedFormat &&
-                  ` Request the missing ${REQUEST_FORMAT_LABEL[lockedFormat].toLowerCase()} below.`}
+                  ` Get the missing ${REQUEST_FORMAT_LABEL[lockedFormat].toLowerCase()} below.`}
               </Text>
               <OpenRequestedBook
                 serverUuid={serverUuid}
@@ -817,7 +907,7 @@ function Picker({
                 ? "Searching…"
                 : searched
                   ? "Search again"
-                  : "Search releases"}
+                  : "Find versions"}
             </Text>
           </Button>
           {searched && (
@@ -886,6 +976,7 @@ function Picker({
               </View>
               {expanded && formats.includes(expanded) && (
                 <ReleaseOptions
+                  key={expanded}
                   format={expanded}
                   releases={(expanded === "ebook"
                     ? searched.result.ebooks
@@ -914,16 +1005,41 @@ function Picker({
           )}
         </>
       )}
-      {error && <RequestError>{error}</RequestError>}
     </RequestPage>
   )
 }
 
 export default function NewRequestScreen() {
   const params = useLocalSearchParams<RequestPickerParams>()
-  const { serverUuid, isLoading } = useRequestServer(params["serverUuid"])
-  const { config, isFetching, refetch } = useRequestConfig(serverUuid)
   const target = parsePickerTarget(params)
+  const title =
+    target && "requestUuid" in target
+      ? `Pick another ${REQUEST_FORMAT_LABEL[target.format].toLowerCase()}`
+      : target?.kind === "add_format"
+        ? target.format === "audio"
+          ? "Add narration"
+          : "Add ebook"
+        : "Get a book"
+  return (
+    <>
+      <Stack.Screen options={{ title }} />
+      <RequestPickerContent
+        serverParam={params["serverUuid"]}
+        target={target}
+      />
+    </>
+  )
+}
+
+function RequestPickerContent({
+  serverParam,
+  target,
+}: {
+  serverParam: string | undefined
+  target: RequestPickerTarget | null
+}) {
+  const { serverUuid, isLoading } = useRequestServer(serverParam)
+  const { config, isFetching, refetch } = useRequestConfig(serverUuid)
   const replacement = target && "requestUuid" in target ? target : null
   const detail = serverApi.useGetRequestQuery(
     serverUuid && config?.enabled && replacement
