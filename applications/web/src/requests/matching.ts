@@ -55,6 +55,8 @@ function words(text: string): string[] {
       .replace(/\b\d+ of \d+\b/g, " ")
       // a bitrate or a size: "64 kbps", "320k", "1.2 GB"
       .replace(/\b\d+(?: \d+)? ?(?:kbps|kbit|kbits|khz|k|kb|mb|gb)\b/g, " ")
+      // a track's or a chapter's number: "Chapter 01", "Track 12"
+      .replace(/\b(?:chapter|track|ch)\s+\d+\b/g, " ")
       .split(" ")
       .filter(Boolean)
   )
@@ -527,12 +529,13 @@ export function findBookInRelease(
     >()
     for (const track of tracks) {
       const id = identity(stem(track.path))
-      if (!id || id.chapter) continue
-      const key = `${id.rest}|${id.place}`
+      if (!id) continue
+      // chapters named after their numbers are the work's own tracks
+      const rest = id.chapter ? "" : id.rest
+      const key = `${rest}|${id.place}`
       const group = groups.get(key)
       if (group) group.tracks.push(track)
-      else
-        groups.set(key, { exact: !id.rest, place: id.place, tracks: [track] })
+      else groups.set(key, { exact: !rest, place: id.place, tracks: [track] })
     }
     const work = [...groups.values()].filter((group) => group.exact)
     if (!work.length) return false

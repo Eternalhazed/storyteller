@@ -631,6 +631,44 @@ describe("one book out of a collection", () => {
         sequel,
       )
     }
+    // chapter-named tracks beside a sequel's: never both books
+    const chapters = (named: string[]) =>
+      release("Herbert Box Set", ["Frank Herbert"], {
+        kind: "audio",
+        facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
+        files: [
+          ...named.map((path) => ({
+            path,
+            size: path.includes("Messiah") ? 120 * MB : 300 * MB,
+          })),
+          { path: "FH/Dosadi/01.mp3", size: 300 * MB },
+        ],
+      })
+    const titled = judge(
+      dune,
+      chapters([
+        "FH/Dune/Dune - 01 - The Desert Planet.mp3",
+        "FH/Dune/Dune - 02 - Muad'Dib.mp3",
+        "FH/Dune/Dune Messiah - 01 - The Emperor.mp3",
+        "FH/Dune/Dune Messiah - 02 - The Plot.mp3",
+      ]),
+    ).selection
+    assert.ok(
+      !titled || titled.every((path) => !path.includes("Messiah")),
+      String(titled),
+    )
+    assert.deepStrictEqual(
+      judge(
+        dune,
+        chapters([
+          "FH/Dune/Dune - Chapter 01.mp3",
+          "FH/Dune/Dune - Chapter 02.mp3",
+          "FH/Dune/Dune Messiah - Chapter 01.mp3",
+          "FH/Dune/Dune Messiah - Chapter 02.mp3",
+        ]),
+      ).selection,
+      ["FH/Dune/Dune - Chapter 01.mp3", "FH/Dune/Dune - Chapter 02.mp3"],
+    )
   })
 
   it("reads a series number before the title again, and a bitrate, as no other book", () => {
