@@ -47,6 +47,7 @@ export default function SearchScreen() {
                   params: {
                     serverUuid: recommendationServer.uuid,
                     text: query,
+                    submit: "true",
                   },
                 }}
                 asChild
