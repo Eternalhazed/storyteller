@@ -481,7 +481,7 @@ export class RequestEngine {
           }),
           {
             kind: `${format}-choosing`,
-            message: `${name}: the chosen version has no seeders; pick another`,
+            message: `${name}: no one is sharing the chosen version; pick another`,
           },
         )
         return await this.reach(request, `${format}-choosing`)
@@ -576,11 +576,15 @@ export class RequestEngine {
         prefixed(format, {
           status: "stalled",
           ...firstSeen,
-          error: `No data for 30 minutes, ${torrent.seedersConnected} seeders connected`,
+          error: torrent.seedersConnected
+            ? `No new data for 30 minutes from the ${torrent.seedersConnected} sharing it`
+            : "No new data for 30 minutes; no one is sharing it right now",
         }),
         {
           kind: `${format}-stalled`,
-          message: `${name}: stalled, ${torrent.seedersConnected} seeders connected`,
+          message: torrent.seedersConnected
+            ? `${name}: download stalled`
+            : `${name}: download stalled, no one is sharing it right now`,
         },
       )
       return await this.reach(request, `${format}-stalled`)

@@ -230,12 +230,18 @@ export function recommendPair(
     }
     if (audio.facts.abridged?.value === false) reasons.push("Unabridged")
     if (isSingleM4b(audio)) reasons.push("One chaptered file")
-    reasons.push(`${audio.seeders} seeders`)
-    if (audio.flags.includes("few-seeders")) reasons.push("few seeders")
+    reasons.push(sharedBy(audio))
   }
   if (ebook && (!audio || ebook.flags.includes("few-seeders"))) {
-    reasons.push(`Ebook: ${ebook.seeders} seeders`)
+    reasons.push(`Ebook ${sharedBy(ebook).toLowerCase()}`)
   }
 
   return { ebook, audio, reasons }
+}
+
+/** How many people share a version, in the reader's words. */
+function sharedBy(release: RankedRelease): string {
+  return release.flags.includes("few-seeders")
+    ? `Shared by only ${release.seeders}`
+    : `Shared by ${release.seeders}`
 }

@@ -89,7 +89,7 @@ export async function describeMilestone(
     case "audio-choosing":
       return {
         title: `${title} needs your pick`,
-        body: `The chosen ${milestone === "ebook-choosing" ? "ebook" : "audiobook"} has no seeders any more.`,
+        body: `No one is sharing the chosen ${milestone === "ebook-choosing" ? "ebook" : "audiobook"} any more. You can pick another version.`,
         data,
       }
     case "ebook-failed":

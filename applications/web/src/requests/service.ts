@@ -119,7 +119,7 @@ async function inspectChosen(
   const fresh = await adapter.inspect(ref)
   if (fresh.seeders < 1) {
     throw new RequestError(
-      `The chosen ${ref.kind === "ebook" ? "ebook" : "audiobook"} has no seeders right now`,
+      `No one is sharing the chosen ${ref.kind === "ebook" ? "ebook" : "audiobook"} right now`,
       409,
       `no-seeders-${ref.kind}`,
     )
