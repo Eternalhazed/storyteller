@@ -19,7 +19,10 @@ import {
   requestReadaloudRepair,
   useReadaloudRepairFeedback,
 } from "@/store/readaloudRepair"
-import { isReadaloudRepairPending } from "@/store/readaloudRepairState"
+import {
+  RETRY_NARRATION_SYNC_LABEL,
+  isReadaloudRepairPending,
+} from "@/store/readaloudRepairState"
 import { requestErrorStatus } from "@/store/requestErrors"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
@@ -220,8 +223,7 @@ function HomeSyncSummary({
     feedback?.outcome === "requesting" || isReadaloudRepairPending(feedback)
   const failed = sync.status === "failed"
   const [openError, setOpenError] = useState<string | null>(null)
-  const message =
-    openError ?? (failed ? (feedback?.message ?? sync.error) : null)
+  const message = openError ?? feedback?.message ?? (failed ? sync.error : null)
   const { label, percent } = homeSyncStatus(sync.status, sync)
 
   return (
@@ -245,7 +247,7 @@ function HomeSyncSummary({
               variant="outline"
               size="icon"
               className="min-h-11 min-w-11"
-              accessibilityLabel={`Retry narration sync for ${sync.title}`}
+              accessibilityLabel={`${RETRY_NARRATION_SYNC_LABEL} for ${sync.title}`}
               accessibilityState={{ busy: retrying }}
               disabled={retrying}
               onPress={() => {

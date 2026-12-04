@@ -465,11 +465,19 @@ export const serverApi = createApi({
       }),
       invalidatesTags: (result, _error, args) => changedRequest(result, args),
     }),
-    retryRequestSync: build.mutation<RequestView, RequestKey>({
+    retryRequestSync: build.mutation<
+      RequestView & { message: string | null },
+      RequestKey
+    >({
       query: ({ serverUuid, requestUuid }) => ({
         url: `/requests/${requestUuid}/retry-sync`,
         serverUuid,
         method: "POST",
+      }),
+      transformResponse: (request: RequestView, meta) => ({
+        ...request,
+        message:
+          meta?.response?.headers.get("X-Narration-Retry-Message") ?? null,
       }),
       invalidatesTags: (result, _error, args) => changedRequest(result, args),
     }),
@@ -613,7 +621,7 @@ export const serverApi = createApi({
       }),
       invalidatesTags: (result, _error, { serverUuid }) =>
         result?.outcome === "repairing" || result?.outcome === "fixed"
-          ? [syncTag(serverUuid)]
+          ? [syncTag(serverUuid), requestTag(serverUuid)]
           : [],
     }),
     updatePosition: build.mutation<

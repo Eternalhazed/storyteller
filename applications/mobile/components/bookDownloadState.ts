@@ -2,7 +2,10 @@ import type {
   BookDownloadActivity,
   DownloadFormat,
 } from "@/store/downloadLifecycle"
-import type { ReadaloudRepairFeedback } from "@/store/readaloudRepairState"
+import {
+  RETRY_NARRATION_SYNC_LABEL,
+  type ReadaloudRepairFeedback,
+} from "@/store/readaloudRepairState"
 
 import {
   formatNarrationSyncProgress,
@@ -243,6 +246,7 @@ export function getReadaloudRowState(
       ...row,
       status: "repairing",
       label: running?.label ?? "Repairing narration",
+      ...(repair.outcome !== "requesting" && { detail: repair.message }),
       progress: running?.percent ?? null,
       action: repair.downloadAfterRepair ? "cancel-repair" : null,
       actionLabel: repair.downloadAfterRepair
@@ -262,6 +266,7 @@ export function getReadaloudRowState(
       ...row,
       status: phase,
       label: "Paused",
+      ...(feedback?.outcome === "repairing" && { detail: feedback.message }),
       action:
         repair?.outcome === "repairing" && repair.downloadAfterRepair
           ? "cancel-repair"
@@ -300,7 +305,7 @@ export function getReadaloudRowState(
       (error.length > 180 ? `${error.slice(0, 179).trimEnd()}…` : error)
     const detail = [
       shortened,
-      exhausted || feedback?.outcome === "failed" ? feedback?.message : null,
+      feedback?.outcome === "repaired" ? null : feedback?.message,
     ]
       .filter(Boolean)
       .join(" ")
@@ -311,7 +316,7 @@ export function getReadaloudRowState(
       label: "Sync failed",
       ...(detail && { detail }),
       action: canRetry ? "repair" : null,
-      actionLabel: canRetry ? "Try again" : null,
+      actionLabel: canRetry ? RETRY_NARRATION_SYNC_LABEL : null,
     }
   }
   if (phase === "aligned") {
@@ -328,23 +333,32 @@ export function getReadaloudRowState(
       "readaloud",
       activity,
     )
-    if (state.status === "downloaded")
-      return { ...state, label: "On this device" }
-    if (state.status !== "failed" || !feedback) return state
+    const aligned =
+      state.status === "downloaded"
+        ? { ...state, label: "On this device" }
+        : state
+    if (!feedback) return aligned
+    if (feedback.outcome === "repaired" && state.status !== "downloaded")
+      return { ...aligned, detail: feedback.message }
     if (
       feedback.outcome === "device" ||
       feedback.outcome === "unavailable" ||
       feedback.outcome === "failed"
     ) {
+      if (state.status !== "failed") {
+        return feedback.reason === "sync-failed"
+          ? { ...aligned, detail: feedback.message }
+          : aligned
+      }
       const canRetry = feedback.outcome !== "device" && !exhausted
       return {
         ...state,
         label: feedback.message,
         action: canRetry ? "repair" : null,
-        actionLabel: canRetry ? "Try again" : null,
+        actionLabel: canRetry ? RETRY_NARRATION_SYNC_LABEL : null,
       }
     }
-    return state
+    return aligned
   }
   return row
 }

@@ -4,13 +4,20 @@ import { join, resolve } from "node:path"
 
 import { describe, it, vi } from "vitest"
 
-import { type TestDbContext, setupTestDb } from "@/__tests__/harness/testDb"
+import {
+  seedBooks,
+  type TestDbContext,
+  setupTestDb,
+} from "@/__tests__/harness/testDb"
 import { DeliveryError } from "@/assets/library/deliver"
 import {
   type BookRequest,
   getBookRequest,
   getBookRequestEvents,
+  updateBookRequest,
 } from "@/database/bookRequests"
+import { updateBook } from "@/database/books"
+import { createJob, updateJob } from "@/database/jobs"
 import { type AcquisitionAdapter, AdapterError } from "@/requests/adapter"
 import {
   RequestEngine,
@@ -254,6 +261,73 @@ describe("requests", () => {
   })
 })
 
+describe("narration sync", () => {
+  it("keeps a failed request failed until a newer sync job, then tracks it to a read-along", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([release("e1", "ebook")])
+    const request = await requestEbook(reader, adapter)
+    const [bookUuid] = seedBooks(ctx, [
+      { title: "Book", ebook: "book.epub", audiobook: "book.m4b" },
+    ]) as [UUID]
+    const addSync = () =>
+      createJob({
+        type: "book_align",
+        bookUuid,
+        position: 0,
+        restart: false,
+        config: null,
+      })
+    const original = await addSync()
+    await updateJob(original.uuid, { status: "ERROR" })
+    const { engine: run, sent } = engine(adapter, { now: 0 })
+    const ready = await updateBookRequest(request.uuid, {
+      bookUuid,
+      ebookStatus: "ready",
+      alignStatus: "queued",
+      alignJobUuid: original.uuid,
+    })
+    const failed = await run.advance(ready, null)
+    assert.equal(failed.alignStatus, "failed")
+    assert.equal((await run.advance(failed, null)).alignStatus, "failed")
+    assert.equal(
+      (await ctx.db.selectFrom("job").select("uuid").execute()).length,
+      1,
+    )
+
+    const repair = await addSync()
+    // A second job can be queued in the same SQLite timestamp second.
+    await ctx.db
+      .updateTable("job")
+      .set({ createdAt: original.createdAt })
+      .where("uuid", "=", repair.uuid)
+      .execute()
+    const queued = await run.advance(failed, null)
+    assert.equal(queued.alignJobUuid, repair.uuid)
+    assert.equal(queued.alignStatus, "queued")
+    await updateJob(repair.uuid, { status: "RUNNING" })
+    const syncing = await run.advance(queued, null)
+    assert.equal(syncing.alignStatus, "syncing")
+    await updateBook(bookUuid, null, {
+      readaloud: {
+        filepath: "read-along.epub",
+        currentStage: "SYNC_CHAPTERS",
+        status: "ALIGNED",
+      },
+    })
+    await updateJob(repair.uuid, { status: "DONE" })
+    const done = await run.advance(syncing, null)
+    assert.equal(done.alignStatus, "done")
+    assert.deepEqual(done.notified, ["synced"])
+    assert.deepEqual(sent, ["sync-failed", "synced"])
+    const events = await getBookRequestEvents(request.uuid)
+    for (const kind of ["sync-queued", "sync-started", "sync-done"]) {
+      assert.ok(events.some((event) => event.kind === kind))
+    }
+  })
+})
+
 describe("delivery engine", () => {
   it("re-checks seeders right before adding, and asks for another pick at 0", async () => {
     using ctx = setupTestDb()
@@ -494,7 +568,7 @@ describe("one book from a collection", () => {
     const stored = await getBookRequest(request.uuid)
     assert.strictEqual(stored?.ebookStatus, "failed")
     assert.strictEqual(
-      stored?.ebookError,
+      stored.ebookError,
       "Ebook: the download stopped with an error",
     )
     assert.deepStrictEqual(sent, ["ebook-failed"])

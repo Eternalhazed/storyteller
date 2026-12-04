@@ -4,10 +4,12 @@ import { ChevronRight } from "lucide-react-native"
 import { Pressable, View } from "react-native"
 
 import { RequestError, RequestPage } from "@/components/RequestPage"
+import { RequestSyncRetryAction } from "@/components/RequestSummary"
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Text } from "@/components/ui/text"
 import { useRequestConfig, useRequestServer } from "@/hooks/useBookRequests"
+import { useIsFocused } from "@/hooks/useIsFocused"
 import { getRequestCard } from "@/store/requestCard"
 import { requestDetailHref } from "@/store/requestNavigation"
 import { serverApi } from "@/store/serverApi"
@@ -18,6 +20,7 @@ export default function RequestsScreen() {
     params.serverUuid,
   )
   const { config, isFetching: fetchingConfig } = useRequestConfig(serverUuid)
+  const focused = useIsFocused()
   const enabled = config?.enabled === true
   const {
     currentData: requests,
@@ -26,7 +29,10 @@ export default function RequestsScreen() {
     refetch,
   } = serverApi.useListRequestsQuery(
     enabled && serverUuid ? { serverUuid } : skipToken,
-    { refetchOnMountOrArgChange: true },
+    {
+      refetchOnMountOrArgChange: true,
+      pollingInterval: focused ? 15_000 : 0,
+    },
   )
 
   return (
@@ -45,30 +51,39 @@ export default function RequestsScreen() {
       ) : requests?.length ? (
         <View className="gap-2">
           {requests.map((request) => {
-            const { status, title } = getRequestCard(request)
+            const { status, title, retrySync } = getRequestCard(request)
             return (
-              <Link
+              <View
                 key={request.uuid}
-                href={requestDetailHref(serverUuid, request.uuid)}
-                asChild
+                className="border-border bg-card rounded-lg border"
               >
-                <Pressable
-                  accessibilityRole="link"
-                  className="border-border bg-card active:bg-accent flex-row items-center gap-3 rounded-lg border p-4"
+                <Link
+                  href={requestDetailHref(serverUuid, request.uuid)}
+                  asChild
                 >
-                  <View className="flex-1 gap-1">
-                    <Text className="font-semibold">{title}</Text>
-                    <Text className="text-muted-foreground text-sm">
-                      {status}
-                    </Text>
-                  </View>
-                  <Icon
-                    as={ChevronRight}
-                    size={18}
-                    className="text-muted-foreground"
-                  />
-                </Pressable>
-              </Link>
+                  <Pressable
+                    accessibilityRole="link"
+                    className="active:bg-accent flex-row items-center gap-3 rounded-lg p-4"
+                  >
+                    <View className="flex-1 gap-1">
+                      <Text className="font-semibold">{title}</Text>
+                      <Text className="text-muted-foreground text-sm">
+                        {status}
+                      </Text>
+                    </View>
+                    <Icon
+                      as={ChevronRight}
+                      size={18}
+                      className="text-muted-foreground"
+                    />
+                  </Pressable>
+                </Link>
+                <RequestSyncRetryAction
+                  serverUuid={serverUuid}
+                  requestUuid={request.uuid}
+                  canRetry={retrySync}
+                />
+              </View>
             )
           })}
         </View>

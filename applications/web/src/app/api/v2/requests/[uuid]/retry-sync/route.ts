@@ -22,8 +22,14 @@ export const POST = withHasPermission<Params>("bookRead")(async (
   if (!getRequestRuntime()) return disabledResponse()
   const { uuid } = await context.params
   try {
-    const updated = await retrySync(request.auth.user.id, uuid)
-    return NextResponse.json(await toRequestView(updated))
+    const { request: updated, message } = await retrySync(
+      request.auth.user.id,
+      uuid,
+    )
+    return NextResponse.json(await toRequestView(updated), {
+      // Keep the JSON shape used by older apps.
+      headers: { "X-Narration-Retry-Message": message },
+    })
   } catch (error) {
     return requestErrorResponse(error)
   }

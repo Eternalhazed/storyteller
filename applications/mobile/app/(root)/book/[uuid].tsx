@@ -397,7 +397,10 @@ export default function BookDetailsScreen() {
                           {state.label}
                         </Text>
                         {state.detail && (
-                          <Text className="text-muted-foreground text-xs">
+                          <Text
+                            className="text-muted-foreground text-xs"
+                            accessibilityLiveRegion="polite"
+                          >
                             {state.detail}
                           </Text>
                         )}

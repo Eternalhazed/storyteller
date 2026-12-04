@@ -35,6 +35,11 @@ import {
 } from "@/assets/paths"
 import { createApiToken } from "@/database/apiTokens"
 import {
+  createBookRequest,
+  getBookRequest,
+  updateBookRequest,
+} from "@/database/bookRequests"
+import {
   type BookRelationsUpdate,
   type BookUpdate,
   getBookDetails,
@@ -44,6 +49,7 @@ import {
 import { createJob, updateJob } from "@/database/jobs"
 import { getSettings } from "@/database/settings"
 import { ASSETS_DIR } from "@/directories"
+import { retrySync } from "@/requests/service"
 import type { UUID } from "@/uuid"
 import { enqueueBookAlign } from "@/work/distributor"
 import { buildRunConfig } from "@/work/runConfig"
@@ -502,6 +508,54 @@ describe("POST book readaloud repair", () => {
       (await fx.attempt({ reason: "device-error", fingerprint: "different" }))
         .body.outcome,
     ).toBe("repairing")
+  })
+
+  it("shares the daily repair limit between request retries and book repairs", async () => {
+    await using fx = await setupBook({ failed: true })
+    const collection = await fx.ctx.db
+      .insertInto("collection")
+      .values({ name: "Requests test" })
+      .returning("uuid")
+      .executeTakeFirstOrThrow()
+    const request = await createBookRequest(
+      {
+        userId: fx.reader.id,
+        bookUuid: fx.bookUuid,
+        collectionUuid: collection.uuid,
+        kind: "title",
+        input: { text: "Book" },
+        chosenWork: { title: "Book", authors: [] },
+        ebookStatus: "ready",
+        alignStatus: "failed",
+      },
+      { kind: "created", message: "Book requested" },
+    )
+    const first = await retrySync(fx.reader.id, request.uuid)
+    expect(first.request.alignStatus).toBe("queued")
+    const originalJobUuid = first.request.alignJobUuid!
+    await updateJob(originalJobUuid, { status: "ERROR" })
+    const failed = await updateBookRequest(request.uuid, {
+      alignStatus: "failed",
+      notified: ["sync-failed"],
+    })
+    for (let i = 0; i < 2; i++) {
+      const { body } = await fx.attempt({ reason: "sync-failed" })
+      expect(body).toEqual({ outcome: "repairing", message: first.message })
+      await fx.ctx.db.updateTable("job").set({ status: "ERROR" }).execute()
+    }
+    const { body } = await fx.attempt({ reason: "sync-failed" })
+    expect(body.outcome).toBe("unavailable")
+    await expect(retrySync(fx.reader.id, request.uuid)).rejects.toMatchObject({
+      code: "daily-limit",
+      status: 429,
+      message: body.message,
+    })
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      alignStatus: "failed",
+      alignJobUuid: failed.alignJobUuid,
+      notified: failed.notified,
+    })
+    expect(enqueueBookAlign).toHaveBeenCalledTimes(3)
   })
 
   it("still enforces the fingerprint budget after 24 hours", async () => {

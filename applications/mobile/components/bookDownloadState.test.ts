@@ -1,8 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "vitest"
 
-import { DEVICE_NARRATION_ERROR } from "@/store/readaloudRepairState"
-
 import { getBookDownloadState, getReadaloudRowState } from "./bookDownloadState"
 
 const book = {
@@ -322,6 +320,7 @@ test("the read-along row shows server overall progress, step and ETA together", 
     })
     assert.equal(repairing?.label, state?.label)
     assert.equal(repairing?.progress, 62)
+    assert.equal(repairing?.detail, "Narration repair is queued.")
     assert.equal(repairing?.action, "cancel-repair")
   }
 })
@@ -335,6 +334,7 @@ test("sync failures show a shortened server error and legacy rows still offer ma
   assert.equal(legacy?.label, "Sync failed")
   assert.equal(legacy?.detail, undefined)
   assert.equal(legacy?.action, "repair")
+  assert.equal(legacy?.actionLabel, "Retry narration sync")
   const error = "Could not transcribe.\n" + "x".repeat(200)
   const detail = getReadaloudRowState(
     pair,
@@ -367,13 +367,13 @@ test("a read-along device failure preserves standalone device state and respects
     reason: "device-error",
     fingerprint: "original",
     downloadAfterRepair: true,
-    message: DEVICE_NARRATION_ERROR,
+    message: "The server's read-aloud passed its checks.",
   } as const
   const device = getReadaloudRowState(failed, server, null, {
     ...feedback,
     outcome: "device",
   })
-  assert.equal(device?.label, DEVICE_NARRATION_ERROR)
+  assert.equal(device?.label, feedback.message)
   assert.equal(device?.action, null)
   assert.equal(
     getBookDownloadState(failed, "audiobook", null).status,
@@ -403,6 +403,23 @@ test("a read-along device failure preserves standalone device state and respects
       reason: "sync-failed",
     })?.action,
     null,
+  )
+  assert.equal(
+    getReadaloudRowState(failed, server, null, {
+      ...feedback,
+      outcome: "unavailable",
+    })?.actionLabel,
+    "Retry narration sync",
+  )
+  const repaired = getReadaloudRowState(pair, server, null, {
+    ...feedback,
+    outcome: "repaired",
+    message: "The server fixed the read-aloud. Download it again.",
+  })
+  assert.equal(repaired?.action, "download")
+  assert.equal(
+    repaired?.detail,
+    "The server fixed the read-aloud. Download it again.",
   )
 })
 

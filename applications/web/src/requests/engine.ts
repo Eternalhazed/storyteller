@@ -747,21 +747,35 @@ export class RequestEngine {
       (status) => status !== "none",
     )
     if (!wanted.every((status) => status === "ready")) return request
-    if (request.alignStatus === "done" || request.alignStatus === "failed") {
-      return request
-    }
-
-    const book = await getBook(request.bookUuid)
-    if (!isPresent(book?.ebook) || !isPresent(book?.audiobook)) return request
+    if (request.alignStatus === "done") return request
 
     let jobUuid = request.alignJobUuid
     let status: AlignStatus | null = null
 
-    if (jobUuid) {
+    const followingRepair = request.alignStatus === "failed"
+    if (followingRepair) {
+      const latest = await getLatestJobForBook(request.bookUuid, "book_align")
+      if (!latest || latest.uuid === jobUuid) return request
+      const previous = jobUuid ? await getJob(jobUuid) : null
+      // The latest-job lookup breaks timestamp ties by insertion order.
+      // If the old job is gone, ignore jobs that predate the failed request.
+      if (
+        previous
+          ? latest.createdAt < previous.createdAt
+          : latest.createdAt <= request.updatedAt
+      ) {
+        return request
+      }
+      jobUuid = latest.uuid
+      status = ALIGN_STATUS_BY_JOB[latest.status]
+    } else if (jobUuid) {
       const job = await getJob(jobUuid)
       if (job) status = ALIGN_STATUS_BY_JOB[job.status]
       else jobUuid = null
     }
+
+    const book = await getBook(request.bookUuid)
+    if (!isPresent(book?.ebook) || !isPresent(book?.audiobook)) return request
 
     if (!jobUuid) {
       const latest = await getLatestJobForBook(request.bookUuid, "book_align")
@@ -778,6 +792,7 @@ export class RequestEngine {
     }
 
     if (status === null) return request
+    if (status === "done" && !isPresent(book?.readaloud)) return request
     if (status === request.alignStatus && jobUuid === request.alignJobUuid) {
       return request
     }
@@ -794,6 +809,12 @@ export class RequestEngine {
       {
         alignJobUuid: jobUuid,
         alignStatus: status,
+        ...(followingRepair && {
+          notified: request.notified.filter(
+            (milestone) =>
+              milestone !== "sync-failed" && milestone !== "synced",
+          ),
+        }),
       },
       event[status],
     )

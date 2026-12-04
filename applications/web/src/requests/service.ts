@@ -12,10 +12,9 @@ import {
 } from "@/database/bookRequests"
 import { getBook } from "@/database/books"
 import { db } from "@/database/connection"
-import { getLatestJobForBook } from "@/database/jobs"
 import { getUserSettings, setUserSetting } from "@/database/userSettings"
 import { type UUID } from "@/uuid"
-import { enqueueBookAlign } from "@/work/distributor"
+import { repairReadaloud } from "@/work/readaloudRepair"
 
 import { type AcquisitionAdapter, type ReleaseRef } from "./adapter"
 import { annotateRelease } from "./ranking"
@@ -360,28 +359,44 @@ export async function chooseRelease(
 export async function retrySync(
   userId: UUID,
   uuid: UUID,
-): Promise<BookRequest> {
+): Promise<{ request: BookRequest; message: string }> {
   const request = await getOwnRequest(userId, uuid)
   if (request.alignStatus !== "failed") {
-    throw new RequestError("The sync has not failed", 409, "not-failed")
+    throw new RequestError(
+      "This narration sync no longer needs a retry.",
+      409,
+      "not-failed",
+    )
   }
-  const latest = await getLatestJobForBook(request.bookUuid, "book_align")
-  const job =
-    latest && ["QUEUED", "RUNNING", "PAUSED"].includes(latest.status)
-      ? latest
-      : await enqueueBookAlign(request.bookUuid, false)
-  return await updateBookRequest(
+  const result = await repairReadaloud(request.bookUuid, userId, {
+    reason: "sync-failed",
+  })
+  if (!result) {
+    throw new RequestError("That book is not on your shelf", 404, "no-book")
+  }
+  if (result.outcome === "unavailable" && result.limitReached) {
+    throw new RequestError(result.message, 429, "daily-limit")
+  }
+  if (result.outcome !== "repairing") {
+    throw new RequestError(
+      result.message,
+      409,
+      result.outcome === "unavailable" ? "repair-unavailable" : "not-failed",
+    )
+  }
+  const updated = await updateBookRequest(
     uuid,
     {
-      alignJobUuid: job.uuid,
+      alignJobUuid: result.jobUuid,
       alignStatus: "queued",
       notified: request.notified.filter(
         (milestone) => milestone !== "sync-failed" && milestone !== "synced",
       ),
       closedAt: null,
     },
-    { kind: "sync-retried", message: "Narration sync queued again" },
+    { kind: "sync-retried", message: result.message },
   )
+  return { request: updated, message: result.message }
 }
 
 /** Take a request off the Home card. Its history stays. */

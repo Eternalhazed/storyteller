@@ -17,6 +17,10 @@ import {
   useDownloadBookMutation,
   useGetBookQuery,
 } from "@/store/localApi"
+import {
+  RETRY_NARRATION_SYNC_LABEL,
+  narrationRetryErrorMessage,
+} from "@/store/readaloudRepairState"
 import { getRequestCard, REQUEST_FORMAT_LABEL } from "@/store/requestCard"
 import { requestErrorMessage } from "@/store/requestErrors"
 import {
@@ -217,6 +221,72 @@ export function RequestCover({ bookUuid }: { bookUuid: UUID }) {
   )
 }
 
+type RetryFeedback = { message: string; error?: true }
+
+function useRequestSyncRetry(serverUuid: UUID, requestUuid: UUID) {
+  const [retrySync, { isLoading: retrying }] =
+    serverApi.useRetryRequestSyncMutation()
+  const [feedback, setFeedback] = useState<RetryFeedback | null>(null)
+
+  async function retry() {
+    setFeedback(null)
+    try {
+      const { message } = await retrySync({ serverUuid, requestUuid }).unwrap()
+      if (message) setFeedback({ message })
+    } catch (cause) {
+      setFeedback({ message: narrationRetryErrorMessage(cause), error: true })
+    }
+  }
+
+  return { retry, retrying, feedback }
+}
+
+function NarrationRetryFeedback({
+  feedback,
+}: {
+  feedback: RetryFeedback | null
+}) {
+  if (!feedback) return null
+  return (
+    <Text
+      className={
+        feedback.error
+          ? "text-destructive text-sm"
+          : "text-muted-foreground text-sm"
+      }
+      accessibilityLiveRegion="polite"
+    >
+      {feedback.message}
+    </Text>
+  )
+}
+
+export function RequestSyncRetryAction({
+  serverUuid,
+  requestUuid,
+  canRetry,
+}: {
+  serverUuid: UUID
+  requestUuid: UUID
+  canRetry: boolean
+}) {
+  const { retry, retrying, feedback } = useRequestSyncRetry(
+    serverUuid,
+    requestUuid,
+  )
+  if (!canRetry && !feedback) return null
+  return (
+    <View className="items-start gap-2 px-4 pb-4">
+      {canRetry && (
+        <Button variant="outline" disabled={retrying} onPress={retry}>
+          <Text>{RETRY_NARRATION_SYNC_LABEL}</Text>
+        </Button>
+      )}
+      <NarrationRetryFeedback feedback={feedback} />
+    </View>
+  )
+}
+
 export function RequestSummary({
   request,
   serverUuid,
@@ -230,26 +300,19 @@ export function RequestSummary({
 }) {
   const router = useRouter()
   const card = getRequestCard(request)
-  const [retrySync, { isLoading: retrying }] =
-    serverApi.useRetryRequestSyncMutation()
+  const { retry, retrying, feedback } = useRequestSyncRetry(
+    serverUuid,
+    request.uuid,
+  )
   const [dismiss, { isLoading: dismissing }] =
     serverApi.useDismissRequestMutation()
   const [error, setError] = useState<string | null>(null)
   const requestUuid = request.uuid
   const labelled = useWindowDimensions().width >= 600
 
-  async function retry() {
+  function retryCard() {
     setError(null)
-    try {
-      await retrySync({ serverUuid, requestUuid }).unwrap()
-    } catch (cause) {
-      setError(
-        requestErrorMessage(
-          cause,
-          "Could not retry narration sync. Try again.",
-        ),
-      )
-    }
+    return retry()
   }
 
   async function dismissCard() {
@@ -270,7 +333,9 @@ export function RequestSummary({
     <Text className="text-destructive text-sm" accessibilityLiveRegion="polite">
       {error}
     </Text>
-  ) : null
+  ) : (
+    <NarrationRetryFeedback feedback={feedback} />
+  )
 
   if (home) {
     return (
@@ -318,9 +383,9 @@ export function RequestSummary({
                   ? [
                       {
                         id: "retry",
-                        title: "Retry narration sync",
+                        title: RETRY_NARRATION_SYNC_LABEL,
                         attributes: { disabled: retrying },
-                        onPress: retry,
+                        onPress: retryCard,
                       },
                     ]
                   : []),
@@ -394,10 +459,8 @@ export function RequestSummary({
             </Link>
           ))}
           {card.retrySync && (
-            <Button variant="outline" disabled={retrying} onPress={retry}>
-              <Text numberOfLines={1}>
-                {retrying ? "Retrying…" : "Retry narration sync"}
-              </Text>
+            <Button variant="outline" disabled={retrying} onPress={retryCard}>
+              <Text numberOfLines={1}>{RETRY_NARRATION_SYNC_LABEL}</Text>
             </Button>
           )}
         </View>

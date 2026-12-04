@@ -6,7 +6,11 @@ export type ReadaloudRepairResult = {
 }
 
 export type ReadaloudRepairFeedback = {
-  outcome: ReadaloudRepairResult["outcome"] | "requesting" | "failed"
+  outcome:
+    | ReadaloudRepairResult["outcome"]
+    | "requesting"
+    | "failed"
+    | "repaired"
   reason: ReadaloudRepairReason
   fingerprint: string | null
   message: string
@@ -19,8 +23,22 @@ export type ReadaloudRepairRecord = {
   feedback: ReadaloudRepairFeedback | null
 }
 
-export const DEVICE_NARRATION_ERROR =
-  "This device couldn't read the narration. Your ebook and audiobook still work."
+export const RETRY_NARRATION_SYNC_LABEL = "Retry narration sync"
+
+export function narrationRetryErrorMessage(error: unknown) {
+  if (error && typeof error === "object" && "data" in error) {
+    const { data } = error
+    if (
+      data &&
+      typeof data === "object" &&
+      "message" in data &&
+      typeof data.message === "string"
+    ) {
+      return data.message
+    }
+  }
+  return "Could not retry narration sync. Try again."
+}
 
 export function claimAutomaticReadaloudRepair(
   record: ReadaloudRepairRecord,

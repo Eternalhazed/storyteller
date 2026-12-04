@@ -10,9 +10,9 @@ import type { UUID } from "@/uuid"
 import type { AppDispatch } from "./appState"
 import { localApi } from "./localApi"
 import {
-  DEVICE_NARRATION_ERROR,
   claimAutomaticReadaloudRepair,
   isReadaloudRepairPending,
+  narrationRetryErrorMessage,
   type ReadaloudRepairReason,
   type ReadaloudRepairRecord,
 } from "./readaloudRepairState"
@@ -177,8 +177,7 @@ export async function requestReadaloudRepair(
         { track: false },
       ),
     ).unwrap()
-    const message =
-      result.outcome === "device" ? DEVICE_NARRATION_ERROR : result.message
+    const { message } = result
     await update(id, {
       ...records[id]!,
       feedback: {
@@ -196,8 +195,7 @@ export async function requestReadaloudRepair(
     }
   } catch (cause) {
     reportError(cause)
-    const message =
-      "Could not request narration repair. Try again from the book page."
+    const message = narrationRetryErrorMessage(cause)
     await update(id, {
       ...(records[id] ?? emptyRecord),
       feedback: {
@@ -253,6 +251,8 @@ export async function settleReadaloudRepair(
   const repaired =
     book.readaloud?.status === "ALIGNED" &&
     book.readaloud.fingerprint !== feedback.fingerprint
+      ? book.readaloud
+      : null
   const active =
     book.processingJob?.status === "QUEUED" ||
     book.processingJob?.status === "RUNNING" ||
@@ -290,14 +290,20 @@ export async function settleReadaloudRepair(
     await update(id, {
       ...records[id]!,
       feedback:
-        repaired || book.readaloud?.status === "ERROR"
-          ? null
-          : {
+        repaired && feedback.outcome === "fixed"
+          ? {
               ...feedback,
-              outcome: "failed",
-              message:
-                "Narration repair did not produce an updated read-along.",
-            },
+              outcome: "repaired",
+              fingerprint: repaired.fingerprint,
+            }
+          : repaired || book.readaloud?.status === "ERROR"
+            ? null
+            : {
+                ...feedback,
+                outcome: "failed",
+                message:
+                  "Narration repair did not produce an updated read-along.",
+              },
     })
   } catch (error) {
     reportError(error)
