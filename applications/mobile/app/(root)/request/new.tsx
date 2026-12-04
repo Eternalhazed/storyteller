@@ -46,6 +46,7 @@ import {
 } from "@/store/requestErrors"
 import {
   parsePickerTarget,
+  requestDetailHref,
   type RequestPickerParams,
   type RequestPickerTarget,
 } from "@/store/requestNavigation"
@@ -702,7 +703,7 @@ function Picker({
         else router.replace("/")
         return
       }
-      await create({
+      const created = await create({
         serverUuid,
         work: searched.work,
         kind: addFormatBookUuid ? "add_format" : target.kind,
@@ -711,21 +712,23 @@ function Picker({
         audio: releaseRef(audio),
         ...(addFormatBookUuid ? { bookUuid: addFormatBookUuid } : {}),
       }).unwrap()
-      if (!resolved) router.dismissTo("/")
-      else if (router.canGoBack()) router.back()
-      else if (addFormat)
-        router.replace({
-          pathname: "/book/[uuid]",
-          params: { uuid: target.bookUuid },
-        })
-      else router.replace("/")
+      // Show the request just sent; going back from it returns to where the
+      // reader asked (the helper, the series, the book), or Home after a
+      // typed title.
+      const detail = requestDetailHref(serverUuid, created.uuid)
+      if (!resolved) {
+        router.dismissTo("/")
+        router.push(detail)
+      } else router.replace(detail)
     } catch (cause) {
       showActionError(cause, "Could not start the request. Try again.")
       const code = requestErrorCode(cause)
+      // A version no one shares, or one the server refuses, drops out of the
+      // picks and the next best one is offered.
       const lost =
-        code === "no-seeders-ebook"
+        code === "no-seeders-ebook" || code === "excluded-ebook"
           ? picks.ebook
-          : code === "no-seeders-audio"
+          : code === "no-seeders-audio" || code === "excluded-audio"
             ? picks.audio
             : null
       if (lost) await searchFor(searched.work, lost)
