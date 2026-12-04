@@ -172,6 +172,7 @@ const TABLES = {
   bookRequest: { exclude: "served by the requests API, not synced" },
   bookRequestEvent: { exclude: "served by the requests API, not synced" },
   userDevice: { exclude: "push registration, not synced" },
+  userNotification: { exclude: "served by the notifications API, not synced" },
   historyImportJob: { exclude: "served by the history API, not synced" },
   readingHistoryItem: { exclude: "served by the history API, not synced" },
   readerProfile: { exclude: "server-internal, not synced" },
