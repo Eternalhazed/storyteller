@@ -495,7 +495,7 @@ export const SETTINGS_DEFAULTS = {
   parallelApiKey: null,
   // Match the defaults seeded by migration 133_helper.sql.
   openRouterApiKey: null,
-  speechModel: "microsoft/mai-transcribe-2",
+  speechModel: "microsoft/mai-transcribe-2.5",
   syncNarrationAutomatically: false,
 } satisfies Settings
 

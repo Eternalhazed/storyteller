@@ -71,7 +71,7 @@ const DEFAULT_SETTINGS: Settings = {
   recommendationMonthlyBudgetUsd: 5,
   openRouterApiKey: null,
   parallelApiKey: null,
-  speechModel: "microsoft/mai-transcribe-2",
+  speechModel: "microsoft/mai-transcribe-2.5",
   syncNarrationAutomatically: false,
   parallelTranscodes: 1,
   parallelTranscribes: 1,

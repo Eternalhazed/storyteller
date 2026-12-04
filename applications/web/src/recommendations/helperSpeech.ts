@@ -15,7 +15,11 @@ const SAMPLE_RATE = 16_000
 const BYTES_PER_SAMPLE = 2
 export const TRANSCRIPTION_TIMEOUT_MS = 90_000
 const RETRY_DELAYS_MS = [300, 600, 900]
+/** Wait budget for the last model tried. */
 const TOTAL_RETRY_WAIT_MS = 2_000
+/** Wait budget for a model with another one after it: a busy shared provider
+ * can answer 429 for minutes, so hand over quickly instead. */
+const HANDOFF_WAIT_MS = 1_000
 const TRANSCRIPTION_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
 
 type SpeechConfig = { apiKey: string; model: string }
@@ -176,19 +180,21 @@ function retryAfterMs(header: string | null): number {
 }
 
 /**
- * Tried when the configured model's provider keeps failing or rate limiting:
- * a shared provider can answer 429 for minutes at a time.
+ * Tried when the configured model's provider keeps failing, rate limiting or
+ * rejecting the request: a shared provider can answer 429 for minutes at a time.
  */
-export const FALLBACK_SPEECH_MODEL = "openai/gpt-4o-mini-transcribe"
+export const FALLBACK_SPEECH_MODEL = "x-ai/grok-stt-2.0"
 
-/** The model's transcript, or null when its provider gave none in time. */
+/** The model's transcript; "busy" when its provider gave none within the
+ * budget; "rejected" when it refused the request. */
 async function transcribeWith(
   model: string,
   apiKey: string,
   wav: Buffer,
   language: string | null,
+  budgetMs: number,
   signal: AbortSignal,
-): Promise<string | null> {
+): Promise<{ text: string } | "busy" | "rejected"> {
   const body = JSON.stringify({
     model,
     input_audio: { data: wav.toString("base64"), format: "wav" },
@@ -216,26 +222,21 @@ async function transcribeWith(
         "text" in result &&
         typeof result.text === "string"
       ) {
-        return result.text.trim()
+        return { text: result.text.trim() }
       }
     } else if (response) {
       // Do not expose upstream payloads, which could echo request data.
       await response.body?.cancel().catch(() => undefined)
-      if (response.status !== 429 && response.status < 500) {
-        throw new SpeechError(
-          "The speech provider rejected the recording. Check the server's dictation settings.",
-          502,
-        )
-      }
+      if (response.status !== 429 && response.status < 500) return "rejected"
     }
     signal.throwIfAborted()
     const backoff = RETRY_DELAYS_MS[attempt]
-    if (backoff === undefined) return null
+    if (backoff === undefined) return "busy"
     const delay = Math.max(
       backoff,
       retryAfterMs(response?.headers.get("retry-after") ?? null),
     )
-    if (waited + delay > TOTAL_RETRY_WAIT_MS) return null
+    if (waited + delay > budgetMs) return "busy"
     await wait(delay, undefined, { signal })
     waited += delay
   }
@@ -248,15 +249,24 @@ export async function transcribeSpeech(
   signal: AbortSignal,
 ): Promise<string> {
   const models = [...new Set([config.model, FALLBACK_SPEECH_MODEL])]
-  for (const model of models) {
-    const text = await transcribeWith(
+  let rejected = 0
+  for (const [index, model] of models.entries()) {
+    const result = await transcribeWith(
       model,
       config.apiKey,
       wav,
       language,
+      index < models.length - 1 ? HANDOFF_WAIT_MS : TOTAL_RETRY_WAIT_MS,
       signal,
     )
-    if (text !== null) return text
+    if (result === "rejected") rejected++
+    else if (result !== "busy") return result.text
+  }
+  if (rejected === models.length) {
+    throw new SpeechError(
+      "The speech provider rejected the recording. Check the server's dictation settings.",
+      502,
+    )
   }
   throw new SpeechError(
     "The speech provider did not return a transcription. Please try again.",
