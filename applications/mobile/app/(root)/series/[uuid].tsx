@@ -92,21 +92,33 @@ export default function SeriesScreen() {
     }
 
     const byUuid = new Map(series?.books.map((book) => [book.uuid, book]))
-    let furthestRead = series?.furthestRead ?? null
+    // Catalog positions only: the library may number the series differently.
+    let furthestRead: number | null = null
+    let furthestStarted: number | null = null
     const catalogRows = catalogBooks.map((entry) => {
       const book = entry.bookUuid ? byUuid.get(entry.bookUuid) : undefined
       if (entry.bookUuid) byUuid.delete(entry.bookUuid)
-      if (
-        book?.status?.name === "Read" &&
-        (furthestRead === null || entry.position > furthestRead)
-      ) {
-        furthestRead = entry.position
+      const started =
+        book?.status?.name === "Reading" ||
+        (book?.position?.locator.locations?.totalProgression ?? 0) > 0
+      if (book?.status?.name === "Read") {
+        furthestRead = Math.max(furthestRead ?? -Infinity, entry.position)
+      } else if (started) {
+        furthestStarted = Math.max(furthestStarted ?? -Infinity, entry.position)
       }
       return { entry, book, position: entry.position }
     })
+    // A book in progress past the last finished one is the current book.
+    const current =
+      furthestStarted !== null &&
+      (furthestRead === null || furthestStarted > furthestRead)
+        ? catalogRows.find(({ position }) => position === furthestStarted)
+        : undefined
     const remaining = catalogRows.filter(
       ({ position, entry }) =>
-        (furthestRead === null || position > furthestRead) &&
+        (current
+          ? position >= current.position
+          : furthestRead === null || position > furthestRead) &&
         (entry.released || entry.bookUuid !== null),
     )
     const [next] = remaining
