@@ -483,6 +483,152 @@ describe("one book out of a collection", () => {
       !picked || picked.every((path) => !path.includes("Dune 2")),
       String(picked),
     )
+    // a bare span is a set too, but a title that is itself numbers is not
+    const pack = {
+      ...NO_FACTS,
+      pack: { value: true, source: "field" as const },
+    }
+    for (const title of [
+      "Foundation 1-3",
+      "Foundation [1-3]",
+      "Foundation #1-3",
+      "Foundation 01-03",
+    ]) {
+      const span = release(title, ["Isaac Asimov"], {
+        facts: pack,
+        files: files("F/Foundation Trilogy.epub"),
+      })
+      assert.strictEqual(
+        judge(work, span).excluded,
+        "All the books are in one file",
+        title,
+      )
+    }
+    const kingWork = { title: "11/22/63", authors: ["Stephen King"] }
+    assert.deepStrictEqual(
+      judge(kingWork, release("11-22-63", ["Stephen King"])),
+      { flags: [], excluded: null, selection: null },
+    )
+    const spanned = release("Dune 1-3", ["Frank Herbert"], {
+      kind: "audio",
+      facts: pack,
+      files: files("D/1/01.mp3", "D/2/01.mp3", "D/3/01.mp3"),
+    })
+    assert.notStrictEqual(judge(dune, spanned).excluded, null)
+    // the book's own tracks next to a numbered sub-folder: two books
+    const beside = release("Herbert Box Set", ["Frank Herbert"], {
+      kind: "audio",
+      files: files(
+        "FH/Dune/01.mp3",
+        "FH/Dune/02.mp3",
+        "FH/Dune/Dune 2/01.mp3",
+        "FH/Dosadi/01.mp3",
+      ),
+    })
+    const besidePick = judge(dune, beside).selection
+    assert.ok(
+      !besidePick || besidePick.every((path) => !path.includes("Dune 2")),
+      String(besidePick),
+    )
+  })
+
+  it("does not take a folder named like the work that holds several books' tracks", () => {
+    const dune = {
+      title: "Dune",
+      authors: ["Frank Herbert"],
+      series: { name: "Dune Chronicles", position: 1 },
+    }
+    const pack = (...paths: string[]) =>
+      release("Herbert Box Set", ["Frank Herbert"], {
+        kind: "audio",
+        facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
+        files: files(...paths, "FH/Dosadi/01.mp3"),
+      })
+    // one m4b per book: the work's own file only
+    assert.deepStrictEqual(
+      judge(dune, pack("FH/Dune/Dune.m4b", "FH/Dune/Dune Messiah.m4b"))
+        .selection,
+      ["FH/Dune/Dune.m4b"],
+    )
+    assert.deepStrictEqual(
+      judge(dune, pack("FH/Dune/Dune Book 1.m4b", "FH/Dune/Dune Book 2.m4b"))
+        .selection,
+      ["FH/Dune/Dune Book 1.m4b"],
+    )
+    // book places before track numbers: never both books
+    for (const tracks of [
+      [
+        "FH/Dune/Dune 1 - 01.mp3",
+        "FH/Dune/Dune 1 - 02.mp3",
+        "FH/Dune/Dune 2 - 01.mp3",
+      ],
+      [
+        "FH/Dune/Dune - 01.mp3",
+        "FH/Dune/Dune - 02.mp3",
+        "FH/Dune/Dune Messiah - 01.mp3",
+      ],
+    ]) {
+      const picked = judge(dune, pack(...tracks)).selection
+      assert.ok(
+        !picked ||
+          picked.every(
+            (path) => !path.includes("Messiah") && !path.includes("Dune 2"),
+          ),
+        String(picked),
+      )
+    }
+    // a book's tracks named for their chapters are still one book
+    assert.deepStrictEqual(
+      judge(
+        dune,
+        pack(
+          "FH/Dune/Dune - 01 - The Desert Planet.mp3",
+          "FH/Dune/Dune - 02 - Muad'Dib.mp3",
+        ),
+      ).selection,
+      [
+        "FH/Dune/Dune - 01 - The Desert Planet.mp3",
+        "FH/Dune/Dune - 02 - Muad'Dib.mp3",
+      ],
+    )
+  })
+
+  it("reads a series number before the title again, and a bitrate, as no other book", () => {
+    const dune = { title: "Dune", authors: ["Frank Herbert"] }
+    const ebooks = release("Dune Saga", ["Frank Herbert"], {
+      files: files("D/Dune 01 - Dune.epub", "D/Dune 02 - Dune Messiah.epub"),
+    })
+    assert.deepStrictEqual(judge(dune, ebooks).selection, [
+      "D/Dune 01 - Dune.epub",
+    ])
+    const foundation = {
+      title: "Foundation",
+      authors: ["Isaac Asimov"],
+      series: { name: "Foundation", position: 1 },
+    }
+    const chronological = release("Foundation Series", ["Isaac Asimov"], {
+      files: files(
+        "F/Foundation 1 - Prelude to Foundation.epub",
+        "F/Foundation 2 - Forward the Foundation.epub",
+        "F/Foundation 3 - Foundation.epub",
+      ),
+    })
+    assert.deepStrictEqual(judge(foundation, chronological).selection, [
+      "F/Foundation 3 - Foundation.epub",
+    ])
+    const audio = (...paths: string[]) =>
+      release("Herbert Audio", ["Frank Herbert"], {
+        kind: "audio",
+        facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
+        files: files(...paths, "FH/Dosadi/01.mp3"),
+      })
+    for (const folder of ["FH/Dune 64 kbps", "FH/Dune 1"]) {
+      assert.deepStrictEqual(
+        judge(dune, audio(`${folder}/01.mp3`, `${folder}/02.mp3`)).selection,
+        [`${folder}/01.mp3`, `${folder}/02.mp3`],
+        folder,
+      )
+    }
   })
 
   it("takes an audiobook's whole folder with its discs, or just its tracks from a shared folder", () => {

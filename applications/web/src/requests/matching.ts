@@ -53,6 +53,8 @@ function words(text: string): string[] {
       .replace(POSITION, " ")
       // a track's place in its book: "03 of 12"
       .replace(/\b\d+ of \d+\b/g, " ")
+      // a bitrate or a size: "64 kbps", "320k", "1.2 GB"
+      .replace(/\b\d+(?: \d+)? ?(?:kbps|kbit|kbits|khz|k|kb|mb|gb)\b/g, " ")
       .split(" ")
       .filter(Boolean)
   )
@@ -270,9 +272,21 @@ export function isPartialRelease(release: Release): boolean {
 const COLLECTION_TITLE =
   /\b(?:omnibus|box(?:ed)?\s*set|anthology|complete\s+(?:series|collection|novels)|(?:books|vol(?:ume)?s?)\.?\s*\d+\s*(?:-|to|and|&)\s*\d+)\b/i
 
+/**
+ * A bare span of places: "Foundation 1-3", "[1-3]", "#1-3", "01-03". Not one
+ * link of a longer chain ("11-22-63") and not a span of years.
+ */
+const NUMBER_SPAN =
+  /(?<!\d\s*-\s*)\b(\d{1,3})\s*(?:-|–|to|&)\s*(\d{1,3})\b(?!\s*-\s*\d)/gi
+
 /** The release's own name says it holds several books ("Books 1-3"). */
 export function namesSeveralBooks(release: Release): boolean {
-  return COLLECTION_TITLE.test(release.title)
+  if (COLLECTION_TITLE.test(release.title)) return true
+  return [...release.title.matchAll(NUMBER_SPAN)].some(([, from, to]) => {
+    const first = Number(from)
+    const last = Number(to)
+    return first < last && last - first < 30
+  })
 }
 
 function basename(path: string): string {
@@ -372,6 +386,18 @@ export type BookInRelease =
 
 /** Folder names that split one book: "CD1", "Disc 2", "Part 3". */
 const DISC_WORDS = new Set(["cd", "disc", "disk", "part", "side", "tape", "of"])
+/** Words a track's name adds that never name a book. */
+const TRACK_WORDS = new Set([...DISC_WORDS, "track", "chapter"])
+
+/** "Dune 2 - 01": a book's place before a track number. "Dune 01" is a track. */
+function bookNumber(list: string[]): number | null {
+  const numbers = list.flatMap((word, i) =>
+    /^\d{1,3}$/.test(word) && !DISC_WORDS.has(list[i - 1] ?? "")
+      ? [Number(word)]
+      : [],
+  )
+  return numbers.length >= 2 ? (numbers[0] ?? null) : null
+}
 
 /**
  * The files of the confirmed work inside a collection, so only they are
@@ -400,9 +426,95 @@ export function findBookInRelease(
           DISC_WORDS.has(word) ||
           /^(?:cd|disc|disk|part|side|tape)?\d+[a-z]?$/.test(word),
       )
+  const place = work.series?.position
+  let titleWords = words(work.title)
+  while (titleWords[0] && ARTICLES.has(titleWords[0])) {
+    titleWords = titleWords.slice(1)
+  }
+  const titleAt = (list: string[], from = 0) => {
+    if (!titleWords.length) return -1
+    for (let i = from; i + titleWords.length <= list.length; i++) {
+      if (titleWords.every((word, j) => list[i + j] === word)) return i
+    }
+    return -1
+  }
+  // A small number right after the work's title in a book's own name is
+  // another book's place ("Dune 2", "Foundation 2 - Foundation and Empire"),
+  // unless the title follows it ("Dune 01 - Dune": a series number). Leading
+  // numbers are places `places` reads.
+  const afterTitle = (text: string) => {
+    const list = words(text)
+    const found: number[] = []
+    for (let i = titleAt(list); i >= 0; i = titleAt(list, i + 1)) {
+      const at = i + titleWords.length
+      const next = list[at] ?? ""
+      if (!/^\d{1,3}$/.test(next) || Number(next) >= 200) continue
+      if (titleAt(list.slice(at + 1)) === 0) continue
+      found.push(Number(next))
+    }
+    return found
+  }
+  // Without a known place, such a number tells books apart only when another
+  // book in the release carries the title with a different one.
+  const numbered =
+    new Set(
+      units
+        .filter((unit) => unit.folder !== undefined || release.kind === "ebook")
+        .flatMap((unit) => afterTitle(unit.label)),
+    ).size > 1
+  const extraNumbers = (text: string) =>
+    place === null || place === undefined
+      ? numbered
+        ? afterTitle(text)
+        : []
+      : afterTitle(text)
+  const atPlace = (at: number[]) => at.every((number) => number === place)
+  // How a track names the work: what else its name says, a book's place
+  // before the track number ("Dune 2 - 01"), and a "Book N" place.
+  const identity = (label: string) => {
+    const list = words(label)
+    const at = titleAt(list)
+    if (at < 0) return null
+    const rest = [
+      ...list.slice(0, at),
+      ...list.slice(at + titleWords.length),
+    ].filter(
+      (word) =>
+        !/\d/.test(word) &&
+        !NOISE.has(word) &&
+        !drop.has(word) &&
+        !ARTICLES.has(word) &&
+        !TRACK_WORDS.has(word),
+    )
+    return {
+      exact: rest.length === 0,
+      key: `${rest.join(" ")}|${bookNumber(list) ?? ""}|${places(label, false).join(",")}`,
+    }
+  }
+  // Tracks that name the work itself beside tracks that name it with more
+  // ("Dune.m4b" and "Dune Messiah.m4b", "Dune 1 - 01" and "Dune 2 - 01") are
+  // two books, whatever folder holds them. Tracks named for their chapters
+  // never name the work alone, so they stay one book.
+  const mixed = (tracks: ReleaseFile[]) => {
+    const found = tracks
+      .map((track) => identity(stem(track.path)))
+      .filter((id) => id !== null)
+    return (
+      found.some((id) => id.exact) &&
+      new Set(found.map((id) => id.key)).size > 1
+    )
+  }
   const oneBook = (unit: Unit) => {
     const folder = unit.folder
+    // a single track's numbers are track numbers, not places
+    if (folder === undefined && release.kind !== "ebook") {
+      return unit.files.length === 1 || !mixed(unit.files)
+    }
+    if (!atPlace(extraNumbers(unit.label))) return false
     if (folder === undefined) return true
+    if (mixed(unit.files.filter((file) => dirname(file.path) === folder))) {
+      return false
+    }
     const inner = new Set(
       unit.files
         .map((file) => dirname(file.path))
@@ -419,15 +531,12 @@ export function findBookInRelease(
       ),
     )
     if (named.size > 1) return false
-    const place = work.series?.position
-    return [...named].every((part) => {
-      const at = places(part, true)
-      return (
+    return [...named].every(
+      (part) =>
         matchQuality(part, work, context) > 0 &&
-        (!at.length ||
-          (place !== null && place !== undefined && at.includes(place)))
-      )
-    })
+        atPlace(places(part, true)) &&
+        atPlace(extraNumbers(part)),
+    )
   }
   const placesOf = (unit: Unit) =>
     places(unit.label, release.kind === "ebook" || unit.folder !== undefined)
@@ -455,7 +564,6 @@ export function findBookInRelease(
     if (release.kind === "ebook" && new Set(found.map(book)).size === 1) {
       return outer
     }
-    const place = work.series?.position
     if (place !== null && place !== undefined) {
       const elsewhere = (unit: Unit) => {
         const at = placesOf(unit)
