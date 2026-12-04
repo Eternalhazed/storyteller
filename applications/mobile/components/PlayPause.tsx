@@ -1,5 +1,7 @@
 import { Pause, Play } from "lucide-react-native"
-import { ActivityIndicator } from "react-native"
+import { useId } from "react"
+import { ActivityIndicator, StyleSheet } from "react-native"
+import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg"
 import { useCSSVariable } from "uniwind"
 
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -19,10 +21,30 @@ type Props = {
   automaticRewind?: boolean
   buttonSize?: ButtonProps["size"]
   /**
-   * A soft circle of the accent colour behind an accent icon, so play stands
-   * out from the controls around it without a solid fill.
+   * A faint wash of the accent colour behind the icon, just enough to set
+   * play apart from the skip controls beside it.
    */
   tonal?: boolean
+}
+
+/** The accent colour fading from the centre to almost nothing at the edge. */
+function TonalBackdrop({ color }: { color: string }) {
+  const id = `play-tonal-${useId().replace(/[^a-zA-Z0-9]/g, "")}`
+  return (
+    <Svg
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      viewBox="0 0 100 100"
+    >
+      <Defs>
+        <RadialGradient id={id} cx="50%" cy="50%" r="50%">
+          <Stop offset="0" stopColor={color} stopOpacity={0.16} />
+          <Stop offset="1" stopColor={color} stopOpacity={0.03} />
+        </RadialGradient>
+      </Defs>
+      <Circle cx="50" cy="50" r="50" fill={`url(#${id})`} />
+    </Svg>
+  )
 }
 
 export function PlayPause({
@@ -40,8 +62,8 @@ export function PlayPause({
   )
   const { foreground } = useColorTheme()
   const primary = useCSSVariable("--color-primary") as string
-  const iconColor = tonal ? primary : foreground
-  const buttonClassName = cn(tonal && "bg-primary/15 rounded-full")
+  const buttonClassName = cn(tonal && "overflow-hidden rounded-full")
+  const backdrop = tonal ? <TonalBackdrop color={primary} /> : null
 
   if (isLoading) {
     return (
@@ -63,12 +85,8 @@ export function PlayPause({
         Storyteller.pause()
       }}
     >
-      <Icon
-        as={Pause}
-        fill={iconColor}
-        className={cn(tonal && "text-primary")}
-        size={size}
-      />
+      {backdrop}
+      <Icon as={Pause} fill={foreground} size={size} />
     </Button>
   ) : (
     <Button
@@ -86,10 +104,11 @@ export function PlayPause({
         Storyteller.play(automaticRewind)
       }}
     >
+      {backdrop}
       <Icon
         as={Play}
-        fill={iconColor}
-        className={cn("bg-transparent", tonal && "text-primary")}
+        fill={foreground}
+        className="bg-transparent"
         size={size}
       />
     </Button>
