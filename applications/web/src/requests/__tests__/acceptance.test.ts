@@ -15,6 +15,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  rm,
   stat,
 } from "node:fs/promises"
 import { join, relative } from "node:path"
@@ -326,8 +327,10 @@ describe("book request delivery survives a crash after the ebook import", () => 
     await setRequestCollection(housemate, housemateShelf)
   }, 120_000)
 
-  afterAll(() => {
+  afterAll(async () => {
     sqlite.close()
+    // the data folder holds a copied audiobook: never leave it behind
+    await rm(dataDir, { recursive: true, force: true })
   })
 
   it("requests the pair", async () => {
