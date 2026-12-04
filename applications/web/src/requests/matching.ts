@@ -491,33 +491,34 @@ export function findBookInRelease(
       : afterTitle(text)
   const atPlace = (at: number[]) => at.every((number) => number === place)
   // How a track names the work: what else its name says, a book's place
-  // before the track number ("Dune 2 - 01"), and a "Book N" place.
+  // before the track number ("Dune 2 - 01"), a "Book N" place, and whether
+  // its other words are a chapter's name after the track number ("Dune - 01 -
+  // The Desert Planet") rather than another title ("Dune Messiah - 01").
+  const named = (word: string) =>
+    !NOISE.has(word) &&
+    !drop.has(word) &&
+    !ARTICLES.has(word) &&
+    !TRACK_WORDS.has(word)
   const identity = (label: string) => {
     const list = words(label)
     const at = titleAt(list)
     if (at < 0) return null
-    const rest = [
-      ...list.slice(0, at),
-      ...list.slice(at + titleWords.length),
-    ].filter(
-      (word) =>
-        !/\d/.test(word) &&
-        !NOISE.has(word) &&
-        !drop.has(word) &&
-        !ARTICLES.has(word) &&
-        !TRACK_WORDS.has(word),
+    const after = list.slice(at + titleWords.length).filter(named)
+    const rest = [...list.slice(0, at), ...after].filter(
+      (word) => !/\d/.test(word) && named(word),
     )
     return {
       rest: rest.join(" "),
+      chapter: /^\d+$/.test(after[0] ?? "") && rest.length > 0,
       place: `${bookNumber(list) ?? ""}|${places(label, false).join(",")}`,
     }
   }
   // Tracks that name the work itself beside tracks that name another place
   // ("Dune 1 - 01" and "Dune 2 - 01", "Dune Book 1" and "Dune Book 2"), or
-  // more words and a book's share of the audio ("Dune.m4b" and "Dune
-  // Messiah.m4b"), are two books, whatever folder holds them. A book's own
-  // "Prologue" or appendix track stays with it, and tracks named for their
-  // chapters never name the work alone.
+  // another title ("Dune.m4b" and "Dune Messiah.m4b", "Dune - The Road to
+  // Dune.m4b"), are two books, whatever folder holds them. A book's own
+  // "Prologue" track stays with it, and so do its chapters named after their
+  // numbers and a short appendix: anything under a tenth of its own audio.
   const weight = (tracks: ReleaseFile[]) => sizeOf(tracks) || tracks.length
   const mixed = (tracks: ReleaseFile[]) => {
     const groups = new Map<
@@ -526,7 +527,7 @@ export function findBookInRelease(
     >()
     for (const track of tracks) {
       const id = identity(stem(track.path))
-      if (!id) continue
+      if (!id || id.chapter) continue
       const key = `${id.rest}|${id.place}`
       const group = groups.get(key)
       if (group) group.tracks.push(track)
@@ -538,11 +539,11 @@ export function findBookInRelease(
     if (work.length > 1) return true
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const own = work[0]!
-    const total = weight(tracks)
     return [...groups.values()].some(
       (group) =>
         group !== own &&
-        (group.place !== own.place || weight(group.tracks) * 3 >= total),
+        (group.place !== own.place ||
+          weight(group.tracks) * 10 >= weight(own.tracks)),
     )
   }
   const oneBook = (unit: Unit) => {

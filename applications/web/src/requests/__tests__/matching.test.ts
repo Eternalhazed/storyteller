@@ -600,12 +600,37 @@ describe("one book out of a collection", () => {
       "BS/Elantris/Elantris - Epilogue.mp3",
       "BS/Elantris/Elantris - Ars Arcanum.mp3",
     ]
+    const MB = 1_000_000
+    const sized = (path: string) => ({
+      path,
+      size: /Ars Arcanum|Intro|Prologue|Epilogue/.test(path) ? 8 * MB : 60 * MB,
+    })
     const sanderson = release("Sanderson Box Set", ["Brandon Sanderson"], {
       kind: "audio",
       facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
-      files: files(...book, "BS/Warbreaker/01.mp3"),
+      files: [...book, "BS/Warbreaker/01.mp3"].map(sized),
     })
     assert.deepStrictEqual(judge(elantris, sanderson).selection, book)
+    // a smaller sequel or companion beside the book is still another book
+    for (const [sequel, size] of [
+      ["FH/Dune/Dune Messiah.m4b", 250 * MB],
+      ["FH/Dune/Dune - The Road to Dune.m4b", 120 * MB],
+    ] as const) {
+      const herbert = release("Herbert Box Set", ["Frank Herbert"], {
+        kind: "audio",
+        facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
+        files: [
+          { path: "FH/Dune/Dune.m4b", size: 900 * MB },
+          { path: sequel, size },
+          { path: "FH/Dosadi/01.mp3", size: 300 * MB },
+        ],
+      })
+      assert.deepStrictEqual(
+        judge(dune, herbert).selection,
+        ["FH/Dune/Dune.m4b"],
+        sequel,
+      )
+    }
   })
 
   it("reads a series number before the title again, and a bitrate, as no other book", () => {
