@@ -3,19 +3,24 @@ import { test } from "vitest"
 
 import { buildBookLinks } from "./bookLinks"
 
-test("Goodreads uses the ISBN-13 before a Goodreads ID or search", () => {
+test("Goodreads opens a Goodreads ID, else searches; an imported ISBN can name another edition", () => {
   const book = {
     title: "Semiosis",
     authors: ["Sue Burke"],
-    identifierGroups: [[{ kind: null, name: "Goodreads", value: "35018907" }]],
+    ids: { isbn13: "978-0-7653-9152-3" },
   }
   assert.equal(
-    buildBookLinks({ ...book, ids: { isbn13: "978-0-7653-9152-3" } })[0]?.url,
-    "https://www.goodreads.com/book/isbn/9780765391523",
+    buildBookLinks({
+      ...book,
+      identifierGroups: [
+        [{ kind: null, name: "Goodreads", value: "35018907" }],
+      ],
+    })[0]?.url,
+    "https://www.goodreads.com/book/show/35018907",
   )
   assert.equal(
     buildBookLinks(book)[0]?.url,
-    "https://www.goodreads.com/book/show/35018907",
+    "https://www.goodreads.com/search?q=Semiosis%20Sue%20Burke",
   )
 })
 

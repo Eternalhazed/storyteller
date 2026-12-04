@@ -17,11 +17,6 @@ type BookLink = {
   subtitle?: string
 }
 
-function isbnDigits(value: string | undefined) {
-  const digits = value?.replace(/[-\s]/g, "")
-  return digits && /^97[89]\d{10}$/.test(digits) ? digits : undefined
-}
-
 function asinCode(value: string | undefined) {
   const code = value?.trim().toUpperCase()
   return code && /^[A-Z0-9]{10}$/.test(code) ? code : undefined
@@ -45,7 +40,6 @@ export function buildBookLinks({
   ids,
   identifierGroups = [],
 }: BookLinkInput): BookLink[] {
-  let isbn = isbnDigits(ids?.["isbn13"])
   let goodreads = goodreadsId(ids?.["goodreads"])
   let audible = asinCode(ids?.["audible"])
   let asin = asinCode(ids?.["asin"])
@@ -54,9 +48,6 @@ export function buildBookLinks({
     if (!identifiers) continue
     for (const { kind, name, value } of identifiers) {
       switch (kind) {
-        case "isbn-13":
-          isbn ??= isbnDigits(value)
-          break
         case "audible":
           audible ??= asinCode(value)
           break
@@ -79,11 +70,11 @@ export function buildBookLinks({
     ? encodeURIComponent(author ? `${bookTitle} ${author}` : bookTitle)
     : ""
   const links: BookLink[] = []
-  const reviews = isbn
-    ? `https://www.goodreads.com/book/isbn/${isbn}`
-    : goodreads
-      ? `https://www.goodreads.com/book/show/${goodreads}`
-      : query && `https://www.goodreads.com/search?q=${query}`
+  // Not by ISBN: an imported ISBN can belong to another edition (a comic
+  // adaptation, say), while a search by title and author finds the book.
+  const reviews = goodreads
+    ? `https://www.goodreads.com/book/show/${goodreads}`
+    : query && `https://www.goodreads.com/search?q=${query}`
   if (reviews)
     links.push({
       label: "Goodreads",
