@@ -3,12 +3,7 @@ import type { RequestView } from "@storyteller/web/src/requests/http"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 import { Image } from "expo-image"
 import { Link } from "expo-router"
-import {
-  BookOpen,
-  ChevronRight,
-  Download,
-  RotateCcw,
-} from "lucide-react-native"
+import { ChevronRight, Download, RotateCcw } from "lucide-react-native"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
 
@@ -268,7 +263,7 @@ function HomeSyncSummary({
           <OpenRequestedBook
             {...args}
             label={`Open ${sync.title}`}
-            compact={{ icon: BookOpen, onError: setOpenError }}
+            compact={{ onError: setOpenError }}
             onOpened={onNavigate}
           />
         </View>
@@ -340,70 +335,111 @@ function BookActivityFeed({
   )
 }
 
-/** Home's one-line strip; it opens the Book activity screen. */
+/** Home's strip opens Book activity; the book button is a separate action. */
+function HomeActivityStrip({ items }: { items: ActivityItem[] }) {
+  const activity = getHomeRequestActivity(items)
+  const lead = items[0]
+  const [dismiss] = serverApi.useDismissRequestMutation()
+  const [openError, setOpenError] = useState<string | null>(null)
+  if (!activity) return null
+  const action = activity.action
+
+  return (
+    <View className="border-border bg-card mr-3 gap-1 rounded-xl border p-2">
+      <View className="flex-row items-center gap-2">
+        <Link href="/activity" asChild>
+          <Pressable
+            className="active:bg-accent min-w-0 flex-1 flex-row items-center gap-2 rounded-md"
+            accessibilityRole="link"
+            accessibilityLabel={`Open book activity. ${activity.summary}`}
+          >
+            <View className="shrink-0 flex-row items-center">
+              {activity.covers.map((item, index) => (
+                <View
+                  key={`${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`}
+                  className={
+                    index === 0
+                      ? "z-20 h-12 w-8"
+                      : index === 1
+                        ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
+                        : "border-card -ml-2 h-10 w-7 rounded border"
+                  }
+                >
+                  {"request" in item ? (
+                    <RequestCover bookUuid={item.request.bookUuid} />
+                  ) : (
+                    <SyncCover
+                      coverPath={item.sync.coverPath}
+                      server={item.server}
+                    />
+                  )}
+                </View>
+              ))}
+            </View>
+            <View className="min-w-0 flex-1 gap-1">
+              <Text
+                className="text-sm font-medium"
+                numberOfLines={1}
+                ellipsizeMode="middle"
+              >
+                {activity.heading}
+              </Text>
+              <Text className="text-muted-foreground text-xs">
+                {activity.label}
+              </Text>
+              {activity.percent !== undefined && (
+                <HomeStripProgress
+                  label={activity.label}
+                  percent={activity.percent}
+                />
+              )}
+            </View>
+            <Icon
+              as={ChevronRight}
+              size={16}
+              className="text-muted-foreground"
+            />
+          </Pressable>
+        </Link>
+        {lead && "request" in lead && action && (
+          <OpenRequestedBook
+            serverUuid={lead.server.uuid}
+            bookUuid={lead.request.bookUuid}
+            label={action.label}
+            compact={{ onError: setOpenError, showLabel: true }}
+            onOpened={() => {
+              if (action.dismissOnOpen)
+                void dismiss({
+                  serverUuid: lead.server.uuid,
+                  requestUuid: lead.request.uuid,
+                })
+            }}
+          />
+        )}
+      </View>
+      {openError && (
+        <Text
+          className="text-destructive text-sm"
+          accessibilityLiveRegion="polite"
+        >
+          {openError}
+        </Text>
+      )}
+    </View>
+  )
+}
+
 export function HomeRequests({ focused }: { focused: boolean }) {
   return (
     <BookActivityFeed focused={focused}>
       {(items) => {
-        const activity = getHomeRequestActivity(items)
-        return (
-          activity && (
-            <Link href="/activity" asChild>
-              <Pressable
-                className="border-border bg-card active:bg-accent mr-3 flex-row items-center gap-2 rounded-xl border p-2"
-                accessibilityRole="link"
-                accessibilityLabel={`Open book activity. ${activity.summary}`}
-              >
-                <View className="shrink-0 flex-row items-center">
-                  {activity.covers.map((item, index) => (
-                    <View
-                      key={`${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`}
-                      className={
-                        index === 0
-                          ? "z-20 h-12 w-8"
-                          : index === 1
-                            ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
-                            : "border-card -ml-2 h-10 w-7 rounded border"
-                      }
-                    >
-                      {"request" in item ? (
-                        <RequestCover bookUuid={item.request.bookUuid} />
-                      ) : (
-                        <SyncCover
-                          coverPath={item.sync.coverPath}
-                          server={item.server}
-                        />
-                      )}
-                    </View>
-                  ))}
-                </View>
-                <View className="min-w-0 flex-1 gap-1">
-                  <Text
-                    className="text-sm font-medium"
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                  >
-                    {activity.heading}
-                  </Text>
-                  <Text className="text-muted-foreground text-xs">
-                    {activity.label}
-                  </Text>
-                  {activity.percent !== undefined && (
-                    <HomeStripProgress
-                      label={activity.label}
-                      percent={activity.percent}
-                    />
-                  )}
-                </View>
-                <Icon
-                  as={ChevronRight}
-                  size={16}
-                  className="text-muted-foreground"
-                />
-              </Pressable>
-            </Link>
-          )
-        )
+        const lead = items[0]
+        return lead ? (
+          <HomeActivityStrip
+            key={`${accountKey(lead.server)}:${"request" in lead ? lead.request.uuid : lead.sync.bookUuid}`}
+            items={items}
+          />
+        ) : null
       }}
     </BookActivityFeed>
   )

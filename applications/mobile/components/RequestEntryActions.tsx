@@ -1,16 +1,21 @@
+import { skipToken } from "@reduxjs/toolkit/query"
 import { Link } from "expo-router"
 import { View } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
 import { useRequestsEnabled } from "@/hooks/useBookRequests"
+import { getRequestCard } from "@/store/requestCard"
 import {
   parseRequestUuid,
+  requestDetailHref,
   requestListHref,
   requestPickerHref,
 } from "@/store/requestNavigation"
+import { serverApi } from "@/store/serverApi"
 import { getFeaturedSeries, type SeriesProgress } from "@/store/seriesProgress"
 import { type UUID } from "@/uuid"
 
+import { hasActiveHomeActivity } from "./homeRequestActivity"
 import { Button } from "./ui/button"
 import { Text } from "./ui/text"
 
@@ -110,12 +115,52 @@ export function SeriesRequestActions({
 
 export function MissingFormatRequestAction({
   book,
+  focused,
 }: {
   book: BookWithRelations
+  focused: boolean
 }) {
   const { serverUuid } = book
   const enabled = useRequestsEnabled(serverUuid)
-  if (!serverUuid || !enabled || !!book.ebook === !!book.audiobook) return null
+  const requestArgs =
+    serverUuid && enabled ? { serverUuid, open: true as const } : skipToken
+  const {
+    currentData: requests,
+    isUninitialized,
+    isLoading,
+  } = serverApi.endpoints.listRequests.useQueryState(requestArgs)
+  const request = requests?.find(
+    (entry) =>
+      entry.kind === "add_format" &&
+      entry.bookUuid === book.uuid &&
+      !entry.closedAt,
+  )
+  serverApi.endpoints.listRequests.useQuerySubscription(
+    focused ? requestArgs : skipToken,
+    {
+      pollingInterval: request && hasActiveHomeActivity([request]) ? 5_000 : 0,
+      refetchOnMountOrArgChange: true,
+    },
+  )
+  if (!serverUuid || !enabled) return null
+  if (request) {
+    const { status } = getRequestCard(request)
+    return (
+      <Link href={requestDetailHref(serverUuid, request.uuid)} asChild>
+        <Button
+          variant="outline"
+          size="flex"
+          accessibilityRole="link"
+          accessibilityLabel={`Request details for ${book.title}. ${status}`}
+          className="self-start"
+        >
+          <Text className="shrink">{status}</Text>
+        </Button>
+      </Link>
+    )
+  }
+  if (isUninitialized || isLoading || !!book.ebook === !!book.audiobook)
+    return null
 
   const format = book.ebook ? "audio" : "ebook"
   const series = getFeaturedSeries(book)

@@ -12,6 +12,7 @@ import { RequestError, RequestPage } from "@/components/RequestPage"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useRequestServer } from "@/hooks/useBookRequests"
+import { requestDetailHref } from "@/store/requestNavigation"
 import { serverApi } from "@/store/serverApi"
 
 const OUTCOMES: Record<NonNullable<PickOutcome>, string> = {
@@ -96,6 +97,11 @@ export default function RecommendationHistoryScreen() {
                   pick={pick}
                   serverUuid={serverUuid}
                   outcome={`${pick.outcome ? OUTCOMES[pick.outcome] : "No action yet"}${pick.rating ? ` · ${pick.rating}★` : ""}`}
+                  outcomeHref={
+                    pick.outcome === "requested" && pick.requestUuid
+                      ? requestDetailHref(serverUuid, pick.requestUuid)
+                      : undefined
+                  }
                 />
               ))}
             </View>

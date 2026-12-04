@@ -7,7 +7,12 @@ import {
 import { Link, useLocalSearchParams } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
-import { ScrollView, type ScrollViewInstance, View } from "react-native"
+import {
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  View,
+} from "react-native"
 import { KeyboardAvoidingView } from "react-native-keyboard-controller"
 
 import {
@@ -40,6 +45,7 @@ import { helperHistory, withDictation } from "@/store/helperTranscript"
 import { useListStatusesQuery, useUpdateStatusMutation } from "@/store/localApi"
 import { getRequestCard } from "@/store/requestCard"
 import { resolvedWorkHref, seriesLine } from "@/store/recommendations"
+import { requestDetailHref } from "@/store/requestNavigation"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
 
@@ -80,6 +86,9 @@ function AskBookCard({
     work,
     requestsEnabled && (state === "get" || state === "household"),
   )
+  const requestedLabel = request
+    ? `Requested · ${getRequestCard(request).status}`
+    : null
   return (
     <View className="border-border bg-card flex-row items-start gap-3 rounded-lg border p-3">
       <RecommendationCover url={work.coverUrl} />
@@ -103,14 +112,18 @@ function AskBookCard({
                 : "On your To read"
             }
           />
-        ) : request ? (
-          <View className="bg-secondary self-start rounded-md px-3 py-1.5">
-            <Text className="text-secondary-foreground text-sm">
-              {["Requested", getRequestCard(request).status]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-          </View>
+        ) : request && requestedLabel ? (
+          <Link href={requestDetailHref(serverUuid, request.uuid)} asChild>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={`Request details for ${work.title}. ${requestedLabel}`}
+              className="bg-secondary active:bg-accent self-start rounded-md px-3 py-1.5"
+            >
+              <Text className="text-secondary-foreground text-sm">
+                {requestedLabel}
+              </Text>
+            </Pressable>
+          </Link>
         ) : (state === "household" || state === "get") && requestsEnabled ? (
           <Link href={resolvedWorkHref(serverUuid, work)} asChild>
             <Button className="self-start" size="flex" disabled={offline}>

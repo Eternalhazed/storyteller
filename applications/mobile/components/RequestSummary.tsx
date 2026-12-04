@@ -1,17 +1,22 @@
 import { type RequestView } from "@storyteller/web/src/requests/http"
 import { Link, useRouter } from "expo-router"
+import { skipToken } from "@reduxjs/toolkit/query"
 import {
   BookOpen,
   Download,
   EllipsisVertical,
   Headphones,
-  type LucideIcon,
 } from "lucide-react-native"
-import { useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 import { View, useWindowDimensions } from "react-native"
 
+import { type BookWithRelations } from "@/database/books"
 import { useAppDispatch } from "@/store/appState"
-import { useGetBookQuery } from "@/store/localApi"
+import {
+  localApi,
+  useDownloadBookMutation,
+  useGetBookQuery,
+} from "@/store/localApi"
 import { getRequestCard, REQUEST_FORMAT_LABEL } from "@/store/requestCard"
 import { requestErrorMessage } from "@/store/requestErrors"
 import {
@@ -25,7 +30,6 @@ import { type UUID } from "@/uuid"
 import { AudiobookCover } from "./AudiobookCover"
 import { EbookCover } from "./EbookCover"
 import { HomeStripProgress } from "./HomeStripProgress"
-import { homeRequestStatus } from "./homeRequestStatus"
 import { Button } from "./ui/button"
 import { Icon } from "./ui/icon"
 import { Menu } from "./ui/menu"
@@ -43,22 +47,58 @@ export function OpenRequestedBook({
   label?: string
   onOpened?: (() => void) | undefined
   compact?: {
-    icon: LucideIcon
+    showLabel?: boolean
     onError: (message: string | null) => void
-    /** Shown next to the icon where there is room (tablets). */
-    shortLabel?: string | undefined
   }
 }) {
   const dispatch = useAppDispatch()
   const router = useRouter()
   const [opening, setOpening] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // The action names a format: open it, or download it and open when ready.
+  const target = OPEN_TARGET[label]
+  const [waitingFor, setWaitingFor] = useState<OpenTarget | null>(null)
+  const { currentData: local } = useGetBookQuery(
+    waitingFor ? { uuid: bookUuid } : skipToken,
+  )
+  const [downloadBook] = useDownloadBookMutation()
+
+  function fail(message: string) {
+    if (compact) compact.onError(message)
+    else setError(message)
+  }
+
+  function openIn(book: BookWithRelations, wanted: OpenTarget) {
+    const format = downloadedFormat(book, wanted.format)
+    if (!format) return false
+    router.push({
+      pathname:
+        wanted.format === "audiobook" ? "/listen/[uuid]" : "/read/[uuid]",
+      params: { uuid: bookUuid, format },
+    })
+    onOpened?.()
+    return true
+  }
+
+  const openWhenDownloaded = useEffectEvent((book: BookWithRelations) => {
+    if (!waitingFor) return
+    if (openIn(book, waitingFor)) {
+      setWaitingFor(null)
+    } else if (book[waitingFor.format]?.downloadStatus === "ERROR") {
+      setWaitingFor(null)
+      fail("Could not download the book. Try again.")
+    }
+  })
+  useEffect(() => {
+    if (local) openWhenDownloaded(local)
+  }, [local])
 
   async function openBook() {
     setOpening(true)
-    setError(false)
+    setError(null)
     compact?.onError(null)
     try {
+      // Saves the book on this device, so it opens even when just delivered.
       await dispatch(
         serverApi.endpoints.getBook.initiate(
           { serverUuid, bookUuid },
@@ -68,31 +108,49 @@ export function OpenRequestedBook({
           },
         ),
       ).unwrap()
-      router.push({ pathname: "/book/[uuid]", params: { uuid: bookUuid } })
-      onOpened?.()
+      const book = target
+        ? await dispatch(
+            localApi.endpoints.getBook.initiate(
+              { uuid: bookUuid },
+              { forceRefetch: true, subscribe: false },
+            ),
+          ).unwrap()
+        : null
+      if (!target || !book?.[target.format]) {
+        router.push({ pathname: "/book/[uuid]", params: { uuid: bookUuid } })
+        onOpened?.()
+        return
+      }
+      if (openIn(book, target)) return
+      setWaitingFor(target)
+      await downloadBook({ bookUuid, format: target.format }).unwrap()
     } catch {
-      if (compact) compact.onError("Could not open the book. Try again.")
-      else setError(true)
+      setWaitingFor(null)
+      fail("Could not open the book. Try again.")
     } finally {
       setOpening(false)
     }
   }
+  const busy = opening || waitingFor !== null
 
   if (compact) {
+    const shortLabel = compact.showLabel ? SHORT_LABEL[label] : undefined
     return (
       <Button
-        size={compact.shortLabel ? "default" : "icon"}
-        className={
-          compact.shortLabel ? "min-h-11 gap-2 px-4" : "min-h-11 min-w-11"
-        }
+        size={shortLabel ? "default" : "icon"}
+        className={shortLabel ? "min-h-11 gap-2 px-4" : "min-h-11 min-w-11"}
         accessibilityLabel={label}
-        accessibilityState={{ busy: opening }}
-        disabled={opening}
+        accessibilityState={{ busy }}
+        disabled={busy}
         onPress={openBook}
       >
-        <Icon as={compact.icon} size={18} className="text-primary-foreground" />
-        {compact.shortLabel && (
-          <Text className="text-primary-foreground">{compact.shortLabel}</Text>
+        <Icon
+          as={label === "Listen now" ? Headphones : BookOpen}
+          size={18}
+          className="text-primary-foreground"
+        />
+        {shortLabel && (
+          <Text className="text-primary-foreground">{shortLabel}</Text>
         )}
       </Button>
     )
@@ -100,15 +158,21 @@ export function OpenRequestedBook({
 
   return (
     <View className="items-start gap-2">
-      <Button disabled={opening} onPress={openBook}>
-        <Text className="font-semibold">{opening ? "Opening…" : label}</Text>
+      <Button disabled={busy} onPress={openBook}>
+        <Text className="font-semibold">
+          {waitingFor
+            ? "Downloading… opens when ready"
+            : opening
+              ? "Opening…"
+              : label}
+        </Text>
       </Button>
       {error && (
         <Text
           className="text-destructive text-sm"
           accessibilityLiveRegion="polite"
         >
-          Could not open the book. Try again.
+          {error}
         </Text>
       )}
     </View>
@@ -119,6 +183,23 @@ const SHORT_LABEL: Record<string, string> = {
   "Open read-along": "Read along",
   "Read ebook now": "Read",
   "Listen now": "Listen",
+}
+
+type OpenTarget = { format: "readaloud" | "ebook" | "audiobook" }
+
+const OPEN_TARGET: Record<string, OpenTarget> = {
+  "Open read-along": { format: "readaloud" },
+  "Read ebook now": { format: "ebook" },
+  "Listen now": { format: "audiobook" },
+}
+
+/** The downloaded format that serves `wanted`: a read-along holds both. */
+function downloadedFormat(
+  book: BookWithRelations,
+  wanted: OpenTarget["format"],
+): OpenTarget["format"] | null {
+  if (book[wanted]?.downloadStatus === "DOWNLOADED") return wanted
+  return book.readaloud?.downloadStatus === "DOWNLOADED" ? "readaloud" : null
 }
 
 export function RequestCover({ bookUuid }: { bookUuid: UUID }) {
@@ -192,7 +273,6 @@ export function RequestSummary({
   ) : null
 
   if (home) {
-    const stage = homeRequestStatus(request)
     return (
       <View className="border-border bg-card gap-1 rounded-xl border p-2">
         <View className="flex-row items-center gap-2">
@@ -201,11 +281,11 @@ export function RequestSummary({
           </View>
           <View className="min-w-0 flex-1 gap-1">
             <Text className="font-semibold" numberOfLines={1}>
-              {request.work.title}
+              {card.title}
             </Text>
-            <Text className="text-muted-foreground text-xs">{stage.label}</Text>
-            {stage.percent !== undefined && (
-              <HomeStripProgress label={stage.label} percent={stage.percent} />
+            <Text className="text-muted-foreground text-xs">{card.status}</Text>
+            {card.percent !== undefined && (
+              <HomeStripProgress label={card.status} percent={card.percent} />
             )}
           </View>
           <View className="shrink-0 flex-row items-center gap-1">
@@ -214,11 +294,7 @@ export function RequestSummary({
                 serverUuid={serverUuid}
                 bookUuid={request.bookUuid}
                 label={card.primary}
-                compact={{
-                  icon: card.primary === "Listen now" ? Headphones : BookOpen,
-                  onError: setError,
-                  shortLabel: labelled ? SHORT_LABEL[card.primary] : undefined,
-                }}
+                compact={{ onError: setError, showLabel: labelled }}
                 onOpened={() => {
                   onNavigate?.()
                   if (card.dismissOnOpen)
@@ -298,9 +374,7 @@ export function RequestSummary({
           label={card.primary}
         />
       )}
-      {!!card.status && (
-        <Text className="text-muted-foreground text-sm">{card.status}</Text>
-      )}
+      <Text className="text-muted-foreground text-sm">{card.status}</Text>
       {(card.pick.length > 0 || card.retrySync) && (
         <View className="flex-row flex-wrap gap-2">
           {card.pick.map((format) => (

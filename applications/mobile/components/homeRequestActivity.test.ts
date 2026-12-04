@@ -43,11 +43,12 @@ test("an empty feed has no strip, and an unavailable sync feed does not hide req
   expect(getHomeRequestActivity([])).toBeNull()
   const items = mergeHomeRequestActivity("first server", [request])
   expect(getHomeRequestActivity(items)).toEqual({
-    summary: "A book Downloading 42%",
+    summary: "A book Downloading ebook 42%",
     heading: "A book",
     covers: items,
-    label: "Downloading 42%",
+    label: "Downloading ebook 42%",
     percent: 42,
+    action: null,
   })
 })
 
@@ -60,6 +61,7 @@ test("standalone narration sync is shown even without book requests", () => {
     covers: items,
     label,
     percent: 62,
+    action: null,
   })
 })
 
@@ -86,6 +88,21 @@ test("the strip counts both sources and shows at most three covers in order", ()
     covers: items.slice(0, 3),
     label,
     percent: 62,
+    action: null,
+  })
+})
+
+test("the activity strip offers a ready book without changing its status", () => {
+  const ready = {
+    ...request,
+    ebook: { ...request.ebook, status: "ready" },
+    complete: true,
+  } satisfies RequestView
+  expect(
+    getHomeRequestActivity(mergeHomeRequestActivity("first server", [ready])),
+  ).toMatchObject({
+    label: "Ready to read",
+    action: { label: "Read ebook now", dismissOnOpen: true },
   })
 })
 

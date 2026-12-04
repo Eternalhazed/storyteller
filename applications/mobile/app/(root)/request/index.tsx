@@ -45,7 +45,7 @@ export default function RequestsScreen() {
       ) : requests?.length ? (
         <View className="gap-2">
           {requests.map((request) => {
-            const { primary, status, title } = getRequestCard(request)
+            const { status, title } = getRequestCard(request)
             return (
               <Link
                 key={request.uuid}
@@ -59,8 +59,7 @@ export default function RequestsScreen() {
                   <View className="flex-1 gap-1">
                     <Text className="font-semibold">{title}</Text>
                     <Text className="text-muted-foreground text-sm">
-                      {[primary, status].filter(Boolean).join(" · ") ||
-                        "Requested"}
+                      {status}
                     </Text>
                   </View>
                   <Icon

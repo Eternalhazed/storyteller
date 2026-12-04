@@ -4,7 +4,7 @@ import {
   type RoundView,
 } from "@storyteller/web/src/recommendations/types"
 import { Image } from "expo-image"
-import { Link } from "expo-router"
+import { type Href, Link } from "expo-router"
 import { ActivityIndicator, Pressable, View } from "react-native"
 
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -81,6 +81,7 @@ export function PickCard({
   requestsEnabled = false,
   offline = false,
   outcome,
+  outcomeHref,
 }: {
   pick: PickView
   serverUuid: UUID
@@ -88,6 +89,7 @@ export function PickCard({
   requestsEnabled?: boolean
   offline?: boolean
   outcome?: string
+  outcomeHref?: Href | undefined
 }) {
   return (
     <View
@@ -127,10 +129,24 @@ export function PickCard({
               {pick.reason}
             </Text>
             <PickBadges pick={pick} />
-            {outcome && <Text className="text-xs font-medium">{outcome}</Text>}
+            {outcome && !outcomeHref && (
+              <Text className="text-xs font-medium">{outcome}</Text>
+            )}
           </View>
         </Pressable>
       </Link>
+      {outcome && outcomeHref && (
+        <Link href={outcomeHref} asChild>
+          <Button
+            size="sm"
+            variant="outline"
+            accessibilityRole="link"
+            accessibilityLabel={`Request details for ${pick.work.title}. ${outcome}`}
+          >
+            <Text>{outcome}</Text>
+          </Button>
+        </Link>
+      )}
       {!horizontal && !outcome && requestsEnabled && (
         <Link href={resolvedWorkHref(serverUuid, pick.work, pick.uuid)} asChild>
           <Button

@@ -4,6 +4,8 @@ import {
 } from "@storyteller/web/src/requests/http"
 import { type RequestFormat } from "@storyteller/web/src/requests/types"
 
+import { homeSyncStatus } from "../components/homeRequestStatus"
+
 export const REQUEST_FORMAT_LABEL: Record<RequestFormat, string> = {
   ebook: "Ebook",
   audio: "Audiobook",
@@ -13,99 +15,113 @@ export function canPickRequestRelease(status: FormatView["status"]) {
   return status === "choosing" || status === "stalled" || status === "failed"
 }
 
-const percent = (progress: number) => `${Math.round(progress * 100)}%`
+type Status = { label: string; percent?: number }
 
-function describeFormat(format: RequestFormat, view: FormatView) {
+function describeFormat(
+  format: RequestFormat,
+  view: FormatView,
+): Status | null {
   const label = REQUEST_FORMAT_LABEL[format]
   switch (view.status) {
-    case "downloading":
-      return `${label} ${percent(view.progress)}`
+    case "downloading": {
+      const percent = Math.round(view.progress * 100)
+      return {
+        label: `Downloading ${label.toLowerCase()} ${percent}%`,
+        percent,
+      }
+    }
     case "importing":
-      return `Adding to your library: ${label.toLowerCase()}`
+      return { label: `Adding ${label.toLowerCase()} to your library` }
     case "choosing":
-      return `${label} needs your pick`
+      return { label: `${label} needs your pick` }
     case "stalled":
-      return `${label} stalled`
+      return { label: `${label} download stalled` }
     case "failed":
-      return `${label} failed`
+      return { label: `Couldn't get the ${label.toLowerCase()}` }
     case "ready":
     case "none":
       return null
   }
 }
 
-const READY: FormatView = {
-  status: "ready",
-  progress: 1,
-  release: null,
-  error: null,
+function describeRequestStatus(
+  ebook: FormatView,
+  audio: FormatView,
+  sync: RequestView["sync"],
+  ebookReady: boolean,
+  audioReady: boolean,
+): Status {
+  if (sync.status === "done") return { label: "Read-along ready" }
+  if (sync.status !== "none") return homeSyncStatus(sync.status, sync)
+
+  if (ebook.status === "downloading" && audio.status === "downloading") {
+    const percent = Math.round(((ebook.progress + audio.progress) / 2) * 100)
+    return { label: `Downloading ${percent}%`, percent }
+  }
+
+  const ebookStatus = describeFormat("ebook", ebook)
+  const audioStatus = describeFormat("audio", audio)
+  if (ebookStatus && audioStatus) {
+    const percent = ebookStatus.percent ?? audioStatus.percent
+    return {
+      label: `${ebookStatus.label} · ${audioStatus.label}`,
+      ...(percent !== undefined && { percent }),
+    }
+  }
+  return (
+    ebookStatus ??
+    audioStatus ?? {
+      label: ebookReady
+        ? "Ready to read"
+        : audioReady
+          ? "Ready to listen"
+          : "Request pending",
+    }
+  )
 }
 
 export function getRequestCard({
   kind,
   work,
-  ebook: requestedEbook,
-  audio: requestedAudio,
+  ebook,
+  audio,
   sync,
   complete,
 }: Pick<
   RequestView,
   "kind" | "work" | "ebook" | "audio" | "sync" | "complete"
 >) {
-  // Adding a format leaves the other one unrequested: the book already has it.
-  const owned = (view: FormatView) =>
-    kind === "add_format" && view.status === "none" ? READY : view
-  const ebook = owned(requestedEbook)
-  const audio = owned(requestedAudio)
-  const bothDownloading =
-    ebook.status === "downloading" && audio.status === "downloading"
+  // An unrequested format is already on the shelf when adding the other.
+  const addingFormat = kind === "add_format"
+  const ebookReady =
+    ebook.status === "ready" || (addingFormat && ebook.status === "none")
+  const audioReady =
+    audio.status === "ready" || (addingFormat && audio.status === "none")
   const primary =
     sync.status === "done"
       ? "Open read-along"
-      : ebook.status === "ready"
+      : ebookReady
         ? "Read ebook now"
-        : audio.status === "ready"
+        : audioReady
           ? "Listen now"
           : null
 
-  const status: string[] = []
+  const { label: status, percent } = describeRequestStatus(
+    ebook,
+    audio,
+    sync,
+    ebookReady,
+    audioReady,
+  )
   const pick: RequestFormat[] = []
-  for (const [format, view] of [
-    ["ebook", ebook],
-    ["audio", audio],
-  ] as const) {
-    if (!bothDownloading) {
-      const label = describeFormat(format, view)
-      if (label) status.push(label)
-    }
-    if (canPickRequestRelease(view.status)) pick.push(format)
-  }
-  if (bothDownloading)
-    status.push(percent((ebook.progress + audio.progress) / 2))
-
-  switch (sync.status) {
-    case "queued":
-      status.push("Syncing narration")
-      break
-    case "syncing":
-      status.push(
-        sync.stage || sync.progress > 0
-          ? `Syncing narration ${percent(sync.progress)}`
-          : "Syncing narration",
-      )
-      break
-    case "paused":
-      status.push("Narration sync paused")
-      break
-    case "failed":
-      status.push("Narration sync failed")
-      break
-  }
+  if (canPickRequestRelease(ebook.status)) pick.push("ebook")
+  if (canPickRequestRelease(audio.status)) pick.push("audio")
 
   return {
-    title: bothDownloading ? `Getting ${work.title}` : work.title,
+    title: work.title,
+    status,
+    ...(percent !== undefined && { percent }),
     primary,
-    status: status.join(" · "),
     pick,
     retrySync: sync.status === "failed",
     dismissOnOpen: primary !== null && complete === true,

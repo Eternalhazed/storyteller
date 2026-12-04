@@ -20,6 +20,9 @@ function card(
     status = "none",
     progress = 0,
     stage = null,
+    overall = 0,
+    stageLabel = null,
+    etaSeconds = null,
     complete = false,
     kind = "title",
   }: Partial<RequestView["sync"]> &
@@ -34,9 +37,9 @@ function card(
       status,
       progress,
       stage,
-      overall: 0,
-      stageLabel: null,
-      etaSeconds: null,
+      overall,
+      stageLabel,
+      etaSeconds,
     },
     complete,
   })
@@ -50,9 +53,10 @@ describe("request card", () => {
     expect(
       card(format("downloading", 0.34), format("downloading", 0.46)),
     ).toEqual({
-      title: "Getting Book title",
+      title: "Book title",
       primary: null,
-      status: "40%",
+      status: "Downloading 40%",
+      percent: 40,
       pick: [],
       retrySync: false,
       dismissOnOpen: false,
@@ -60,9 +64,10 @@ describe("request card", () => {
   })
 
   test("opens the ebook while narration downloads", () => {
-    expect(card(ready, format("downloading", 0.62))).toMatchObject({
+    expect(card(ready, format("downloading", 0.74))).toMatchObject({
       primary: "Read ebook now",
-      status: "Audiobook 62%",
+      status: "Downloading audiobook 74%",
+      percent: 74,
       dismissOnOpen: false,
     })
   })
@@ -70,26 +75,38 @@ describe("request card", () => {
   test("opens the audiobook while the ebook downloads", () => {
     expect(card(format("downloading", 0.3), ready)).toMatchObject({
       primary: "Listen now",
-      status: "Ebook 30%",
+      status: "Downloading ebook 30%",
+      percent: 30,
       dismissOnOpen: false,
     })
   })
 
-  test("keeps the ebook usable while narration sync is queued or syncing", () => {
-    for (const status of ["queued", "syncing"] as const) {
-      expect(card(ready, ready, { status })).toMatchObject({
-        primary: "Read ebook now",
-        status: "Syncing narration",
-        dismissOnOpen: false,
-      })
-    }
+  test("keeps the ebook usable while waiting to sync narration", () => {
+    const waiting = card(ready, ready, { status: "queued" })
+    expect(waiting).toMatchObject({
+      primary: "Read ebook now",
+      status: "Waiting to sync narration",
+      dismissOnOpen: false,
+    })
+    expect(waiting.percent).toBeUndefined()
+  })
+
+  test("shows overall sync progress, stage and ETA instead of the stage percentage", () => {
     expect(
-      card(ready, ready, { status: "syncing", progress: 0.28, stage: "align" })
-        .status,
-    ).toBe("Syncing narration 28%")
-    expect(
-      card(ready, ready, { status: "syncing", stage: "align" }).status,
-    ).toBe("Syncing narration 0%")
+      card(ready, format("importing"), {
+        status: "syncing",
+        progress: 0.32,
+        stage: "align",
+        overall: 0.85,
+        stageLabel: "Aligning narration",
+        etaSeconds: 65,
+      }),
+    ).toMatchObject({
+      primary: "Read ebook now",
+      status: "Syncing narration 85% · Aligning narration · about 2 min left",
+      percent: 85,
+      dismissOnOpen: false,
+    })
   })
 
   test("opens the finished read-along and dismisses the Home card on open", () => {
@@ -97,7 +114,7 @@ describe("request card", () => {
       card(ready, ready, { status: "done", complete: true }),
     ).toMatchObject({
       primary: "Open read-along",
-      status: "",
+      status: "Read-along ready",
       dismissOnOpen: true,
     })
   })
@@ -105,7 +122,7 @@ describe("request card", () => {
   test("keeps the ebook usable and allows replacing a stalled audiobook", () => {
     expect(card(ready, format("stalled"))).toMatchObject({
       primary: "Read ebook now",
-      status: "Audiobook stalled",
+      status: "Audiobook download stalled",
       pick: ["audio"],
     })
   })
@@ -122,7 +139,7 @@ describe("request card", () => {
   test("offers the picker for only the formats needing attention", () => {
     expect(card(format("choosing"), format("failed"))).toMatchObject({
       primary: null,
-      status: "Ebook needs your pick · Audiobook failed",
+      status: "Ebook needs your pick · Couldn't get the audiobook",
       pick: ["ebook", "audio"],
     })
     expect(card(ready, format("failed")).primary).toBe("Read ebook now")
@@ -131,18 +148,20 @@ describe("request card", () => {
   test("reports imports and ignores the unrequested format", () => {
     expect(card(format("importing"), none)).toMatchObject({
       primary: null,
-      status: "Adding to your library: ebook",
+      status: "Adding ebook to your library",
       pick: [],
     })
-    expect(card(none, format("downloading", 0.5)).status).toBe("Audiobook 50%")
+    expect(card(none, format("downloading", 0.5)).status).toBe(
+      "Downloading audiobook 50%",
+    )
     expect(card(ready, none, { complete: true })).toMatchObject({
       primary: "Read ebook now",
-      status: "",
+      status: "Ready to read",
       dismissOnOpen: true,
     })
     expect(card(none, ready, { complete: true })).toMatchObject({
       primary: "Listen now",
-      status: "",
+      status: "Ready to listen",
       dismissOnOpen: true,
     })
   })
@@ -152,7 +171,7 @@ describe("request card", () => {
       card(none, ready, { status: "queued", kind: "add_format" }),
     ).toMatchObject({
       primary: "Read ebook now",
-      status: "Syncing narration",
+      status: "Waiting to sync narration",
       dismissOnOpen: false,
     })
   })
@@ -162,12 +181,12 @@ describe("request card", () => {
       card(none, format("downloading", 0.4), { kind: "add_format" }),
     ).toMatchObject({
       primary: "Read ebook now",
-      status: "Audiobook 40%",
+      status: "Downloading audiobook 40%",
       pick: [],
     })
     expect(
       card(format("downloading", 0.4), none, { kind: "add_format" }),
-    ).toMatchObject({ primary: "Listen now", status: "Ebook 40%" })
+    ).toMatchObject({ primary: "Listen now", status: "Downloading ebook 40%" })
   })
 
   test("reports paused narration without offering failed-sync retry", () => {
@@ -175,6 +194,23 @@ describe("request card", () => {
       primary: "Read ebook now",
       status: "Narration sync paused",
       retrySync: false,
+    })
+  })
+
+  test("keeps download progress when the other format needs attention", () => {
+    expect(card(format("choosing"), format("downloading", 0.74))).toMatchObject(
+      {
+        status: "Ebook needs your pick · Downloading audiobook 74%",
+        percent: 74,
+        pick: ["ebook"],
+      },
+    )
+  })
+
+  test("reports a request with no work underway as pending", () => {
+    expect(card(none, none)).toMatchObject({
+      status: "Request pending",
+      primary: null,
     })
   })
 })

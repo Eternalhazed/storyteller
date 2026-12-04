@@ -5,7 +5,7 @@ import {
   type ReaderPickState,
 } from "@storyteller/web/src/recommendations/types"
 import * as Linking from "expo-linking"
-import { useLocalSearchParams, useRouter } from "expo-router"
+import { Link, useLocalSearchParams, useRouter } from "expo-router"
 import { useEffect, useState } from "react"
 import { Alert, Pressable, View } from "react-native"
 
@@ -31,8 +31,9 @@ import {
   resolvedWorkHref,
   seriesLine,
 } from "@/store/recommendations"
+import { getRequestCard } from "@/store/requestCard"
 import { requestErrorMessage, requestErrorStatus } from "@/store/requestErrors"
-import { parseRequestUuid } from "@/store/requestNavigation"
+import { parseRequestUuid, requestDetailHref } from "@/store/requestNavigation"
 import { serverApi } from "@/store/serverApi"
 import { type UUID } from "@/uuid"
 
@@ -70,11 +71,13 @@ function PickDetails({
   serverUuid,
   requestsEnabled,
   offline,
+  focused,
 }: {
   pick: PickView
   serverUuid: UUID
   requestsEnabled: boolean
   offline: boolean
+  focused: boolean
 }) {
   const router = useRouter()
   const [mode, setMode] = useState<"rating" | "reason" | null>(null)
@@ -86,6 +89,14 @@ function PickDetails({
     serverApi.useSetRecommendationPickStateMutation()
   const busy = isLoading || offline
   const length = recommendationLength(pick.work)
+  const requestUuid = pick.state === "requested" ? pick.requestUuid : null
+  const { currentData: request } = serverApi.useGetRequestQuery(
+    requestUuid ? { serverUuid, requestUuid } : skipToken,
+    { pollingInterval: focused ? 15_000 : 0, refetchOnMountOrArgChange: true },
+  )
+  const requestedLabel = request
+    ? `Requested · ${getRequestCard(request).status}`
+    : "Requested"
 
   async function changeState(state: ReaderPickState) {
     setError(null)
@@ -223,7 +234,20 @@ function PickDetails({
         </View>
       ) : (
         <View className="flex-row flex-wrap gap-2">
-          {requestsEnabled && pick.state !== "requested" && (
+          {requestUuid ? (
+            <Link href={requestDetailHref(serverUuid, requestUuid)} asChild>
+              <Button
+                variant="outline"
+                size="flex"
+                accessibilityRole="link"
+                accessibilityLabel={`Request details for ${pick.work.title}. ${requestedLabel}`}
+              >
+                <Text className="shrink">{requestedLabel}</Text>
+              </Button>
+            </Link>
+          ) : pick.state === "requested" ? (
+            <Text className="text-muted-foreground">{requestedLabel}</Text>
+          ) : requestsEnabled ? (
             <Button
               disabled={busy}
               onPress={() =>
@@ -234,7 +258,7 @@ function PickDetails({
             >
               <Text>Get</Text>
             </Button>
-          )}
+          ) : null}
           <Button
             variant="outline"
             disabled={busy}
@@ -340,6 +364,7 @@ export default function RecommendationPickScreen() {
           serverUuid={serverUuid}
           requestsEnabled={config.requestsEnabled}
           offline={configQuery.isError || query.isError}
+          focused={focused}
         />
       ) : (
         <Text>This pick isn’t available on this account.</Text>

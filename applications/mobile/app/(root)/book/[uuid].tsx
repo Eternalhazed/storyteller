@@ -458,7 +458,10 @@ export default function BookDetailsScreen() {
                     </Group>
                   )
                 })}
-                <MissingFormatRequestAction book={book} />
+                <MissingFormatRequestAction
+                  book={book}
+                  focused={focused && isForeground}
+                />
                 {removeError && (
                   <Text
                     className="text-destructive text-sm"

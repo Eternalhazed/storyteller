@@ -1,10 +1,12 @@
 import type { RequestView } from "@storyteller/web/src/requests/http"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 
-import { homeRequestStatus, homeSyncStatus } from "./homeRequestStatus"
+import { getRequestCard } from "@/store/requestCard"
 
-type SummaryRequest = Pick<RequestView, "work" | "ebook" | "audio" | "sync">
-type SummaryItem = { request: SummaryRequest } | { sync: ReaderSync }
+import { homeSyncStatus } from "./homeRequestStatus"
+
+type SummaryRequest = Pick<RequestView, "ebook" | "audio" | "sync">
+type SummaryItem = { request: RequestView } | { sync: ReaderSync }
 
 export function isActiveNarrationSync(status: RequestView["sync"]["status"]) {
   return status === "queued" || status === "syncing"
@@ -42,18 +44,35 @@ export function mergeHomeRequestActivity<Server>(
   ]
 }
 
+function requestActivityStatus(request: RequestView) {
+  const {
+    title,
+    status: label,
+    percent,
+    primary,
+    dismissOnOpen,
+  } = getRequestCard(request)
+  return {
+    title,
+    label,
+    percent,
+    action: primary === null ? null : { label: primary, dismissOnOpen },
+  }
+}
+
 export function getHomeRequestActivity<T extends SummaryItem>(
   items: readonly T[],
 ) {
   const lead = items[0]
   if (!lead) return null
 
-  const { title, label, percent } =
+  const { title, label, percent, action } =
     "request" in lead
-      ? { title: lead.request.work.title, ...homeRequestStatus(lead.request) }
+      ? requestActivityStatus(lead.request)
       : {
           title: lead.sync.title,
           ...homeSyncStatus(lead.sync.status, lead.sync),
+          action: null,
         }
   const heading =
     items.length > 1 ? `${items.length} in progress · ${title}` : title
@@ -63,5 +82,6 @@ export function getHomeRequestActivity<T extends SummaryItem>(
     covers: items.slice(0, 3),
     label,
     percent,
+    action,
   }
 }
