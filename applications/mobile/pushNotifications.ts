@@ -9,6 +9,7 @@ import { getServers } from "@/database/servers"
 import { describeError } from "@/describeError"
 import { logger } from "@/logger"
 import { pushDestination } from "@/store/pushRouting"
+import { pushUnavailableReason } from "@/store/pushUnavailable"
 import { type UUID, randomUUID } from "@/uuid"
 
 /** Matches the channel the server names in each book request notification. */
@@ -100,9 +101,18 @@ async function resolveDelivery(): Promise<{
     knownPushToken = token
     return { token, delivery: { kind: "push" } }
   } catch (error) {
-    const detail = describeError(error)
-    logger.info(`Google push is unavailable; the app checks instead: ${detail}`)
-    return { token: null, delivery: { kind: "inbox", chosen: false, detail } }
+    const message = describeError(error)
+    logger.info(
+      `Google push is unavailable; the app checks instead: ${message}`,
+    )
+    return {
+      token: null,
+      delivery: {
+        kind: "inbox",
+        chosen: false,
+        detail: pushUnavailableReason(message),
+      },
+    }
   }
 }
 
