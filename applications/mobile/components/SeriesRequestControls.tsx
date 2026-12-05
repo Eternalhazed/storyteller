@@ -200,14 +200,13 @@ function ControlError({ children }: { children: string }) {
 }
 
 function BatchResults({ result }: { result: SeriesBatchResponse }) {
-  const { started, waiting, pick } = describeSeriesBatch(result)
+  const { started, pick } = describeSeriesBatch(result)
   return (
     <View className="gap-2" accessibilityLiveRegion="polite">
       <Text className="font-semibold">
         {result.requests.length ? "Series requests" : "No new requests"}
       </Text>
       <BatchResultGroup label="Started" items={started} />
-      <BatchResultGroup label="Waiting for a download slot" items={waiting} />
       <BatchResultGroup label="Needs your pick" items={pick} />
       <BatchResultGroup
         label="Skipped"

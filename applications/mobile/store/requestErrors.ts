@@ -28,8 +28,6 @@ export function requestErrorMessage(error: unknown, fallback: string) {
       return "That ebook has no seeders now. Choose another version."
     case "no-seeders-audio":
       return "That audiobook has no seeders now. Choose another version."
-    case "daily-limit":
-      return "The daily download limit has been reached. Try again later."
     case "no-book":
       return "This book is no longer on your shelf."
     case "not-choosing":

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto"
 
+import { AsyncMutex } from "@esfx/async-mutex"
+
 import {
   type BookRequest,
   type RequestEventInput,
@@ -15,11 +17,6 @@ import { type UUID } from "@/uuid"
 import { repairReadaloud } from "@/work/readaloudRepair"
 
 import { type AcquisitionAdapter, type ReleaseRef } from "./adapter"
-import {
-  HOUSEHOLD_DAILY_DOWNLOADS,
-  downloadReservation,
-  downloadsOverLimit,
-} from "./downloadBudget"
 import { annotateRelease, isRecommendable } from "./ranking"
 import {
   type ChosenRelease,
@@ -33,6 +30,16 @@ import {
 
 const REQUEST_COLLECTION_SETTING = "requestCollection"
 const AUTO_REPLACE_STALLED_SETTING = "autoReplaceStalled"
+
+declare global {
+  // Route handlers and the background engine can load separate module copies.
+  // eslint-disable-next-line no-var
+  var bookRequestMutationLock: AsyncMutex | undefined
+}
+
+// Serialize the final check and write for automatic requests and release changes.
+export const requestMutationLock = (globalThis.bookRequestMutationLock ??=
+  new AsyncMutex())
 
 /** A request the server refuses, with a reason the app can show. */
 export class RequestError extends Error {
@@ -230,21 +237,6 @@ export async function inspectChosen(
   return { ...fresh, infohash: fresh.infohash, selection: judged.selection }
 }
 
-/**
- * Check the household limit for new downloads. Both halves of a pair are
- * counted together, so a pair is never half-added for lack of room.
- */
-async function reserveDownloads(hashes: string[], now: number): Promise<void> {
-  const used = await downloadsOverLimit(hashes, now)
-  if (used !== null) {
-    throw new RequestError(
-      `The household has used ${used} of ${HOUSEHOLD_DAILY_DOWNLOADS} downloads today`,
-      429,
-      "daily-limit",
-    )
-  }
-}
-
 export type CreateRequestInput = {
   kind: RequestKind
   input: RequestInput
@@ -259,7 +251,6 @@ export async function createRequest(
   userId: UUID,
   body: CreateRequestInput,
   adapter: AcquisitionAdapter,
-  now = Date.now(),
 ): Promise<BookRequest> {
   const chosen = { ebook: body.ebook ?? null, audio: body.audio ?? null }
   if (!chosen.ebook && !chosen.audio) {
@@ -297,32 +288,23 @@ export async function createRequest(
     ? await inspectChosen(adapter, chosen.audio, body.work)
     : null
 
-  await downloadReservation.lock()
-  try {
-    await reserveDownloads(
-      [ebook?.infohash, audio?.infohash].filter((hash) => !!hash) as string[],
-      now,
-    )
-    return await createBookRequest(
-      {
-        userId,
-        kind: body.kind,
-        input: body.input,
-        chosenWork: body.work,
-        bookUuid,
-        collectionUuid,
-        ebookStatus: ebook ? "downloading" : "none",
-        ebookRelease: ebook ? toChosenRelease(ebook) : null,
-        ebookInfohash: ebook?.infohash ?? null,
-        audioStatus: audio ? "downloading" : "none",
-        audioRelease: audio ? toChosenRelease(audio) : null,
-        audioInfohash: audio?.infohash ?? null,
-      },
-      { kind: "requested", message: `Requested ${body.work.title}` },
-    )
-  } finally {
-    downloadReservation.unlock()
-  }
+  return await createBookRequest(
+    {
+      userId,
+      kind: body.kind,
+      input: body.input,
+      chosenWork: body.work,
+      bookUuid,
+      collectionUuid,
+      ebookStatus: ebook ? "downloading" : "none",
+      ebookRelease: ebook ? toChosenRelease(ebook) : null,
+      ebookInfohash: ebook?.infohash ?? null,
+      audioStatus: audio ? "downloading" : "none",
+      audioRelease: audio ? toChosenRelease(audio) : null,
+      audioInfohash: audio?.infohash ?? null,
+    },
+    { kind: "requested", message: `Requested ${body.work.title}` },
+  )
 }
 
 /** A request the reader owns, or a refusal that says nothing about it. */
@@ -353,7 +335,6 @@ export async function chooseRelease(
   format: RequestFormat,
   ref: ReleaseRef,
   adapter: AcquisitionAdapter,
-  now = Date.now(),
 ): Promise<BookRequest> {
   const request = await getOwnRequest(userId, uuid)
   requireAnotherRelease(request, format)
@@ -366,18 +347,17 @@ export async function chooseRelease(
   }
   const fresh = await inspectChosen(adapter, ref, request.chosenWork)
 
-  await downloadReservation.lock()
+  const lock = await requestMutationLock.lock()
   try {
     const current = await getOwnRequest(userId, uuid)
     requireAnotherRelease(current, format)
-    await reserveDownloads([fresh.infohash], now)
     const name = format === "ebook" ? "Ebook" : "Audiobook"
     return await recordReleaseSwitch(current, format, fresh, {
       kind: `${format}-chosen`,
       message: `${name}: another version chosen`,
     })
   } finally {
-    downloadReservation.unlock()
+    lock.unlock()
   }
 }
 

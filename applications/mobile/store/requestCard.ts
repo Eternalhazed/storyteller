@@ -34,8 +34,6 @@ function describeFormat(
       return { label: `Adding ${label.toLowerCase()} to your library` }
     case "choosing":
       return { label: `${label} needs your pick` }
-    case "waiting":
-      return { label: `${label} waiting for a download slot` }
     case "stalled":
       return { label: `${label} download stalled` }
     case "failed":
@@ -56,9 +54,6 @@ function describeRequestStatus(
   if (sync.status === "done") return { label: "Read-along ready" }
   if (sync.status !== "none") return homeSyncStatus(sync.status, sync)
 
-  if (ebook.status === "waiting" && audio.status === "waiting")
-    return { label: "Waiting for a download slot" }
-
   if (ebook.status === "downloading" && audio.status === "downloading") {
     const percent = Math.round(((ebook.progress + audio.progress) / 2) * 100)
     return { label: `Downloading ${percent}%`, percent }
@@ -66,21 +61,16 @@ function describeRequestStatus(
 
   const ebookStatus = describeFormat("ebook", ebook)
   const audioStatus = describeFormat("audio", audio)
-  // Show work the reader can act on (or progress that is already moving)
-  // ahead of a format the server will start by itself.
-  const ebookWaiting = ebook.status === "waiting"
-  const first = ebookWaiting ? audioStatus : ebookStatus
-  const second = ebookWaiting ? ebookStatus : audioStatus
-  if (first && second) {
-    const percent = first.percent ?? second.percent
+  if (ebookStatus && audioStatus) {
+    const percent = ebookStatus.percent ?? audioStatus.percent
     return {
-      label: `${first.label} · ${second.label}`,
+      label: `${ebookStatus.label} · ${audioStatus.label}`,
       ...(percent !== undefined && { percent }),
     }
   }
   return (
-    first ??
-    second ?? {
+    ebookStatus ??
+    audioStatus ?? {
       label: ebookReady
         ? "Ready to read"
         : audioReady

@@ -25,7 +25,7 @@ export const dynamic = "force-dynamic"
  * @summary Request missing books in a series
  * @desc With no positions, consider the whole catalog sequence. Otherwise use catalog
  *       positions, not local numbering. Books already on your shelf, already requested,
- *       or not released are skipped. Selected downloads wait for the household limit.
+ *       or not released are skipped. Suitable releases start downloading right away.
  */
 export const POST = withHasPermission("bookRead")(async (request) => {
   const runtime = getRequestRuntime()

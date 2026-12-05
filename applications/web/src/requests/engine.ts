@@ -29,7 +29,7 @@ import {
   AdapterError,
   type ReleaseRef,
 } from "./adapter"
-import { replaceStalledRelease, startWaitingRequest } from "./automatic"
+import { replaceStalledRelease } from "./automatic"
 import {
   type AlignStatus,
   type ChosenRelease,
@@ -363,50 +363,8 @@ export class RequestEngine {
     await this.sweepStaging(requests)
     if (!requests.length) return
 
-    let beforeQueue: Map<BookRequest["uuid"], BookRequest> | undefined
-    let queueBlocked = false
-    for (const [index, request] of requests.entries()) {
-      if (queueBlocked) break
-      if (
-        request.ebookStatus !== "waiting" &&
-        request.audioStatus !== "waiting"
-      )
-        continue
-      try {
-        let updated = await startWaitingRequest(
-          request,
-          this.deps.adapter,
-          this.now(),
-        )
-        if (updated !== request) {
-          ;(beforeQueue ??= new Map()).set(request.uuid, request)
-        }
-        if (!updated.closedAt) {
-          for (const format of ["ebook", "audio"] as const) {
-            if (
-              request[`${format}Status`] === "waiting" &&
-              updated[`${format}Status`] === "choosing"
-            ) {
-              updated = await this.reach(updated, `${format}-choosing`)
-            }
-          }
-          queueBlocked =
-            updated.ebookStatus === "waiting" ||
-            updated.audioStatus === "waiting"
-        }
-        requests[index] = updated
-      } catch (error) {
-        queueBlocked = error instanceof AdapterError && !error.permanent
-        logger.warn(
-          { err: error, requestUuid: request.uuid },
-          "Could not start a waiting book request",
-        )
-      }
-    }
-
     const hashes = new Set<string>()
     for (const request of requests) {
-      if (request.closedAt) continue
       for (const format of ["ebook", "audio"] as const) {
         const fields = formatFields(request, format)
         if (
@@ -430,9 +388,8 @@ export class RequestEngine {
     }
 
     for (const request of requests) {
-      if (request.closedAt) continue
       try {
-        await this.advance(request, torrents, beforeQueue?.get(request.uuid))
+        await this.advance(request, torrents)
       } catch (error) {
         logger.error({
           msg: "Failed to advance a book request",
@@ -450,17 +407,11 @@ export class RequestEngine {
   async advance(
     initial: BookRequest,
     torrents: Map<string, TorrentStatus> | null,
-    beforeQueue?: BookRequest,
   ): Promise<BookRequest> {
     let request = initial
     for (const format of ["ebook", "audio"] as const) {
       if (torrents) {
-        request = await this.advanceDownload(
-          request,
-          format,
-          torrents,
-          beforeQueue?.[`${format}Status`] === "waiting",
-        )
+        request = await this.advanceDownload(request, format, torrents)
         request = await this.advanceImport(request, format, torrents)
       }
     }
@@ -472,7 +423,6 @@ export class RequestEngine {
     request: BookRequest,
     format: RequestFormat,
     torrents: Map<string, TorrentStatus>,
-    alreadyInspected: boolean,
   ): Promise<BookRequest> {
     const fields = formatFields(request, format)
     if (fields.status !== "downloading" && fields.status !== "stalled") {
@@ -530,19 +480,24 @@ export class RequestEngine {
     if (!torrent) {
       // Not in the download client: never added, or added before a crash
       // and lost. Seeders go stale, so check again right before adding.
-      if (
-        !alreadyInspected &&
-        (await this.deps.adapter.inspect(ref)).seeders < 1
-      ) {
+      let refusal: string | null = null
+      try {
+        if ((await this.deps.adapter.inspect(ref)).seeders < 1)
+          refusal = "No one is sharing this version right now"
+      } catch (error) {
+        if (!(error instanceof AdapterError && error.permanent)) throw error
+        refusal = error.message
+      }
+      if (refusal !== null) {
         request = await this.update(
           request,
           prefixed(format, {
             status: "choosing",
-            error: "No one is sharing this version right now",
+            error: refusal,
           }),
           {
             kind: `${format}-choosing`,
-            message: `${name}: no one is sharing the chosen version; pick another`,
+            message: `${name}: ${refusal}; pick another`,
           },
         )
         return await this.reach(request, `${format}-choosing`)
@@ -652,7 +607,6 @@ export class RequestEngine {
         request,
         format,
         this.deps.adapter,
-        now,
       ).catch((err: unknown) => {
         logger.warn(
           { err, requestUuid: request.uuid, format },

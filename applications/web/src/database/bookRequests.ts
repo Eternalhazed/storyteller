@@ -123,21 +123,6 @@ export async function getOpenBookRequests(): Promise<BookRequest[]> {
     .execute()
 }
 
-export async function hasWaitingBookRequests(): Promise<boolean> {
-  const row = await db
-    .selectFrom("bookRequest")
-    .select("uuid")
-    .where("closedAt", "is", null)
-    .where((eb) =>
-      eb.or([
-        eb("ebookStatus", "=", "waiting"),
-        eb("audioStatus", "=", "waiting"),
-      ]),
-    )
-    .executeTakeFirst()
-  return !!row
-}
-
 /** Apply a change and record why, in one transaction. */
 export async function updateBookRequest(
   uuid: UUID,
@@ -202,46 +187,6 @@ export function getDisplacedDownloadHashes(uuid: UUID, format: RequestFormat) {
 }
 
 /**
- * New torrents added since `sinceMs`, plus reserved downloads not yet added.
- * A queued "waiting" format has not reserved a slot, and reused torrents are free.
- */
-export async function countRequestDownloads(sinceMs: number): Promise<number> {
-  const downloads = (format: "ebook" | "audio") =>
-    db
-      .selectFrom("bookRequest")
-      .select(`${format}Infohash as infohash`)
-      .where((eb) =>
-        eb.or([
-          eb.and([
-            eb(`${format}AddedAt`, ">=", sinceMs),
-            eb(`${format}Reused`, "=", false),
-          ]),
-          eb.and([
-            eb(`${format}AddedAt`, "is", null),
-            eb(`${format}Status`, "=", "downloading"),
-            eb("closedAt", "is", null),
-          ]),
-        ]),
-      )
-  const row = await db
-    .with("downloads", () =>
-      downloads("ebook")
-        .union(downloads("audio"))
-        .union(
-          db
-            .selectFrom("bookRequestDownload")
-            .select("infohash")
-            .where("addedAt", ">=", sinceMs)
-            .where("reused", "=", false),
-        ),
-    )
-    .selectFrom("downloads")
-    .select(({ fn }) => fn.count<number>("infohash").as("count"))
-    .executeTakeFirstOrThrow()
-  return row.count
-}
-
-/**
  * Every file the household's requests want from one torrent, so a second
  * book taken from a collection adds to the first instead of replacing it.
  * Null when some request wants the whole torrent.
@@ -255,10 +200,8 @@ export async function getWantedFiles(
       .select([
         "ebookInfohash",
         "ebookRelease",
-        "ebookStatus",
         "audioInfohash",
         "audioRelease",
-        "audioStatus",
       ])
       .where((eb) =>
         eb.or([
@@ -280,12 +223,8 @@ export async function getWantedFiles(
   }
   for (const row of rows) {
     for (const release of [
-      row.ebookInfohash === infohash && row.ebookStatus !== "waiting"
-        ? row.ebookRelease
-        : null,
-      row.audioInfohash === infohash && row.audioStatus !== "waiting"
-        ? row.audioRelease
-        : null,
+      row.ebookInfohash === infohash ? row.ebookRelease : null,
+      row.audioInfohash === infohash ? row.audioRelease : null,
     ]) {
       if (!release) continue
       if (!release.selection) return null

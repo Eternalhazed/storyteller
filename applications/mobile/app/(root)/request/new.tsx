@@ -79,7 +79,6 @@ function pickerErrorMessage(cause: unknown, fallback: string) {
     case "no-seeders-ebook":
     case "no-seeders-audio":
       return NO_ONE_SHARING
-    case "daily-limit":
     case "no-collection":
     case "no-book":
     case "empty":

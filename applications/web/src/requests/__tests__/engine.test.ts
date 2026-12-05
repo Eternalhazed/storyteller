@@ -1,5 +1,6 @@
 import assert from "node:assert"
 import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 import { NextRequest } from "next/server"
@@ -26,12 +27,10 @@ import {
 } from "@/catalog/seriesSummaryTypes"
 import {
   type BookRequest,
-  countRequestDownloads,
   createBookRequest,
   getBookRequest,
   getBookRequestEvents,
   getBookRequestsForUser,
-  sqlNow,
   updateBookRequest,
 } from "@/database/bookRequests"
 import { updateBook } from "@/database/books"
@@ -49,7 +48,6 @@ import {
   AdapterError,
   HttpAcquisitionAdapter,
 } from "@/requests/adapter"
-import { HOUSEHOLD_DAILY_DOWNLOADS } from "@/requests/downloadBudget"
 import {
   RequestEngine,
   STALL_MS,
@@ -676,113 +674,106 @@ async function batch(
   }
 }
 
-async function seedQueuedEbook(userId: UUID, shelf: UUID, release: Release) {
-  return createBookRequest(
-    {
-      userId,
+describe("automatic series requests", () => {
+  it("starts releases from the old queue on the next engine pass without reopening dismissed requests", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    const shelf = giveShelf(ctx, reader)
+    const ebook = catalogRelease("e1", "ebook", "First Watch")
+    const audio = catalogRelease("a1", "audio", "First Watch")
+    const refused = catalogRelease("a2", "audio", "Middle Watch")
+    const dismissed = catalogRelease("e3", "ebook", "Last Watch")
+    const base = {
+      userId: reader,
       collectionUuid: shelf,
-      bookUuid: randomUUID(),
       kind: "gap",
       input: {},
-      chosenWork: { title: release.title, authors: release.authors },
-      ebookStatus: "waiting",
-      ebookRelease: release,
-      ebookInfohash: release.infohash,
-    },
-    { kind: "waiting", message: "Waiting for a download slot" },
-  )
-}
-
-async function seedSpentDownloads(
-  userId: UUID,
-  shelf: UUID,
-  now: number,
-  hashes: string[],
-) {
-  for (const infohash of hashes) {
-    await createBookRequest(
+    } as const
+    const event = { kind: "requested", message: "Requested book" }
+    const pair = await createBookRequest(
       {
-        userId,
-        collectionUuid: shelf,
+        ...base,
         bookUuid: randomUUID(),
-        kind: "title",
-        input: {},
-        chosenWork: { title: "Previous book", authors: [] },
-        ebookStatus: "ready",
-        ebookInfohash: infohash,
-        ebookAddedAt: now,
-        closedAt: sqlNow(),
+        chosenWork: { title: ebook.title, authors: ebook.authors },
+        ebookRelease: ebook,
+        ebookInfohash: ebook.infohash,
+        audioRelease: audio,
+        audioInfohash: audio.infohash,
       },
-      { kind: "requested", message: "Requested earlier" },
+      event,
     )
-  }
-}
+    const partial = await createBookRequest(
+      {
+        ...base,
+        bookUuid: randomUUID(),
+        chosenWork: { title: refused.title, authors: refused.authors },
+        ebookStatus: "ready",
+        audioRelease: refused,
+        audioInfohash: refused.infohash,
+      },
+      event,
+    )
+    const closedAt = "2026-02-01 12:00:00"
+    const closed = await createBookRequest(
+      {
+        ...base,
+        bookUuid: randomUUID(),
+        chosenWork: { title: dismissed.title, authors: dismissed.authors },
+        ebookRelease: dismissed,
+        ebookInfohash: dismissed.infohash,
+        closedAt,
+      },
+      event,
+    )
+    // Model rows written by the old server; the current request type cannot write this status.
+    ctx.sqlite
+      .prepare(
+        "UPDATE book_request SET ebook_status = 'waiting' WHERE uuid IN (?, ?)",
+      )
+      .run(pair.uuid, closed.uuid)
+    ctx.sqlite
+      .prepare(
+        "UPDATE book_request SET audio_status = 'waiting' WHERE uuid IN (?, ?)",
+      )
+      .run(pair.uuid, partial.uuid)
+    ctx.sqlite.exec(
+      readFileSync(
+        join("migrations", "143_release_waiting_book_requests.sql"),
+        "utf-8",
+      ),
+    )
 
-describe("automatic series requests", () => {
-  it("moves a permanently refused waiting request to choosing and starts the next one", async () => {
-    using ctx = setupTestDb()
-    const [reader] = household(ctx)
-    const shelf = giveShelf(ctx, reader)
-    const refused = catalogRelease("e1", "ebook", "First Watch")
-    const good = catalogRelease("e2", "ebook", "Middle Watch")
-    const first = await seedQueuedEbook(reader, shelf, refused)
-    const second = await seedQueuedEbook(reader, shelf, good)
-    const adapter = new MemoryAdapter([refused, good])
-    const message = "Release does not contain the requested format"
+    const adapter = new MemoryAdapter([ebook, audio, refused, dismissed])
     const inspect = adapter.inspect.bind(adapter)
+    const message = "This release is no longer available"
     vi.spyOn(adapter, "inspect").mockImplementation((ref) =>
       ref.id === refused.id
-        ? Promise.reject(new AdapterError(message, 422))
+        ? Promise.reject(new AdapterError(message, 404))
         : inspect(ref),
     )
-    const { engine: run, sent } = engine(adapter, { now: Date.now() })
-    await run.tick()
-    expect(await getBookRequest(first.uuid)).toMatchObject({
-      ebookStatus: "choosing",
-      ebookError: message,
-      ebookRelease: null,
-    })
-    expect((await getBookRequestEvents(first.uuid)).at(-1)?.message).toBe(
-      message,
-    )
-    expect(sent).toEqual(["ebook-choosing"])
-    expect(await getBookRequest(second.uuid)).toMatchObject({
-      ebookStatus: "downloading",
-    })
-    expect(adapter.added).toEqual([good.infohash])
-  })
-
-  it("keeps a replacement selection while the queue is full without searching every tick", async () => {
-    using ctx = setupTestDb()
-    const [reader] = household(ctx)
-    const shelf = giveShelf(ctx, reader)
-    const stale = catalogRelease("e1", "ebook", "First Watch", 0)
-    const fresh = catalogRelease("e2", "ebook", "First Watch")
-    assert.ok(stale.infohash)
     const clock = { now: Date.now() }
-    await seedSpentDownloads(reader, shelf, clock.now, [
-      stale.infohash,
-      ...Array.from({ length: HOUSEHOLD_DAILY_DOWNLOADS - 1 }, (_, i) =>
-        i.toString(16).padStart(40, "f"),
-      ),
-    ])
-    const queued = await seedQueuedEbook(reader, shelf, stale)
-    const adapter = new MemoryAdapter([stale, fresh])
-    const search = vi.spyOn(adapter, "search")
-    const { engine: run } = engine(adapter, clock)
+    const { engine: run, sent } = engine(adapter, clock)
     await run.tick()
-    expect(await getBookRequest(queued.uuid)).toMatchObject({
-      ebookStatus: "waiting",
-      ebookRelease: { id: fresh.id },
-      ebookInfohash: fresh.infohash,
+
+    expect(adapter.added).toEqual([ebook.infohash, audio.infohash])
+    expect(await getBookRequest(pair.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+      ebookAddedAt: clock.now,
+      audioStatus: "downloading",
+      audioAddedAt: clock.now,
     })
-    clock.now += 15_000
-    await run.tick()
-    expect(search).toHaveBeenCalledTimes(1)
-    expect(adapter.added).toEqual([])
-    clock.now += 24 * 60 * 60_000
-    await run.tick()
-    expect(adapter.added).toEqual([fresh.infohash])
+    expect(await getBookRequest(partial.uuid)).toMatchObject({
+      ebookStatus: "ready",
+      audioStatus: "choosing",
+      audioError: message,
+    })
+    expect(sent).toEqual(["audio-choosing"])
+    expect(await getBookRequest(closed.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+      ebookAddedAt: null,
+      audioStatus: "none",
+      closedAt,
+    })
   })
 
   it("skips refused or malformed inspection candidates without aborting the series batch", async () => {
@@ -851,7 +842,7 @@ describe("automatic series requests", () => {
     ])
   })
 
-  it("queues overflow pairs in request order and replaces a seedless queued release when slots free", async () => {
+  it("starts both formats for more than ten missing books in one series batch", async () => {
     using ctx = setupTestDb()
     const reader = seedReader(ctx, "reader")
     const shelf = privateShelf(ctx, reader)
@@ -862,122 +853,49 @@ describe("automatic series requests", () => {
       author: seriesAuthor,
       series: { name: seriesName, position: 1 },
     })
-    const narrator = await ctx.db
-      .insertInto("creator")
-      .values({
-        name: "Pat Reader",
-        fileAs: "Pat Reader",
-      })
-      .returning("uuid")
-      .executeTakeFirstOrThrow()
-    await ctx.db
-      .insertInto("bookToCreator")
-      .values({
-        bookUuid: first,
-        creatorUuid: narrator.uuid,
-        role: "nrt",
-      })
-      .execute()
     const [series] = await getSeries(reader)
     assert.ok(series)
+    const missing = [
+      "Harbor Lights",
+      "Ghost Current",
+      "North Passage",
+      "Open Water",
+      "The Windward Shore",
+      "A Distant Bell",
+      "The Ragged Sail",
+      "Beacon in the Fog",
+      "The Lost Compass",
+      "The Captain's Map",
+      "The Silver Anchor",
+      "A Black Flag",
+    ].map((title, index) => catalogBook(index + 2, title))
     const clock = { now: Date.now() }
-    const day = 24 * 60 * 60_000
-    const expireIn = 60_000
-    for (let index = 0; index < HOUSEHOLD_DAILY_DOWNLOADS - 2; index++) {
-      await createBookRequest(
-        {
-          userId: reader,
-          collectionUuid: shelf,
-          kind: "title",
-          input: {},
-          chosenWork: { title: `Previous ${index}`, authors: [] },
-          bookUuid: randomUUID(),
-          ebookStatus: "ready",
-          ebookInfohash: index.toString(16).padStart(40, "f"),
-          ebookAddedAt: index < 2 ? clock.now - day + expireIn : clock.now,
-          closedAt: sqlNow(),
-        },
-        { kind: "requested", message: "Requested before the batch" },
-      )
-    }
     await saveSeriesSummary({
       uuid: series.uuid,
       status: "found",
       checkedAt: new Date(clock.now).toISOString(),
       titleMatches: { [first]: 1 },
-      books: [
-        catalogBook(1, "First Watch"),
-        catalogBook(2, "Middle Watch"),
-        catalogBook(3, "Last Watch"),
-        catalogBook(4, "New Watch"),
-      ],
+      books: [catalogBook(1, "First Watch"), ...missing],
     })
-    const preferred = catalogRelease("a3", "audio", "Last Watch")
-    preferred.facts.narrators = { value: ["Pat Reader"], source: "field" }
-    const adapter = new MemoryAdapter([
-      catalogRelease("e2", "ebook", "Middle Watch"),
-      catalogRelease("a2", "audio", "Middle Watch"),
-      catalogRelease("e3", "ebook", "Last Watch"),
-      preferred,
-      catalogRelease("b3", "audio", "Last Watch", 20),
-      catalogRelease("e4", "ebook", "New Watch"),
-      catalogRelease("a4", "audio", "New Watch"),
+    const releases = missing.flatMap(({ work, position }) => [
+      catalogRelease(`e${position}`, "ebook", work.title),
+      catalogRelease(`a${position}`, "audio", work.title),
     ])
-    const { body, run } = await batch(ctx, reader, series.uuid, adapter, clock)
-    const [immediate, waiting, later] = body.requests
-    assert.ok(immediate && waiting && later)
+    const adapter = new MemoryAdapter(releases)
+    const { body } = await batch(ctx, reader, series.uuid, adapter, clock)
+
     expect(
       body.requests.map(({ work, ebook, audio }) => [
         work.title,
         ebook.status,
         audio.status,
       ]),
-    ).toEqual([
-      ["Middle Watch", "downloading", "downloading"],
-      ["Last Watch", "waiting", "waiting"],
-      ["New Watch", "waiting", "waiting"],
-    ])
-    expect(waiting.audio.release?.id).toBe("a3")
-    expect((await getBookRequest(waiting.uuid))?.collectionUuid).toBe(shelf)
-    expect(
-      (await getBookRequestEvents(waiting.uuid)).map(({ message }) => message),
-    ).toContain("Waiting for a download slot")
-    expect(adapter.added).toEqual([
-      release("e2", "ebook").infohash,
-      release("a2", "audio").infohash,
-    ])
-
-    preferred.seeders = 0
-    clock.now += expireIn + 1
-    await run.tick()
-    expect(await getBookRequest(waiting.uuid)).toMatchObject({
-      ebookStatus: "downloading",
-      audioStatus: "downloading",
-      audioRelease: { id: "b3" },
-    })
-    expect(await getBookRequest(later.uuid)).toMatchObject({
-      ebookStatus: "waiting",
-      audioStatus: "waiting",
-    })
-    expect(adapter.added.slice(2)).toEqual([
-      release("e3", "ebook").infohash,
-      release("b3", "audio").infohash,
-    ])
-
-    const finalEbook = adapter.releases.get("e4")
-    const finalAudio = adapter.releases.get("a4")
-    assert.ok(finalEbook && finalAudio)
-    finalEbook.seeders = 0
-    finalAudio.seeders = 0
-    clock.now += day
-    await run.tick()
-    expect(await getBookRequest(later.uuid)).toMatchObject({
-      ebookStatus: "choosing",
-      ebookRelease: null,
-      audioStatus: "choosing",
-      audioRelease: null,
-    })
-    expect(adapter.added).toHaveLength(4)
+    ).toEqual(
+      missing.map(({ work }) => [work.title, "downloading", "downloading"]),
+    )
+    expect(adapter.added.toSorted()).toEqual(
+      releases.map(({ infohash }) => infohash).toSorted(),
+    )
   })
 
   it("skips owned, requested, unreleased and unknown positions without treating another shelf as owned", async () => {
@@ -1089,26 +1007,6 @@ describe("requests", () => {
     await assert.rejects(requestEbook(reader, adapter), {
       code: "no-seeders-ebook",
     })
-  })
-
-  it("stop at the household's daily downloads, counting reused ones free", async () => {
-    using ctx = setupTestDb()
-    const [reader, other] = household(ctx)
-    await setRequestCollection(reader, giveShelf(ctx, reader))
-    await setRequestCollection(other, giveShelf(ctx, other))
-    const ids = Array.from({ length: HOUSEHOLD_DAILY_DOWNLOADS + 1 }, (_, i) =>
-      `${i}`.padStart(2, "0"),
-    )
-    const adapter = new MemoryAdapter(ids.map((id) => release(id, "ebook")))
-
-    for (const id of ids.slice(0, HOUSEHOLD_DAILY_DOWNLOADS)) {
-      await requestEbook(reader, adapter, id)
-    }
-    await assert.rejects(requestEbook(other, adapter, ids.at(-1)), {
-      code: "daily-limit",
-    })
-    // the same download for the other reader costs nothing
-    await requestEbook(other, adapter, ids[0])
   })
 
   it("are private to the reader who made them", async () => {
@@ -1299,7 +1197,7 @@ describe("delivery engine", () => {
     )
   })
 
-  it("retries a stalled replacement on schedule after both a transient failure and an exhausted budget", async () => {
+  it("retries a stalled replacement on schedule after a transient failure", async () => {
     using ctx = setupTestDb()
     const [reader] = household(ctx)
     const shelf = giveShelf(ctx, reader)
@@ -1310,15 +1208,6 @@ describe("delivery engine", () => {
     const adapter = new MemoryAdapter([first, alternative])
     const request = await requestEbook(reader, adapter)
     const clock = { now: Date.now() }
-    const before = clock.now - 24 * 60 * 60_000 + 3 * STALL_MS - 1
-    await seedSpentDownloads(
-      reader,
-      shelf,
-      before,
-      Array.from({ length: HOUSEHOLD_DAILY_DOWNLOADS - 1 }, (_, i) =>
-        i.toString(16).padStart(40, "f"),
-      ),
-    )
     const search = vi
       .spyOn(adapter, "search")
       .mockRejectedValueOnce(new AdapterError("Temporarily unavailable", 503))
@@ -1335,20 +1224,12 @@ describe("delivery engine", () => {
     clock.now += STALL_MS
     await run.tick()
     expect(await getBookRequest(request.uuid)).toMatchObject({
-      ebookStatus: "stalled",
-      ebookRelease: { id: first.id },
-    })
-    await run.tick()
-    expect(search).toHaveBeenCalledTimes(2)
-    const restarted = engine(adapter, clock)
-    clock.now += STALL_MS
-    await restarted.engine.tick()
-    expect(await getBookRequest(request.uuid)).toMatchObject({
       ebookStatus: "downloading",
       ebookRelease: { id: alternative.id },
     })
-    expect(search).toHaveBeenCalledTimes(3)
-    expect(restarted.switched).toEqual(["ebook"])
+    expect(search).toHaveBeenCalledTimes(2)
+    await run.tick()
+    expect(adapter.added).toEqual([first.infohash, alternative.infohash])
     expect(sent).toEqual([])
   })
 
@@ -1404,7 +1285,6 @@ describe("delivery engine", () => {
         audio: { source: "src", id: "a1", kind: "audio" },
       },
       adapter,
-      clock.now,
     )
     const { engine: run, sent, switched } = engine(adapter, clock)
     await run.tick()
@@ -1419,7 +1299,7 @@ describe("delivery engine", () => {
     }
     expect(switched).toEqual(["audio", "audio"])
     expect(sent).toEqual([])
-    // Restarting the engine cannot reset the limit or the household charges.
+    // Restarting the engine cannot reset the per-format replacement limit.
     const restarted = engine(adapter, clock)
     clock.now += STALL_MS
     await restarted.engine.tick()
@@ -1432,7 +1312,6 @@ describe("delivery engine", () => {
     expect(adapter.added).toEqual(
       ["a1", "a2", "a3"].map((id) => release(id, "audio").infohash),
     )
-    expect(await countRequestDownloads(clock.now - 24 * 60 * 60_000)).toBe(3)
     const events = await getBookRequestEvents(request.uuid)
     expect(
       events

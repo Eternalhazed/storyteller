@@ -81,27 +81,6 @@ describe("request card", () => {
     })
   })
 
-  test("keeps the ready format open while the other waits for a household slot", () => {
-    expect(card(ready, format("waiting"))).toMatchObject({
-      primary: "Read ebook now",
-      status: "Audiobook waiting for a download slot",
-      pick: [],
-      dismissOnOpen: false,
-    })
-  })
-
-  test("describes a waiting pair once, but leads with progress when one format starts", () => {
-    expect(card(format("waiting"), format("waiting"))).toMatchObject({
-      primary: null,
-      status: "Waiting for a download slot",
-      pick: [],
-    })
-    expect(card(format("waiting"), format("downloading", 0.4))).toMatchObject({
-      status: "Downloading audiobook 40% · Ebook waiting for a download slot",
-      percent: 40,
-    })
-  })
-
   test("keeps the ebook usable while waiting to sync narration", () => {
     const waiting = card(ready, ready, { status: "queued" })
     expect(waiting).toMatchObject({

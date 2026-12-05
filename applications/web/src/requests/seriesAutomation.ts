@@ -101,15 +101,14 @@ export async function runSeriesAutomation(
             adapter,
             {
               kind: reason === "next" ? "successor" : "gap",
-              now: now.valueOf(),
             },
           )
           if (!("request" in result)) continue
           created++
           const { request } = result
-          const getting = [request.ebookStatus, request.audioStatus].some(
-            (status) => status === "waiting" || status === "downloading",
-          )
+          const getting =
+            request.ebookStatus === "downloading" ||
+            request.audioStatus === "downloading"
           await sendToReader(userId, {
             channel: "requests",
             title: getting

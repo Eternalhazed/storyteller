@@ -75,10 +75,6 @@ device only.
 - If another reader already has the same files, the book is added to your shelf
   instead: no second download, import or sync. Reading progress, statuses and
   highlights stay per reader.
-- The household can add at most 10 new downloads a day. A download that is
-  already present costs nothing. Both halves of a pair are counted together. A
-  request beyond the limit waits ("waiting for a download slot") and starts by
-  itself, in order, when a slot frees.
 - Once both formats are in, the narration sync starts. When it is done, the
   request leaves the Home card; its history stays on the Requests screen.
 
@@ -92,8 +88,9 @@ what requests use.
 
 - **Get all missing** on a series page requests every released book of the
   series that is not on the reader's shelf or already requested, choosing each
-  book's recommended versions the way the picker does. A book with no acceptable
-  version waits for the reader's pick.
+  book's recommended versions the way the picker does. Downloads start right
+  away for each selected version. If no suitable version is found for a format,
+  the reader can pick one.
 - **Keep the next book ready** (per reader and series, off by default): when the
   reader starts a book, the next one is requested if they don't have it. It
   never gets more than one book ahead.

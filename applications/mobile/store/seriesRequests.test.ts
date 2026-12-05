@@ -73,14 +73,13 @@ test("the next-book action targets the resolved catalog work and position, not t
 test("batch results show both outcomes of a pair and do not count a format that was not requested", () => {
   const result = describeSeriesBatch({
     requests: [
-      request("Fourth volume", "downloading", "waiting"),
-      request("Fifth volume", "choosing", "none"),
+      request("Fourth volume", "downloading", "choosing"),
+      request("Fifth volume", "ready", "none"),
     ],
     skipped: [{ position: 6, title: "Sixth volume", reason: "requested" }],
   })
   expect(result).toEqual({
-    started: ["Fourth volume (Ebook)"],
-    waiting: ["Fourth volume (Audiobook)"],
-    pick: ["Fifth volume (Ebook)"],
+    started: ["Fourth volume (Ebook)", "Fifth volume (Ebook)"],
+    pick: ["Fourth volume (Audiobook)"],
   })
 })

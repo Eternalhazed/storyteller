@@ -38,24 +38,20 @@ const FORMATS: readonly RequestFormat[] = ["ebook", "audio"]
 
 export function describeSeriesBatch({ requests }: SeriesBatchResponse) {
   const started: string[] = []
-  const waiting: string[] = []
   const pick: string[] = []
   for (const request of requests) {
     for (const format of FORMATS) {
       const { status } = request[format]
-      const result =
-        status === "waiting"
-          ? waiting
-          : canPickRequestRelease(status)
-            ? pick
-            : status === "downloading" ||
-                status === "importing" ||
-                status === "ready"
-              ? started
-              : null
+      const result = canPickRequestRelease(status)
+        ? pick
+        : status === "downloading" ||
+            status === "importing" ||
+            status === "ready"
+          ? started
+          : null
       if (result)
         result.push(`${request.work.title} (${REQUEST_FORMAT_LABEL[format]})`)
     }
   }
-  return { started, waiting, pick }
+  return { started, pick }
 }
