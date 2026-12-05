@@ -93,13 +93,21 @@ type AudibleEdition = {
 const EDITION_SUFFIX =
   /\s*\((?:unabridged|abridged|dramati[sz]ed adaptation)\)\s*$/i
 
+const BOOK_NUMBER = String.raw`(?:,\s+Book\s+\d+(?:\.\d+)?|\s+\(Book\s+\d+(?:\.\d+)?\))`
+const SERIES_PREFIXED = new RegExp(
+  String.raw`^(.+?):\s+(.+?)${BOOK_NUMBER}$`,
+  "i",
+)
+const BOOK_NUMBER_SUFFIX = new RegExp(`${BOOK_NUMBER}$`, "i")
+
 /**
  * The book's own title, without edition notes some regions add:
- * "EMPEROR: The Gates of Rome, Book 1 (Unabridged)" → "The Gates of Rome".
+ * "EMPEROR: The Gates of Rome, Book 1 (Unabridged)" → "The Gates of Rome",
+ * "His Dark Materials: The Subtle Knife (Book 2)" → "The Subtle Knife".
  */
 export function cleanTitle(title: string, seriesNames: string[]): string {
   let clean = title.replace(EDITION_SUFFIX, "").trim()
-  const prefixed = /^(.+?):\s+(.+?),\s+Book\s+\d+(?:\.\d+)?$/i.exec(clean)
+  const prefixed = SERIES_PREFIXED.exec(clean)
   const prefix = prefixed?.[1]
   if (
     prefix &&
@@ -108,7 +116,7 @@ export function cleanTitle(title: string, seriesNames: string[]): string {
   ) {
     clean = prefixed[2]
   } else if (seriesNames.length) {
-    clean = clean.replace(/,\s+Book\s+\d+(?:\.\d+)?$/i, "")
+    clean = clean.replace(BOOK_NUMBER_SUFFIX, "")
   }
   return clean || title
 }
