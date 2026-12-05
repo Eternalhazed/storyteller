@@ -6,6 +6,7 @@ import { deleteLocalBookFiles } from "@/store/persistence/files"
 import type { UUID } from "@/uuid"
 
 import { db } from "./db"
+import { type UserBookRating } from "./schema"
 
 export type ReaderAccount = { serverUuid: UUID; username: string }
 
@@ -90,19 +91,31 @@ export async function storeAccountCatalog(
   serverBooks: ServerBook[],
   activeDownload?: UUID,
 ) {
-  const bookUuids = JSON.stringify(serverBooks.map((book) => book.uuid))
+  const catalog = JSON.stringify(serverBooks)
   await db.transaction().execute(async (tr) => {
-    const listed = sql<UUID>`(SELECT value FROM json_each(${bookUuids}))`
+    const listed = sql<UUID>`(SELECT json_extract(value, '$.uuid') FROM json_each(${catalog}))`
     await tr
       .deleteFrom("accountBook")
       .where("serverUuid", "=", serverUuid)
       .where("username", "=", username)
       .where("bookUuid", "not in", listed)
       .execute()
-    await sql`INSERT INTO account_book (book_uuid, server_uuid, username)
-      SELECT uuid, ${serverUuid}, ${username} FROM book
-      WHERE server_uuid = ${serverUuid} AND uuid IN ${listed}
-      ON CONFLICT(book_uuid, server_uuid, username) DO NOTHING`.execute(tr)
+    await sql`INSERT INTO account_book (book_uuid, server_uuid, username, user_book_rating)
+      SELECT book.uuid, ${serverUuid}, ${username},
+        CASE WHEN json_type(entry.value, '$.userBookRating') = 'object'
+          THEN json_object(
+            'rating', json_extract(entry.value, '$.userBookRating.rating'),
+            'review', json_extract(entry.value, '$.userBookRating.review')
+          )
+        END
+      FROM json_each(${catalog}) AS entry
+      JOIN book ON book.uuid = json_extract(entry.value, '$.uuid')
+      WHERE book.server_uuid = ${serverUuid}
+      ON CONFLICT(book_uuid, server_uuid, username) DO UPDATE
+      SET user_book_rating = excluded.user_book_rating
+      WHERE account_book.user_book_rating IS NOT excluded.user_book_rating`.execute(
+      tr,
+    )
 
     const orphans = await tr
       .selectFrom("book")
@@ -172,11 +185,25 @@ export async function storeAccountCatalog(
 
     await tr
       .updateTable("serverAccount")
-      .set({ lastListBooksResponse: JSON.stringify(serverBooks) })
+      .set({ lastListBooksResponse: catalog })
       .where("serverUuid", "=", serverUuid)
       .where("username", "=", username)
       .execute()
   })
+}
+
+export async function setAccountBookRating(
+  { serverUuid, username }: ReaderAccount,
+  bookUuid: UUID,
+  userBookRating: UserBookRating | null,
+) {
+  await db
+    .updateTable("accountBook")
+    .set({ userBookRating: userBookRating && JSON.stringify(userBookRating) })
+    .where("serverUuid", "=", serverUuid)
+    .where("username", "=", username)
+    .where("bookUuid", "=", bookUuid)
+    .execute()
 }
 
 export async function accountListsBook(

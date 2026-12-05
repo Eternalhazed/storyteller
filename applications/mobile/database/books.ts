@@ -219,8 +219,16 @@ export function bookQuery(options?: { withManifests?: boolean }) {
       "book.audioCoverSha256",
       "book.serverUpdatedAt",
       "book.uuid",
+      "visibleBook.username as readerUsername",
     ])
     .select((eb) => [
+      eb
+        .selectFrom("accountBook")
+        .select("userBookRating")
+        .whereRef("accountBook.bookUuid", "=", "book.uuid")
+        .whereRef("accountBook.serverUuid", "=", "book.serverUuid")
+        .whereRef("accountBook.username", "=", "visibleBook.username")
+        .as("userBookRating"),
       jsonArrayFrom(
         eb
           .selectFrom("creator")

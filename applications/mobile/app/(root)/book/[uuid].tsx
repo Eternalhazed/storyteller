@@ -4,10 +4,10 @@ import { ChevronLeft, ChevronRight, LibraryBig, Tag } from "lucide-react-native"
 import { Fragment, memo, useState } from "react"
 import { RefreshControl, ScrollView, View } from "react-native"
 
-import { AudibleRating } from "@/components/AudibleRating"
 import { BackButton } from "@/components/BackButton"
 import BookDescription from "@/components/BookDescription"
 import { BookMoreLinks } from "@/components/BookMoreLinks"
+import { BookRatingDetails } from "@/components/BookRatingDetails"
 import { BookThumbnailImage } from "@/components/BookThumbnail"
 import { LoadingView } from "@/components/LoadingView"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
@@ -193,13 +193,21 @@ export default function BookDetailsScreen() {
           usesSystemHeader ? "automatic" : "never"
         }
         refreshControl={
-          book.serverUuid ? (
+          serverArgs ? (
             <RefreshControl
               refreshing={refreshing}
               onRefresh={async () => {
                 setRefreshing(true)
                 try {
-                  await refetchServerBook()
+                  await Promise.all([
+                    refetchServerBook(),
+                    dispatch(
+                      serverApi.endpoints.listBooks.initiate(
+                        { serverUuid: serverArgs.serverUuid },
+                        { forceRefetch: true, subscribe: false },
+                      ),
+                    ),
+                  ])
                 } finally {
                   setRefreshing(false)
                 }
@@ -285,7 +293,7 @@ export default function BookDetailsScreen() {
                   ))}
                 </Text>
               )}
-              <AudibleRating rating={book.listenerRating} />
+              <BookRatingDetails book={book} />
             </Stack>
             {/* Group forces a row; this block stacks status and formats. */}
             <View className="mb-4 items-stretch gap-3 self-stretch">

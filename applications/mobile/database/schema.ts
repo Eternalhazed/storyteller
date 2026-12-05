@@ -223,10 +223,15 @@ export interface ServerAccount {
   seriesSummaries: Generated<ColumnType<SeriesSummary[] | null, string, string>>
 }
 
+export type UserBookRating = { rating: number | null; review: string | null }
+
 export interface AccountBook {
   bookUuid: UUID
   serverUuid: UUID
   username: string
+  userBookRating: Generated<
+    ColumnType<UserBookRating | null, string | null, string | null>
+  >
 }
 
 export interface VisibleBook {

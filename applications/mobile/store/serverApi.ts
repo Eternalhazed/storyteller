@@ -51,7 +51,12 @@ import {
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 
 import { readServerSession, withServerSession } from "@/auth/serverSession"
-import { type ReaderAccount, accountListsBook } from "@/database/accounts"
+import {
+  type ReaderAccount,
+  accountListsBook,
+  setAccountBookRating,
+} from "@/database/accounts"
+import { type UserBookRating } from "@/database/schema"
 import { upsertServerBooks } from "@/database/serverBooks"
 import { storeSeriesSummaries } from "@/database/series"
 import { getServer } from "@/database/servers"
@@ -654,6 +659,54 @@ export const serverApi = createApi({
         )
           return []
         return books
+      },
+    }),
+    updateBookRating: build.mutation<
+      null,
+      ReaderAccount & { bookUuid: UUID; rating: number | null }
+    >({
+      async queryFn(
+        { serverUuid, username, bookUuid, rating },
+        { dispatch },
+        _,
+        baseQuery,
+      ): Promise<
+        QueryReturnValue<null, FetchBaseQueryError, AccountFetchMeta>
+      > {
+        const response = await baseQuery({
+          url: `/books/${bookUuid}/rating`,
+          serverUuid,
+          username,
+          timeout: 5_000,
+          ...(rating === null
+            ? { method: "DELETE" }
+            : { method: "PUT", body: { rating } }),
+        })
+        if (response.error) return { error: response.error }
+
+        // An older list request may still be persisting the pre-edit rating.
+        await Promise.all([
+          dispatch(
+            serverApi.util.getRunningQueryThunk("listBooks", { serverUuid }),
+          ),
+          dispatch(
+            serverApi.util.getRunningQueryThunk("listBooks", {
+              serverUuid,
+              username,
+            }),
+          ),
+        ])
+        const userBookRating =
+          rating === null ? null : (response.data as UserBookRating)
+        await setAccountBookRating(
+          { serverUuid, username },
+          bookUuid,
+          userBookRating,
+        )
+        dispatch(
+          localApi.util.invalidateTags([{ type: "Books", id: bookUuid }]),
+        )
+        return { data: null }
       },
     }),
     getBook: build.query<BookDetailsView, { serverUuid: UUID; bookUuid: UUID }>(

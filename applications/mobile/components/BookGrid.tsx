@@ -20,6 +20,7 @@ import { BookThumbnail } from "./BookThumbnail"
 import { MiniPlayerWidget } from "./MiniPlayerWidget"
 import { ScreenBackButton } from "./ScreenBackButton"
 import { calculateBookGridLayout } from "./bookGridLayout"
+import { formatPersonalRating, getLibraryRatingSlot } from "./libraryRatingSlot"
 import { Stack } from "./ui/Stack"
 import { Text } from "./ui/text"
 
@@ -128,14 +129,26 @@ export function BookGrid({
                 />
               ) : undefined
             }
-            renderItem={({ item: book }) => (
-              <View className="mx-1.5 my-2" style={{ width: thumbnailWidth }}>
-                <BookThumbnail book={book} width={thumbnailWidth} />
-                {renderRating && (
-                  <AudibleRating rating={book.listenerRating} compact />
-                )}
-              </View>
-            )}
+            renderItem={({ item: book }) => {
+              const rating = renderRating ? getLibraryRatingSlot(book) : null
+              return (
+                <View className="mx-1.5 my-2" style={{ width: thumbnailWidth }}>
+                  <BookThumbnail book={book} width={thumbnailWidth} />
+                  {rating?.kind === "personal" && (
+                    <Text
+                      accessibilityLabel={`Your rating: ${rating.rating} out of 5`}
+                      className="text-xs"
+                      numberOfLines={1}
+                    >
+                      You ★ {formatPersonalRating(rating.rating)}
+                    </Text>
+                  )}
+                  {rating?.kind === "audible" && (
+                    <AudibleRating rating={rating.listenerRating} compact />
+                  )}
+                </View>
+              )
+            }}
             ListFooterComponent={<View className="h-40 w-full" />}
           />
         </KeyboardGestureArea>

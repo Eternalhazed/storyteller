@@ -70,6 +70,10 @@ import {
   down as addAudibleRatingDown,
   up as addAudibleRatingUp,
 } from "./1795000000004_add_audible_rating"
+import {
+  down as addReaderRatingDown,
+  up as addReaderRatingUp,
+} from "./1795000000005_add_reader_rating"
 
 export const migrations = {
   "1757893743063_init": {
@@ -149,5 +153,9 @@ export const migrations = {
   "1795000000004_add_audible_rating": {
     up: addAudibleRatingUp,
     down: addAudibleRatingDown,
+  },
+  "1795000000005_add_reader_rating": {
+    up: addReaderRatingUp,
+    down: addReaderRatingDown,
   },
 }

@@ -17,6 +17,7 @@ import type { BookWithRelations as ServerBook } from "@storyteller/web/src/datab
 import {
   activateReaderAccount,
   getLastListBooksResponse,
+  setAccountBookRating,
 } from "@/database/accounts"
 import {
   createBookmark,
@@ -125,6 +126,7 @@ const date = "2026-01-01 00:00:00"
 const scope = "1795000000002_scope_reader_accounts"
 const seriesSummaries = "1795000000003_add_series_summaries"
 const audibleRatingMigration = "1795000000004_add_audible_rating"
+const readerRatingMigration = "1795000000005_add_reader_rating"
 const locator = (href: string) =>
   JSON.stringify({
     href,
@@ -138,13 +140,18 @@ function sqliteParams(parameters: readonly unknown[]) {
   )
 }
 
-function migrateReaderAccounts() {
+function migrateReaderAccounts(includeRatings = true) {
   return fixture.db.transaction().execute(async (tr) => {
     await migrations[scope].up(tr as unknown as Kysely<unknown>)
     await migrations[seriesSummaries].up(tr as unknown as Kysely<unknown>)
     await migrations[audibleRatingMigration].up(
       tr as unknown as Kysely<unknown>,
     )
+    if (includeRatings) {
+      await migrations[readerRatingMigration].up(
+        tr as unknown as Kysely<unknown>,
+      )
+    }
   })
 }
 
@@ -274,6 +281,85 @@ test("synced Audible ratings survive local reads and clear when an older server 
   await sync(david, [{ ...olderBook, rating: 4 } as ServerBook])
   expect((await getBook(sharedBook))?.listenerRating).toBeNull()
   expect((await getBook(sharedBook))?.rating).toBe(4)
+})
+
+test("synced ratings are private to each reader and can be cleared by the server", async () => {
+  await migrateReaderAccounts()
+  const firstRating = {
+    rating: 4.5,
+    review: "Would read again",
+    dimensions: null,
+  }
+  const secondRating = { rating: 0, review: null, dimensions: null }
+  const serverBook = book(sharedBook)
+  await sync(david, [{ ...serverBook, userBookRating: firstRating }])
+
+  expect((await getBook(sharedBook))?.userBookRating).toEqual({
+    rating: 4.5,
+    review: "Would read again",
+  })
+  expect((await getBook(localBook))?.userBookRating).toBeNull()
+
+  await activateReaderAccount(ashley)
+  await sync(ashley, [serverBook])
+  expect((await getBook(sharedBook))?.userBookRating).toBeNull()
+  await sync(ashley, [{ ...serverBook, userBookRating: secondRating }])
+  expect(
+    (await getBooks()).find(({ uuid }) => uuid === sharedBook)?.userBookRating,
+  ).toEqual({ rating: 0, review: null })
+  await setAccountBookRating(david, sharedBook, { rating: 3, review: null })
+  expect((await getBook(sharedBook))?.userBookRating?.rating).toBe(0)
+
+  await activateReaderAccount(david)
+  expect((await getBook(sharedBook))?.userBookRating?.rating).toBe(3)
+  await sync(david, [{ ...serverBook, userBookRating: null }])
+  expect((await getBook(sharedBook))?.userBookRating).toBeNull()
+
+  await activateReaderAccount(ashley)
+  expect((await getBook(sharedBook))?.userBookRating?.rating).toBe(0)
+})
+
+test("the rating migration restores cached ratings to their own accounts offline", async () => {
+  await migrateReaderAccounts(false)
+  await activateReaderAccount(ashley)
+  await sql`INSERT INTO book (uuid, server_uuid, title)
+    VALUES (${sharedBook}, ${david.serverUuid}, 'Shared book')`.execute(
+    fixture.db,
+  )
+  for (const account of [david, ashley]) {
+    await fixture.db
+      .insertInto("accountBook")
+      .values({ ...account, bookUuid: sharedBook })
+      .execute()
+    const cachedBook =
+      account === david
+        ? {
+            ...book(sharedBook),
+            userBookRating: {
+              rating: 4.5,
+              review: "Reread this",
+              dimensions: null,
+            },
+          }
+        : book(sharedBook)
+    await fixture.db
+      .updateTable("serverAccount")
+      .set({ lastListBooksResponse: JSON.stringify([cachedBook]) })
+      .where("serverUuid", "=", account.serverUuid)
+      .where("username", "=", account.username)
+      .execute()
+  }
+
+  await migrations[readerRatingMigration].up(
+    fixture.db as unknown as Kysely<unknown>,
+  )
+  expect((await getBook(sharedBook))?.userBookRating).toBeNull()
+
+  await activateReaderAccount(david)
+  expect((await getBook(sharedBook))?.userBookRating).toEqual({
+    rating: 4.5,
+    review: "Reread this",
+  })
 })
 
 test("switching accounts hides unreadable books and account state without discarding shared downloads", async () => {
