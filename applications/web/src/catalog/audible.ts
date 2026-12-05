@@ -5,7 +5,6 @@ import {
   canonicalAuthor,
   isFullEdition,
   mainTitle,
-  normalizeText,
   sameWork,
   titleWithoutSubtitle,
 } from "./normalize"
@@ -323,7 +322,6 @@ export async function findAudibleRatingEdition(book: {
 }): Promise<{ asin: string; rating: BookRating | null } | null> {
   const title = titleWithoutSubtitle(book.title)
   if (!mainTitle(title)) return null
-  const fullTitle = normalizeText(book.title)
   const language = (book.language ?? "en").toLowerCase().split("-")[0]
   let best: { asin: string; rating: BookRating | null; count: number } | null =
     null
@@ -343,12 +341,10 @@ export async function findAudibleRatingEdition(book: {
         if (best && best.count >= count) continue
         const edition = mapProduct(product)
         if (!edition) continue
-        const { work, dramatized } = edition
+        const { work } = edition
         if (
-          dramatized ||
           !isFullEdition(work) ||
           (work.language && work.language !== language) ||
-          normalizeText(work.title) !== fullTitle ||
           !sameWork(work, book)
         )
           continue

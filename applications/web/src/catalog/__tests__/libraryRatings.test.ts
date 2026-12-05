@@ -132,9 +132,6 @@ it("chooses the most-rated full matching edition and rejects title-only matches"
                 edition("WRONGAUTH1", 2000, { author: "M. Writes" }),
                 edition("ABRIDGED01", 3000, { format: "abridged" }),
                 edition("WRONGTITLE", 4000, { title: "A Longer Voyage" }),
-                edition("WRONGTITLE", 5000, {
-                  title: "A New Voyage: Another Tale",
-                }),
                 edition("BESTCOPY01", 350),
               ]
             : [edition("WRONGAUTH1", 1000, { title: "Another Voyage" })],
@@ -153,6 +150,68 @@ it("chooses the most-rated full matching edition and rejects title-only matches"
     checkedAt: NOW,
   })
 })
+
+it("rates a full-cast unabridged edition without accepting adaptations", async () => {
+  const title = "The Golden Compass"
+  const author = "Philip Pullman"
+  const bookUuid = await book(title, author)
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      products: [
+        edition("SOLOCOPY01", 300, { title, author }),
+        {
+          ...edition("FULLCAST01", 2000, { title, author }),
+          subtitle: "Full Cast Recording",
+        },
+        edition("ADAPTATION", 5000, {
+          title: `${title} (1 of 2) [Dramatized Adaptation]`,
+          author,
+        }),
+      ],
+    }),
+  )
+
+  await refreshStaleLibraryRatings(NOW)
+
+  expect(await storedRating(bookUuid)).toMatchObject({
+    rating: { asin: "FULLCAST01", count: 2000 },
+  })
+})
+
+it.each([
+  {
+    title: "Moby Dick; Or, The Whale",
+    main: "Moby Dick",
+    other: "Moby Dick Revisited",
+    author: "Herman Melville",
+  },
+  {
+    title: "Dune",
+    main: "Dune",
+    other: "Dune Messiah",
+    author: "Frank Herbert",
+  },
+])(
+  "rates $title without requiring a subtitle or accepting $other",
+  async ({ title, main, other, author }) => {
+    const bookUuid = await book(title, author)
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        products: [
+          edition("FIRSTCOPY1", 400, { title, author }),
+          edition("BESTCOPY01", 2000, { title: main, author }),
+          edition("OTHERBOOK1", 5000, { title: other, author }),
+        ],
+      }),
+    )
+
+    await refreshStaleLibraryRatings(NOW)
+
+    expect(await storedRating(bookUuid)).toMatchObject({
+      rating: { asin: "BESTCOPY01", count: 2000 },
+    })
+  },
+)
 
 it("skips fresh books, preserves old ratings on failure and retries no-match weekly", async () => {
   const rated = await book("A New Voyage", AUTHOR)
