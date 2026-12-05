@@ -14,7 +14,11 @@ import { useDownloadBookMutation } from "@/store/localApi"
 import { getRequestCard } from "@/store/requestCard"
 import { requestDetailHref } from "@/store/requestNavigation"
 import { catalogBookPickerHref } from "@/store/seriesRequests"
-import { getFeaturedSeries } from "@/store/seriesProgress"
+import {
+  nextCatalogBookAfter,
+  seriesPosition,
+  type SeriesProgress,
+} from "@/store/seriesProgress"
 
 import { SeriesRequestActions } from "./RequestEntryActions"
 import { SeriesProgressBar } from "./SeriesProgressBar"
@@ -139,34 +143,64 @@ export function SeriesBookAction({ book }: { book: BookWithRelations }) {
   )
 }
 
-export function SeriesProgressSection({ book }: { book: BookWithRelations }) {
-  const membership = getFeaturedSeries(book)
-  const allSeries = useSeriesProgress(undefined, membership !== null)
-  const series = allSeries.find((entry) => entry.uuid === membership?.uuid)
+export function SeriesProgressSection({
+  book,
+  focused,
+}: {
+  book: BookWithRelations
+  focused: boolean
+}) {
+  const allSeries = useSeriesProgress(undefined, book.series.length > 0)
+  return book.series.map((membership) => (
+    <BookSeriesMembership
+      key={membership.uuid}
+      book={book}
+      membership={membership}
+      series={allSeries.find((entry) => entry.uuid === membership.uuid)}
+      focused={focused}
+    />
+  ))
+}
+
+function BookSeriesMembership({
+  book,
+  membership,
+  series,
+  focused,
+}: {
+  book: BookWithRelations
+  membership: BookWithRelations["series"][number]
+  series: SeriesProgress | undefined
+  focused: boolean
+}) {
   const catalog = series?.catalog
-  const catalogNext = catalog?.next
+  const position = seriesPosition(book, membership.uuid, catalog?.summary)
+  const catalogNext =
+    catalog && nextCatalogBookAfter(catalog.mainRows, position)
+  const requestable =
+    catalogNext?.released && !catalogNext.book ? catalogNext.entry : undefined
   const serverUuid = book.serverUuid ?? undefined
-  const request = useCatalogBookRequest(
-    serverUuid,
-    catalogNext?.book ? undefined : catalogNext?.entry,
-    true,
-  )
+  const request = useCatalogBookRequest(serverUuid, requestable, focused)
   const requestsEnabled = useRequestsEnabled(
-    catalog && catalogNext && !catalogNext.book ? serverUuid : undefined,
+    requestable ? serverUuid : undefined,
   )
-  if (!membership) return null
   const label = bookSeriesPositionLabel(book, membership, series)
-  const announcedNext = catalog?.announced?.entry
-  const announced = seriesAnnouncementLabel(announcedNext)
+  const announcement = catalog?.announced?.entry
+  const announced =
+    announcement !== catalogNext?.entry &&
+    announcement &&
+    position !== null &&
+    announcement.position > position
+      ? seriesAnnouncementLabel(announcement)
+      : null
   const showLegacyNext =
     !catalog &&
     (book.status?.name === "Read" ||
       (membership.position !== null &&
         membership.position === series?.furthestRead))
   const next = showLegacyNext ? series?.next : null
-  const catalogChoice = catalogNext?.entry ?? announcedNext
-  const nextLabel = catalogChoice
-    ? seriesNextLabel(catalogChoice, catalogNext?.book?.title)
+  const nextLabel = catalogNext
+    ? seriesNextLabel(catalogNext.entry, catalogNext.book?.title)
     : next
       ? `Next in series: ${next.title}`
       : null
@@ -191,7 +225,8 @@ export function SeriesProgressSection({ book }: { book: BookWithRelations }) {
       )}
       {catalog && series && (
         <SeriesProgressBar
-          rows={catalog.rows}
+          rows={catalog.mainRows}
+          currentPosition={position}
           progressLabel={seriesCardLabel(series)}
         />
       )}
@@ -204,25 +239,27 @@ export function SeriesProgressSection({ book }: { book: BookWithRelations }) {
               <Text>Requested · {getRequestCard(request).status}</Text>
             </Button>
           </Link>
-        ) : catalog && catalogNext && serverUuid && requestsEnabled ? (
+        ) : catalog && requestable && serverUuid && requestsEnabled ? (
           <Link
             href={catalogBookPickerHref(
               serverUuid,
               catalog.summary.uuid,
-              catalogNext.entry,
+              requestable,
             )}
             asChild
           >
             <Button
               size="sm"
-              accessibilityLabel={`Get ${catalogNext.entry.work.title}`}
+              accessibilityLabel={`Get ${requestable.work.title}`}
             >
               <Text>Get</Text>
             </Button>
           </Link>
-        ) : !catalogNext && announcedNext?.releaseDate ? (
+        ) : catalogNext &&
+          !catalogNext.released &&
+          catalogNext.entry.releaseDate ? (
           <Text className="text-muted-foreground text-sm">
-            Out {formatSeriesReleaseDate(announcedNext.releaseDate)}
+            Out {formatSeriesReleaseDate(catalogNext.entry.releaseDate)}
           </Text>
         ) : catalogNext ? (
           <Text className="text-muted-foreground text-sm">

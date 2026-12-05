@@ -124,7 +124,7 @@ export function SeriesRequestControls({
       : needsShelf
         ? "Choose a shelf before requesting books."
         : !positions.length
-          ? "No released books left to request."
+          ? "Every released book is on your shelf or requested."
           : checkingCatalog
             ? "Checking which books are missing…"
             : !catalogCurrent
@@ -133,17 +133,19 @@ export function SeriesRequestControls({
   return (
     <View className="gap-3">
       <View className="items-start gap-1">
-        <Button
-          size="flex"
-          disabled={requesting || disabledReason !== null}
-          onPress={requestMissing}
-        >
-          <Text>
-            {requesting
-              ? "Requesting books…"
-              : `Get all ${positions.length} missing`}
-          </Text>
-        </Button>
+        {(positions.length > 0 || requesting) && (
+          <Button
+            size="flex"
+            disabled={requesting || disabledReason !== null}
+            onPress={requestMissing}
+          >
+            <Text>
+              {requesting
+                ? "Requesting books…"
+                : `Get all ${positions.length} missing`}
+            </Text>
+          </Button>
+        )}
         {disabledReason && (
           <Text className="text-muted-foreground text-sm">
             {disabledReason}

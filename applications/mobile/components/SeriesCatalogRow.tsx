@@ -20,11 +20,12 @@ export type SeriesPageBook = {
   book: BookWithRelations | undefined
   entry: SeriesSummaryBook | undefined
   released?: boolean
+  prequel?: boolean
   requestUuid?: UUID | null | undefined
 }
 
 export function SeriesCatalogRow({
-  item: { position, book, entry, released, requestUuid },
+  item: { position, book, entry, released, requestUuid, prequel },
   seriesUuid,
   serverUuid,
   requestsEnabled,
@@ -32,7 +33,6 @@ export function SeriesCatalogRow({
   bookAction,
   next,
   featured = false,
-  behind = false,
 }: {
   item: SeriesPageBook
   seriesUuid: UUID
@@ -42,7 +42,6 @@ export function SeriesCatalogRow({
   bookAction?: ReactNode
   next: boolean
   featured?: boolean
-  behind?: boolean
 }) {
   // The reader's own copy keeps its own title; the catalog names the others.
   const title = book?.title ?? entry?.work.title
@@ -72,7 +71,10 @@ export function SeriesCatalogRow({
     state = "Not in your library"
   }
 
-  const number = position === null ? "Unnumbered" : `#${position}`
+  const number =
+    position === null
+      ? "Unnumbered"
+      : `#${position}${prequel ? " · Prequel" : ""}`
   const content = (
     <>
       {book ? (
@@ -124,7 +126,6 @@ export function SeriesCatalogRow({
       className={cn(
         "border-border overflow-hidden rounded-lg border",
         next && "border-primary bg-primary/5",
-        behind && "opacity-60",
       )}
     >
       {href ? (

@@ -44,3 +44,15 @@ test("long series preserve proportions and holes rather than merging equal state
     { tone: "announced", count: 2 },
   ])
 })
+
+test("the current book keeps its own accented segment within a long run of read books", () => {
+  const rows = Array.from({ length: 52 }, () => read)
+  expect(getSeriesProgressBar(rows, 14)).toEqual({
+    compact: true,
+    runs: [
+      { tone: "read", count: 14 },
+      { tone: "read", count: 1, current: true },
+      { tone: "read", count: 37 },
+    ],
+  })
+})

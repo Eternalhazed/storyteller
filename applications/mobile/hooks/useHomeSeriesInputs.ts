@@ -1,10 +1,6 @@
 import { useCallback, useMemo } from "react"
 
-import {
-  seriesCardLabel,
-  seriesCoverLabel,
-  seriesNextLabel,
-} from "@/components/seriesLabel"
+import { seriesCardLabel, seriesCoverLabel } from "@/components/seriesLabel"
 import { type BookWithRelations } from "@/database/books"
 import { type UUID } from "@/uuid"
 import { type HomeCatalogItem } from "@/store/homeSections"
@@ -31,7 +27,8 @@ export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
                 return [
                   {
                     bookUuid: next.book.uuid,
-                    reason: seriesNextLabel(next.entry, next.book.title),
+                    // The card already names the book and "Book 3 of 24".
+                    reason: `Next in ${series.name}`,
                   },
                 ]
               }
@@ -70,7 +67,9 @@ export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
       progress
         .filter((series) => series.state === "notStarted")
         .flatMap((series) => {
-          const first = series.books[0]
+          const first = series.catalog
+            ? series.catalog.mainRows.find(({ book }) => !!book)?.book
+            : series.books[0]
           return first ? [{ series, first }] : []
         })
         // The newest additions are usually the ones picked to start next.

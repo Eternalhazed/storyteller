@@ -6,7 +6,12 @@ import { type BookWithRelations } from "@/database/books"
 import { useListBooksQuery } from "@/store/localApi"
 import { requestDetailHref } from "@/store/requestNavigation"
 import { catalogBookPickerHref } from "@/store/seriesRequests"
-import { getFeaturedSeries, nextInSeriesAfter } from "@/store/seriesProgress"
+import {
+  getFeaturedSeries,
+  nextCatalogBookAfterFinish,
+  nextInSeriesAfter,
+  seriesPosition,
+} from "@/store/seriesProgress"
 import { type UUID } from "@/uuid"
 
 import { useRequestsEnabled } from "./useBookRequests"
@@ -28,16 +33,23 @@ export function useNextAfterFinish(bookUuid: UUID, enabled: boolean) {
   const { data: books = EMPTY_BOOKS } = useListBooksQuery()
   const { bookUuids: shortlist } = useShortlist()
   const progress = useSeriesProgress(books, enabled)
-  const { book, membership, catalog } = useMemo(() => {
+  const { book, membership, catalog, upcoming } = useMemo(() => {
     if (!enabled) return {}
     const book = books.find((entry) => entry.uuid === bookUuid)
     const membership = book && getFeaturedSeries(book)
     const catalog = progress.find(
       (series) => series.uuid === membership?.uuid,
     )?.catalog
-    return { book, membership, catalog }
+    // The book after this one, even when a later book is already started.
+    const upcoming =
+      book && membership && catalog
+        ? nextCatalogBookAfterFinish(
+            catalog.mainRows,
+            seriesPosition(book, membership.uuid, catalog.summary),
+          )
+        : undefined
+    return { book, membership, catalog, upcoming }
   }, [books, bookUuid, enabled, progress])
-  const upcoming = catalog?.next
   const getEntry = enabled && !upcoming?.book ? upcoming?.entry : undefined
   const serverUuid = getEntry ? book?.serverUuid : undefined
   const requestsEnabled = useRequestsEnabled(serverUuid)

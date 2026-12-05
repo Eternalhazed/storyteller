@@ -81,7 +81,7 @@ export default function SeriesScreen() {
     )
   const catalog = series?.catalog
   const announced = seriesAnnouncementLabel(catalog?.announced?.entry)
-  const { rows, next, missing } = useMemo(() => {
+  const { rows, next, requestedPositions } = useMemo(() => {
     const seen = new Set<BookWithRelations>()
     const requests = new Map(
       currentData?.status === "found"
@@ -93,7 +93,6 @@ export default function SeriesScreen() {
     )
     let next: SeriesPageBook | undefined
     const rows: SeriesPageBook[] = []
-    const missing: number[] = []
     for (const row of catalog?.rows ?? []) {
       const { book, entry, released } = row
       const item = {
@@ -101,11 +100,11 @@ export default function SeriesScreen() {
         entry,
         released,
         position: entry.position,
+        prequel: row.prequel,
         requestUuid: requests.get(entry.position),
       }
       if (book) seen.add(book)
       if (row === catalog?.next) next = item
-      if (released && !book && !item.requestUuid) missing.push(entry.position)
       rows.push(item)
     }
     for (const book of series?.books ?? []) {
@@ -118,8 +117,11 @@ export default function SeriesScreen() {
       if (!catalog && book === series?.next) next = row
       rows.push(row)
     }
-    return { rows, next, missing }
+    return { rows, next, requestedPositions: requests }
   }, [catalog, currentData, series, uuid])
+  const missing =
+    series?.missing.filter((position) => !requestedPositions.get(position)) ??
+    []
 
   async function markEarlierBooks() {
     if (!readStatus || marking) return
@@ -181,7 +183,7 @@ export default function SeriesScreen() {
             )}
             {catalog && (
               <>
-                <SeriesProgressBar rows={catalog.rows} />
+                <SeriesProgressBar rows={catalog.mainRows} />
                 <SeriesRequestControls
                   key={`${serverUuid ?? ""}:${username ?? ""}:${uuid}`}
                   account={account}
@@ -236,7 +238,7 @@ export default function SeriesScreen() {
                 <Text className="text-muted-foreground text-sm">
                   {series.behind.length} earlier{" "}
                   {series.behind.length === 1 ? "book is" : "books are"} not
-                  marked read. They do not affect what is next.
+                  marked read.
                 </Text>
                 <Button
                   variant="outline"
@@ -274,7 +276,6 @@ export default function SeriesScreen() {
             serverUuid={serverUuid}
             requestsEnabled={requestsEnabled}
             next={next === item}
-            behind={!!item.book && !!series?.behind.includes(item.book)}
           />
         )}
       />

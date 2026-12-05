@@ -33,11 +33,13 @@ export type CatalogSeriesRow<Book> = {
   book: Book | undefined
   released: boolean
   rank: ReadingRank | undefined
+  prequel: boolean
 }
 
 type CatalogProgress<Book> = {
   summary: SeriesSummary
   rows: CatalogSeriesRow<Book>[]
+  mainRows: CatalogSeriesRow<Book>[]
   next: CatalogSeriesRow<Book> | undefined
   announced: CatalogSeriesRow<Book> | undefined
   furthestReading: number | null
@@ -102,6 +104,32 @@ function readingRank(book: SeriesProgressBook): ReadingRank {
     : 0
 }
 
+/** Book details look forward from the displayed book, not from the reader's series progress. */
+export function nextCatalogBookAfter<Book>(
+  rows: readonly CatalogSeriesRow<Book>[],
+  position: number | null,
+) {
+  if (position === null) return undefined
+  return rows.find((row) => row.entry.position > position && row.rank !== 2)
+}
+
+/**
+ * After finishing a book, offer the one right after it, even when a later book
+ * is already started; unlike book details, only a book that is out or owned.
+ */
+export function nextCatalogBookAfterFinish<Book>(
+  rows: readonly CatalogSeriesRow<Book>[],
+  position: number | null,
+) {
+  if (position === null) return undefined
+  return rows.find(
+    (row) =>
+      row.entry.position > position &&
+      row.rank !== 2 &&
+      (row.released || row.book !== undefined),
+  )
+}
+
 function catalogProgress<Book extends SeriesProgressBook>(
   entries: readonly { book: Book; position: number | null }[],
   summary: SeriesSummary,
@@ -133,46 +161,59 @@ function catalogProgress<Book extends SeriesProgressBook>(
   let releasedOwned = 0
   let releasedRead = 0
   let announced: CatalogSeriesRow<Book> | undefined
-  const rows = summary.books.map((entry, index) => {
+  const hasMainSequence = summary.books.some(({ position }) => position >= 1)
+  const rows = summary.books.map((entry) => {
     const copy = byPosition.get(entry.position)
     const released =
       entry.released ||
       (today !== undefined &&
         entry.releaseDate !== null &&
         entry.releaseDate <= today)
-    const row = { entry, book: copy?.book, released, rank: copy?.rank }
-    if (copy?.rank === 2) furthestRead = entry.position
-    if (copy?.rank === 1) furthestReading = entry.position
-    if (copy?.rank) after = index
+    return {
+      entry,
+      book: copy?.book,
+      released,
+      rank: copy?.rank,
+      prequel: hasMainSequence && entry.position < 1,
+    }
+  })
+  const mainRows = rows.some(({ prequel }) => prequel)
+    ? rows.filter(({ prequel }) => !prequel)
+    : rows
+  for (const [index, row] of mainRows.entries()) {
+    const { entry, released, rank } = row
+    if (rank === 2) furthestRead = entry.position
+    if (rank === 1) furthestReading = entry.position
+    if (rank) after = index
     if (released) {
       releasedCount++
-      if (copy) releasedOwned++
-      if (copy?.rank === 2) releasedRead++
+      if (rank !== undefined) releasedOwned++
+      if (rank === 2) releasedRead++
     } else if (
-      !copy &&
+      rank === undefined &&
       entry.releaseDate &&
       (!announced || entry.releaseDate < announced.entry.releaseDate!)
     ) {
       announced = row
     }
-    return row
-  })
+  }
 
   let next: CatalogSeriesRow<Book> | undefined
   let remaining = 0
-  for (let index = after + 1; index < rows.length; index++) {
-    const row = rows[index]!
+  for (let index = after + 1; index < mainRows.length; index++) {
+    const row = mainRows[index]!
     if (row.released || row.book) {
       next ??= row
       remaining++
     }
   }
-  const behind = rows
-    .slice(0, after)
-    .flatMap(({ book }) => (book && book.status?.name !== "Read" ? [book] : []))
-  const ahead = rows
-    .slice(after + 1)
-    .flatMap(({ book }) => (book ? [book] : []))
+  const behind: Book[] = []
+  const ahead: Book[] = []
+  for (const [index, { book, rank }] of mainRows.entries()) {
+    if (!book || rank === 2) continue
+    if (index < after) behind.push(book)
+    else if (index > after) ahead.push(book)
+  }
   return {
     furthestRead,
     ahead,
@@ -180,6 +221,7 @@ function catalogProgress<Book extends SeriesProgressBook>(
     catalog: {
       summary,
       rows,
+      mainRows,
       next,
       announced,
       furthestReading,
@@ -252,7 +294,7 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
         ahead,
         behind,
         next: catalog.next?.book ?? null,
-        missing: catalog.rows.flatMap(({ entry, book, released }) =>
+        missing: catalog.mainRows.flatMap(({ entry, book, released }) =>
           released && !book ? [entry.position] : [],
         ),
         nextMissing:
@@ -271,6 +313,7 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
     }
 
     let furthestRead: number | null = null
+    let furthestStarted: number | null = null
     let started = false
     let lastActivity = 0
     let highestInteger = 0
@@ -286,6 +329,9 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
       if (rank === 2 && (furthestRead === null || position > furthestRead)) {
         furthestRead = position
       }
+      if (rank && (furthestStarted === null || position > furthestStarted)) {
+        furthestStarted = position
+      }
     }
 
     const ahead: Book[] = []
@@ -293,7 +339,8 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
     for (const { book, position } of entries) {
       if (position === null || book.status?.name === "Read") continue
       if (furthestRead === null || position > furthestRead) ahead.push(book)
-      else if (position < furthestRead) behind.push(book)
+      if (furthestStarted !== null && position < furthestStarted)
+        behind.push(book)
     }
 
     const missing: number[] = []

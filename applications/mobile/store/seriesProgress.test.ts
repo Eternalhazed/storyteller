@@ -18,6 +18,8 @@ import {
   getFeaturedSeries,
   getSeriesProgress,
   getSeriesProgressByUuid,
+  nextCatalogBookAfter,
+  nextCatalogBookAfterFinish,
   nextInSeriesAfter,
   seriesPosition,
   type SeriesMembership,
@@ -75,7 +77,7 @@ test("Sharpe uses the furthest finished volume, not the earliest unfinished volu
   )
   assert.deepEqual(
     series.behind.map((entry) => entry.series[0]!.position),
-    [3, 7, 8, 9, 13, 17],
+    [3, 7, 8, 9, 13, 17, 20, 21],
   )
   assert.equal(series.next?.uuid, "sharpe-20")
   assert.deepEqual(series.missing, [1, 2, 4, 5])
@@ -407,4 +409,110 @@ test("unchecked and unlisted series keep local progression without borrowing ano
   )
   assert.equal(unchecked?.catalog, undefined)
   assert.equal(unchecked?.next?.uuid, first.uuid)
+})
+
+test("a later prequel remains in the listing but does not count or displace the first book", () => {
+  const first = copy(10)
+  const entries = [0, 1, 2, 3].map((position) => catalogBook(position))
+  const summaries = snapshot(entries, { [first.uuid]: 1 })
+  const [series] = getSeriesProgress([first], summaries, "2027-10-09")
+  assert.ok(series?.catalog)
+  assert.equal(seriesCoverLabel(first, [series]), "Book 1 of 3")
+  assert.equal(
+    seriesCardLabel(series),
+    "Read 0 of 3 · 1 on your shelf · 2 not in your library",
+  )
+  assert.equal(series.catalog.next?.entry.position, 1)
+  assert.deepEqual(series.behind, [])
+  assert.deepEqual(series.missing, [2, 3])
+  assert.deepEqual(
+    series.catalog.mainRows.map(({ entry }) => entry.position),
+    [1, 2, 3],
+  )
+  assert.equal(series.catalog.rows[0]?.entry.position, 0)
+  assert.equal(series.catalog.rows[0]?.prequel, true)
+
+  const prequel = copy(0, "Read")
+  const [readPrequel] = getSeriesProgress([first, prequel], summaries)
+  assert.ok(readPrequel?.catalog)
+  assert.equal(readPrequel.state, "notStarted")
+  assert.equal(readPrequel.catalog.next?.book, first)
+  assert.equal(seriesCoverLabel(prequel, [readPrequel]), "#0 · Prequel")
+})
+
+test("position zero behaves like a normal book when no main sequence exists", () => {
+  const only = copy(0)
+  const [series] = getSeriesProgress([only], snapshot([catalogBook(0)], {}))
+  assert.ok(series?.catalog)
+  assert.equal(series.catalog.next?.book, only)
+  assert.equal(series.catalog.rows[0]?.prequel, false)
+  assert.equal(series.catalog.releasedCount, 1)
+  assert.equal(seriesCoverLabel(only, [series]), "Book 0 of 1")
+})
+
+test("book details skip read volumes but find the next unread volume before the series anchor", () => {
+  const first = copy(10)
+  const second = copy(2, "Read")
+  const fifth = copy(5, "Reading")
+  const summaries = snapshot(
+    [
+      catalogBook(1),
+      catalogBook(2),
+      catalogBook(3, "2027-10-12"),
+      catalogBook(4),
+      catalogBook(5),
+      catalogBook(6),
+    ],
+    { [first.uuid]: 1 },
+  )
+  const [series] = getSeriesProgress(
+    [first, second, fifth],
+    summaries,
+    "2027-10-09",
+  )
+  assert.ok(series?.catalog)
+  assert.equal(series.catalog.next?.entry.position, 6)
+  const position = seriesPosition(first, seriesUuid, series.catalog.summary)
+  const next = nextCatalogBookAfter(series.catalog.mainRows, position)
+  assert.equal(next?.entry.position, 3)
+  assert.equal(next?.released, false)
+  assert.deepEqual(series.behind, [first])
+  assert.equal(nextCatalogBookAfter(series.catalog.mainRows, 6), undefined)
+})
+
+test("finishing a book offers the released book right after it, not the series-wide next", () => {
+  const first = copy(10, "Reading")
+  const second = copy(2, "Read")
+  const fifth = copy(5, "Reading")
+  const summaries = snapshot(
+    [
+      catalogBook(1),
+      catalogBook(2),
+      catalogBook(3, "2027-10-12"),
+      catalogBook(4),
+      catalogBook(5),
+      catalogBook(6),
+    ],
+    { [first.uuid]: 1 },
+  )
+  const [series] = getSeriesProgress(
+    [first, second, fifth],
+    summaries,
+    "2027-10-09",
+  )
+  assert.ok(series?.catalog)
+  assert.equal(series.catalog.next?.entry.position, 6)
+  const position = seriesPosition(first, seriesUuid, series.catalog.summary)
+  // #2 is read and #3 is not out yet; #5 is already started but comes later.
+  const next = nextCatalogBookAfterFinish(series.catalog.mainRows, position)
+  assert.equal(next?.entry.position, 4)
+  assert.equal(next?.book, undefined)
+  assert.equal(
+    nextCatalogBookAfterFinish(series.catalog.mainRows, 4)?.book,
+    fifth,
+  )
+  assert.equal(
+    nextCatalogBookAfterFinish(series.catalog.mainRows, null),
+    undefined,
+  )
 })

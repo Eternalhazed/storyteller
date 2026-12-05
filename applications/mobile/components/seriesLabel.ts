@@ -33,10 +33,17 @@ export function bookSeriesPositionLabel<Book extends SeriesProgressBook>(
     series?.catalog?.summary,
   )
   const bookNumber = position === null ? null : `Book ${position}`
-  if (series?.catalog)
+  if (series?.catalog) {
+    if (
+      series.catalog.rows.some(
+        (row) => row.prequel && row.entry.position === position,
+      )
+    )
+      return `#${position} · Prequel`
     return bookNumber
       ? `${bookNumber} of ${series.catalog.releasedCount}`
       : null
+  }
   return series
     ? [bookNumber, `${series.owned} on your shelf`].filter(Boolean).join(" · ")
     : bookNumber

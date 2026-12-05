@@ -13,18 +13,23 @@ export function getSeriesProgressBar(
     CatalogSeriesRow<SeriesProgressBook>,
     "released" | "rank"
   >[],
+  currentIndex = -1,
 ) {
   const compact = rows.length > MAX_SEGMENTS
-  const runs: { tone: Tone; count: number }[] = []
-  for (const { rank, released } of rows) {
+  const runs: { tone: Tone; count: number; current?: true }[] = []
+  for (const [index, { rank, released }] of rows.entries()) {
     const tone =
       rank === undefined
         ? released
           ? "missing"
           : "announced"
         : COPY_TONES[rank]
+    if (index === currentIndex) {
+      runs.push({ tone, count: 1, current: true })
+      continue
+    }
     const last = runs.at(-1)
-    if (compact && last?.tone === tone) last.count++
+    if (compact && last?.tone === tone && !last.current) last.count++
     else runs.push({ tone, count: 1 })
   }
   return { compact, runs }

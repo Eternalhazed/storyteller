@@ -1,12 +1,6 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { Link, useLocalSearchParams, useRouter } from "expo-router"
-import {
-  ChevronLeft,
-  ChevronRight,
-  LibraryBig,
-  LibrarySquare,
-  Tag,
-} from "lucide-react-native"
+import { ChevronLeft, ChevronRight, LibraryBig, Tag } from "lucide-react-native"
 import { Fragment, memo, useState } from "react"
 import { RefreshControl, ScrollView, View } from "react-native"
 
@@ -476,43 +470,10 @@ export default function BookDetailsScreen() {
                 )}
               </Stack>
             </View>
-            {!!book.series.length && (
-              <>
-                <Group className="mb-2 flex-row items-center gap-1">
-                  <Icon
-                    as={LibrarySquare}
-                    size={16}
-                    className="text-muted-foreground"
-                  />
-                  <Text className="text-muted-foreground text-sm">Series</Text>
-                </Group>
-                <Group className="flex-stretch mb-4 flex-wrap">
-                  {book.series.map((series) => (
-                    <Link
-                      href={{
-                        pathname: "/series/[uuid]",
-                        params: { uuid: series.uuid },
-                      }}
-                      key={series.uuid}
-                      asChild
-                      className="w-full justify-start"
-                    >
-                      <Button
-                        accessibilityLabel={`Open series ${series.name}, book ${series.position}`}
-                        variant="link"
-                        className="y-0 mt-[-5px] flex flex-row items-center gap-1 px-0"
-                      >
-                        <Text className="text-primary">{series.name}</Text>
-                        <Text className="text-muted-foreground font-normal">
-                          #{series.position}
-                        </Text>
-                      </Button>
-                    </Link>
-                  ))}
-                </Group>
-              </>
-            )}
-            <SeriesProgressSection book={book} />
+            <SeriesProgressSection
+              book={book}
+              focused={focused && isForeground}
+            />
             {!!book.tags.length && (
               <>
                 <Group className="mb-2 flex-row items-center gap-1">
