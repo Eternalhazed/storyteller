@@ -43,6 +43,13 @@ something arrived, not what. A notification that never arrives loses nothing:
 the Home card shows the same state. Like the adapter secret, the key file must
 be readable by the server's user.
 
+Every notification is also kept for a week for the reader it was sent to. An
+install that cannot use Google push, such as a tablet without working Google
+Play services, checks for them about every 15 minutes and whenever the app
+opens, and shows them itself. In the app, **Settings → Notifications** says
+which way this device gets notifications and sends a test notification to this
+device only.
+
 ## What happens to a request
 
 - The ebook and the audiobook are tracked separately, so a ready ebook can be
@@ -59,7 +66,9 @@ be readable by the server's user.
   another version.
 - A download with no new data for 30 minutes is marked stalled. It is never
   removed; the reader can pick another version and the stalled one still
-  finishes if a seeder comes back.
+  finishes if a seeder comes back. A reader can also let the server switch a
+  stalled download to an equally good version by itself (same narrator,
+  unabridged when the first one was), at most twice per format.
 - An audiobook copy counts as delivered only when it has as many tracks, and
   plays for as long, as the download. Tracks in disc sub-folders keep their
   folders.
@@ -67,9 +76,29 @@ be readable by the server's user.
   instead: no second download, import or sync. Reading progress, statuses and
   highlights stay per reader.
 - The household can add at most 10 new downloads a day. A download that is
-  already present costs nothing. Both halves of a pair are counted together.
+  already present costs nothing. Both halves of a pair are counted together. A
+  request beyond the limit waits ("waiting for a download slot") and starts by
+  itself, in order, when a slot frees.
 - Once both formats are in, the narration sync starts. When it is done, the
   request leaves the Home card; its history stays on the Requests screen.
+
+## Series
+
+The server looks up each series in the catalog once a day and keeps its main
+sequence, so the app can show "Book 3 of 24", what comes next and when an
+announced book is out, without a lookup per screen. Libraries and catalogs can
+number a series differently; the catalog's numbering is what the app shows and
+what requests use.
+
+- **Get all missing** on a series page requests every released book of the
+  series that is not on the reader's shelf or already requested, choosing each
+  book's recommended versions the way the picker does. A book with no acceptable
+  version waits for the reader's pick.
+- **Keep the next book ready** (per reader and series, off by default): when the
+  reader starts a book, the next one is requested if they don't have it. It
+  never gets more than one book ahead.
+- **Get new releases automatically** (per reader and series, off by default):
+  when an announced book comes out, it is requested.
 
 ## Syncing narration automatically
 
@@ -140,9 +169,9 @@ as verified. `language` is a BCP 47 tag.
 - `add`: save the download into `folder` under your download root; `folder` is
   `<source>/<infohash>`. Adding one that is already present answers its infohash
   with `alreadyPresent: true`. Never remove or pause anything. Storyteller calls
-  `add` again for a download it finds paused, so an `add` cut short (for
-  example one that adds paused before finishing its setup) should finish the
-  setup and resume when repeated.
+  `add` again for a download it finds paused, so an `add` cut short (for example
+  one that adds paused before finishing its setup) should finish the setup and
+  resume when repeated.
 - `status`: one entry per torrent you have, leaving out unknown hashes:
 
   ```json
