@@ -63,6 +63,8 @@ import java.io.File
 
 data class Highlight(val id: String, @ColorInt val color: Int, val locator: Locator)
 
+data class EpubBookmark(val id: String, val locator: Locator)
+
 data class CustomFont(val uri: String, val name: String, val type: String)
 
 data class Props(
@@ -70,7 +72,7 @@ data class Props(
     var locator: Locator?,
     var isPlaying: Boolean?,
     var highlights: List<Highlight>?,
-    var bookmarks: List<Locator>?,
+    var bookmarks: List<EpubBookmark>?,
     var readaloudColor: Int?,
     var readaloudDecoratorStyle: String?,
     var customFonts: List<CustomFont>?,
@@ -96,7 +98,7 @@ data class FinalizedProps(
     var locator: Locator?,
     var isPlaying: Boolean,
     var highlights: List<Highlight>,
-    var bookmarks: List<Locator>,
+    val bookmarks: List<EpubBookmark>,
     var readaloudColor: Int,
     var readaloudDecoratorStyle: String,
     var customFonts: List<CustomFont>,
@@ -122,6 +124,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     DecorableNavigator.Listener, HyperlinkNavigator.Listener {
 
     companion object {
+        @Volatile
         var current: EpubView? = null
 
         // Share of the reader width on each side that turns pages. Readium's
@@ -235,7 +238,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     val onReaderMovement by EventDispatcher()
     val onNarrationFollowChange by EventDispatcher()
     val onMiddleTouch by EventDispatcher()
-    val onBookmarksActivate by EventDispatcher()
+    val onBookmarkPageChanged by EventDispatcher()
     val onDoubleTouch by EventDispatcher()
     val onSelection by EventDispatcher()
     val onHighlightTap by EventDispatcher()
@@ -264,6 +267,12 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     // text; returning to this element keeps the reader's place.
     private var readingAnchor: Locator? = null
     private var resizeRestoreJob: Job? = null
+    private var bookmarkPageJob: Job? = null
+    // Keep the same text anchor through consecutive rotations. The first
+    // visible word on the resized page can be earlier than the original one.
+    private var detachedResizeAnchor: Locator? = null
+    private var detachedResizePending = false
+    private var viewportLayoutRevision = 0L
     private var narrationLocator: Locator? = null
     private var readerScrollInProgress = false
     private var narrationDetached = false
@@ -421,6 +430,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private fun armReaderMovement() {
         if (props?.narrationEnabled != true) return
         if (resizeRestoreJob?.isActive == true) {
+            detachedResizePending = false
             resizeRestoreJob?.cancel()
             resizeRestoreJob = null
         }
@@ -459,6 +469,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             (touchInProgress || SystemClock.uptimeMillis() < readerMovementUntil)
 
     private fun readerMoved(locator: Locator) {
+        detachedResizeAnchor = null
+        detachedResizePending = false
         if (!narrationDetached && props?.isPlaying == true) {
             narrationDetached = true
             cancelNarrationMovement()
@@ -489,24 +501,16 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             props?.narrationNavigationHeld != true &&
             referenceNavigationJob?.isActive != true && resizeRestoreJob?.isActive != true
 
-    private fun liveNarrationLocator(): Locator? {
-        val player = player ?: return null
-        if (player.getCurrentTrack()?.bookUuid != props?.bookUuid) return null
-        val clip = player.getCurrentClip() ?: return narrationLocator
-        val href = Url.fromEpubHref(clip.textResource) ?: return null
-        return narrationLocator?.takeIf {
-            it.href == href && it.locations.fragments.firstOrNull() == clip.fragmentId
-        } ?: Locator(href, MediaType.XHTML, locations = Locator.Locations(fragments = listOf(clip.fragmentId)))
-    }
+    private fun liveNarration(): NarrationSnapshot? =
+        player?.narrationSnapshot?.takeIf { it.bookUuid == props?.bookUuid }
 
-    fun narrationChanged(locator: Locator) {
-        if (props?.narrationEnabled != true) return
-        val live = liveNarrationLocator() ?: return
-        if (!isSameLocatorPosition(live, locator)) return
+    fun narrationChanged() {
+        if (current !== this || props?.narrationEnabled != true) return
+        val locator = liveNarration()?.locator
         val changed = !isSameLocatorPosition(narrationLocator, locator)
         narrationLocator = locator
         if (props?.isPlaying == true && changed) {
-            applyReadaloudDecoration(locator)
+            if (locator == null) clearReadaloudDecoration() else applyReadaloudDecoration(locator)
             player?.cancelScheduledClipEvent()
             pageCrossingJob?.cancel()
         }
@@ -565,6 +569,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (props?.narrationEnabled != true) return
         if (props?.isPlaying != true && !narrationDetached && !needsVisibilityCheck) return
         narrationNeedsUpdate = true
+        if (detachedResizePending) {
+            restoreDetachedViewport()
+            return
+        }
         if (narrationIsProtected()) return
         if (props?.narrationNavigationHeld == true && props?.isPlaying != true) {
             finishNarrationProtection()
@@ -576,23 +584,25 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             resizeRestoreJob?.isActive == true || !firstPageLoaded.isCompleted
         ) return
         val nav = navigator ?: return
-        val locator = liveNarrationLocator()
-        if (locator == null) {
+        val narration = liveNarration()
+        if (narration == null) {
             finishNarrationProtection()
             return
         }
+        val locator = narration.locator
         val scope = activity?.lifecycleScope ?: return
         narrationFollowJob?.cancel()
         narrationFollowJob = scope.launch {
             val relation = narrationViewportRelation(nav, locator)
             val visible = relation == "visible"
-            if (!isActive || navigator !== nav) return@launch
+            if (!isActive || navigator !== nav || liveNarration() !== narration) return@launch
             narrationNeedsUpdate = false
             val wasDetached = narrationDetached
             val checkingProtection = needsVisibilityCheck
             needsVisibilityCheck = false
             if (wasDetached || checkingProtection) {
                 narrationDetached = !visible
+                if (!narrationDetached) detachedResizeAnchor = null
                 val direction = relation.takeUnless { visible }
                 if (checkingProtection || narrationDetached != wasDetached || direction != narrationDirection) {
                     narrationDirection = direction
@@ -617,7 +627,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 beginProgrammaticMove()
                 scrollFragmentIntoView(locator)
             } else if (props?.scrollMode == false) {
-                schedulePagedClipChanged(locator)
+                schedulePagedClipChanged(narration)
             }
         }
     }
@@ -651,7 +661,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             currentLocator: Locator,
             progression: Double
         ): Boolean?
-        suspend fun findOnPage(view: EpubView, locator: Locator)
     }
 
     private object PagedLayoutBehavior : EpubLayoutBehavior {
@@ -695,10 +704,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             currentLocator: Locator,
             progression: Double
         ): Boolean? = view.isPagedProgressionVisible(currentLocator, progression)
-
-        override suspend fun findOnPage(view: EpubView, locator: Locator) {
-            view.findOnPageInPagedLayout(locator)
-        }
     }
 
     private object ScrollLayoutBehavior : EpubLayoutBehavior {
@@ -764,10 +769,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             currentLocator: Locator,
             progression: Double
         ): Boolean? = view.isScrollProgressionVisible(progression)
-
-        override suspend fun findOnPage(view: EpubView, locator: Locator) {
-            view.findOnPageInScrollLayout(locator)
-        }
     }
 
     private fun layoutBehavior(props: FinalizedProps? = this.props): EpubLayoutBehavior =
@@ -920,7 +921,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             if (playbackStarted || finalProps.readaloudColor != oldProps?.readaloudColor ||
                 finalProps.readaloudDecoratorStyle != oldProps?.readaloudDecoratorStyle
             ) {
-                val live = liveNarrationLocator()
+                val live = liveNarration()?.locator
                 if (live != null) {
                     narrationLocator = live
                     applyReadaloudDecoration(live)
@@ -934,13 +935,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             decorateHighlights()
         }
 
-        if (finalProps.bookmarks != oldProps?.bookmarks) {
-            // Measure against the page on screen, which differs from the saved
-            // position while a jump is previewed.
-            val onScreen = navigator?.currentLocator?.value ?: finalProps.locator
-            if (onScreen != null) {
-                activity?.lifecycleScope?.launch { findOnPage(onScreen) }
-            }
+        if (finalProps.bookmarks != oldProps?.bookmarks || scrollModeChanged) {
+            updateBookmarkPage()
         }
 
         if (playbackStarted || resumedNarration || scrollModeChanged ||
@@ -1037,6 +1033,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         readingAnchor = null
         resizeRestoreJob?.cancel()
         resizeRestoreJob = null
+        bookmarkPageJob?.cancel()
+        bookmarkPageJob = null
+        detachedResizeAnchor = null
+        detachedResizePending = false
         locationEmitter?.cancel()
         locationEmitter = null
 
@@ -1073,10 +1073,15 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private suspend fun emitCurrentLocator() {
-        val currentLocator = navigator!!.currentLocator.value
+        val nav = navigator ?: return
+        val layoutRevision = viewportLayoutRevision
+        val currentLocator = nav.currentLocator.value
         val propLocator = props?.locator
-        val isPropLocatorOnPage = propLocator?.locations?.fragments?.firstOrNull()?.let {
-            val result = navigator?.evaluateJavascript(
+        val positionInResource = propLocator?.takeIf {
+            it.href.removeFragment().isEquivalent(currentLocator.href.removeFragment())
+        }
+        val isPropLocatorOnPage = positionInResource?.locations?.fragments?.firstOrNull()?.let {
+            val result = nav.evaluateJavascript(
                 """
             (function() {
                 if (!globalThis.storyteller || !storyteller.isFirstClientRectOnScreen) return false;
@@ -1086,30 +1091,19 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             """.trimIndent()
             )
             result?.let { Json.decodeFromString<Boolean?>(it) }
-        } ?: propLocator?.locations?.progression?.let {
+        } ?: positionInResource?.locations?.progression?.let {
             layoutBehavior().isProgressionVisible(this, currentLocator, it)
         } ?: false
 
-        val found = navigator!!.firstVisibleElementLocator()
-        if (found == null) {
-            readingAnchor = currentLocator
-            // If the locator specified by the prop is still on the page, don't emit
-            // a change event. We haven't actually changed the page.
-            if (isPropLocatorOnPage) return
-            emitLocatorChange(currentLocator)
+        val measured = measureViewportLocator(nav, currentLocator, layoutRevision) ?: return
+        readingAnchor = measured
+        if (measured === currentLocator) {
+            if (!isPropLocatorOnPage) emitLocatorChange(currentLocator)
             return
         }
 
-        val merged = currentLocator.copy(
-            locations = currentLocator.locations.copy(
-                fragments = found.locations.fragments,
-                otherLocations = found.locations.otherLocations,
-            ),
-        )
-        readingAnchor = merged
-
-        if (found.locations.fragments.isEmpty()) {
-            val foundLocations = found.locations.otherLocations
+        if (measured.locations.fragments.isEmpty()) {
+            val foundLocations = measured.locations.otherLocations
             val propLocations = propLocator?.locations?.otherLocations
             // A layout progression can remain "visible" after an overlapping
             // scroll or a page/spread boundary. Compare measured text bounds
@@ -1128,7 +1122,108 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             return
         }
 
-        emitLocatorChange(merged)
+        emitLocatorChange(measured)
+    }
+
+    private suspend fun measureViewportLocator(
+        nav: EpubNavigatorFragment,
+        current: Locator,
+        layoutRevision: Long,
+    ): Locator? {
+        val found = nav.firstVisibleElementLocator()
+        // The navigator can switch WebViews before its debounced locator
+        // updates. Never attach measured text to a different resource.
+        if (navigator !== nav || viewportLayoutRevision != layoutRevision ||
+            resizeRestoreJob?.isActive == true || detachedResizePending ||
+            nav.currentLocator.value != current ||
+            (found != null && !found.href.removeFragment().isEquivalent(current.href.removeFragment()))
+        ) return null
+        return if (found == null || found === current) current else current.copy(
+            locations = current.locations.copy(
+                fragments = found.locations.fragments,
+                otherLocations = found.locations.otherLocations,
+            ),
+        )
+    }
+
+    private data class BookmarkPage(val locator: Locator, val ids: List<String>)
+
+    private suspend fun readBookmarkPage(): BookmarkPage? {
+        val nav = navigator ?: return null
+        val props = props ?: return null
+        if (!firstPageLoaded.isCompleted) return null
+        val current = nav.currentLocator.value
+        val revision = viewportLayoutRevision
+        val viewport = measureViewportLocator(nav, current, revision) ?: return null
+        val resource = viewport.href.removeFragment()
+        val candidates = props.bookmarks.filter { it.locator.href.removeFragment().isEquivalent(resource) }
+        if (candidates.isEmpty()) return BookmarkPage(viewport, emptyList())
+        val coordinates = candidates.map { it.locator.locations.toJSON() }
+        val textStart = viewport.locations.otherLocations["textStart"] as? Number
+        val textEnd = viewport.locations.otherLocations["textEnd"] as? Number
+        val result = nav.evaluateJavascript(
+            """
+            (function() {
+                const scroller = document.scrollingElement;
+                const scroll = ${props.scrollMode};
+                const width = innerWidth, height = innerHeight;
+                const offset = scroll ? scroller.scrollTop : Math.abs(scroller.scrollLeft);
+                const extent = scroll ? height : width;
+                const length = scroll ? scroller.scrollHeight : scroller.scrollWidth;
+                const start = ${textStart}, end = ${textEnd};
+                return ${JSONArray(coordinates)}.flatMap((bookmark, index) => {
+                    const fragment = bookmark.fragments?.[0];
+                    const element = fragment && document.getElementById(fragment);
+                    if (element) {
+                        // Narration locators may contain an estimated
+                        // progression as well as an exact fragment.
+                        return Array.from(element.getClientRects()).some((rect) =>
+                            rect.width > 0 && rect.height > 0 &&
+                            rect.right > 0 && rect.left < width &&
+                            rect.bottom > 0 && rect.top < height
+                        ) ? [index] : [];
+                    }
+                    if (start !== null && end !== null && typeof bookmark.textStart === "number") {
+                        return bookmark.textStart >= start && bookmark.textStart < end ? [index] : [];
+                    }
+                    const point = (bookmark.progression ?? 0) * length;
+                    return point >= offset - 1 && (point < offset + extent || length <= extent)
+                        ? [index] : [];
+                });
+            })();
+            """.trimIndent()
+        ) ?: return null
+        if (navigator !== nav || viewportLayoutRevision != revision ||
+            nav.currentLocator.value != current || this.props?.bookmarks != props.bookmarks
+        ) return null
+        val indices = Json.decodeFromString<List<Int>>(result)
+        return BookmarkPage(viewport, indices.map { candidates[it].id })
+    }
+
+    suspend fun getBookmarkPage(): Map<String, Any>? {
+        val current = props ?: return null
+        val page = readBookmarkPage() ?: return null
+        val result = mapOf("locator" to page.locator.toJSON().toMap(), "activeBookmarkIds" to page.ids)
+        val fragment = page.locator.locations.fragments.firstOrNull()
+        if (!current.narrationEnabled || page.ids.isNotEmpty() || fragment == null) return result
+
+        // The WebView's progression depends on pagination. Use the same
+        // content position as narration for the first sentence actually visible.
+        val progress = withContext(Dispatchers.IO) {
+            BookService.buildFragmentLocator(current.bookUuid, page.locator.href, fragment)
+                .locations.totalProgression
+        } ?: return result
+        return result + ("narrationTotalProgression" to progress)
+    }
+
+    private fun updateBookmarkPage() {
+        bookmarkPageJob?.cancel()
+        bookmarkPageJob = activity?.lifecycleScope?.launch {
+            // Empty lists need no viewport measurement.
+            val ids = if (props?.bookmarks.isNullOrEmpty()) emptyList() else
+                readBookmarkPage()?.ids ?: return@launch
+            onBookmarkPageChanged(mapOf("activeBookmarkIds" to ids))
+        }
     }
 
     private fun cancelReferenceNavigation() {
@@ -1140,7 +1235,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     suspend fun navigateAndroidPassage(locator: Locator, mode: String, markMention: Boolean): Boolean {
-        val target = if (mode == "live") liveNarrationLocator() ?: return false else locator
+        val target = if (mode == "live") liveNarration()?.locator ?: return false else locator
+        resizeRestoreJob?.cancel()
+        resizeRestoreJob = null
+        detachedResizeAnchor = null
+        detachedResizePending = false
         if (props?.narrationEnabled == true) cancelNarrationMovement()
         beginProgrammaticMove()
         if (mode == "browse") narrationDetached = true
@@ -1232,6 +1331,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         locator: Locator,
         markMention: Boolean = false,
         clearMention: Boolean = false,
+        restoreViewport: Boolean = false,
     ): Boolean {
         cancelReferenceNavigation()
         beginProgrammaticMove()
@@ -1291,7 +1391,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             } else if (clearMention && xrayMention != null) {
                 showXrayMention(nav, null)
             }
-            referenceViewport = locator
+            if (!restoreViewport) referenceViewport = locator
             result.complete(true)
         }
         // Readium's JavaScript suspension is not necessarily cancellable. Keep
@@ -1304,16 +1404,19 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     delay(16)
                 }
                 if (!isActive || generation != referenceNavigationGeneration || navigator !== nav) return@launch
+                if (restoreViewport && narrationIsProtected()) return@launch
                 val alreadyInResource = displayedLocator?.href?.removeFragment()?.isEquivalent(target.href) == true
                 if (alreadyInResource && isReferenceVisible(nav, target, script)) {
                     arrive()
                     return@launch
                 }
                 if (!isActive || generation != referenceNavigationGeneration || navigator !== nav) return@launch
+                if (restoreViewport && narrationIsProtected()) return@launch
                 beginProgrammaticMove()
                 val previousRevision = displayedLocatorRevision
                 if (!nav.go(target, animated = false)) return@launch
                 while (isActive && generation == referenceNavigationGeneration && navigator === nav) {
+                    if (restoreViewport && narrationIsProtected()) return@launch
                     if (isReferenceVisible(nav, target, arrivalScript, previousRevision)) {
                         arrive()
                         return@launch
@@ -1502,12 +1605,32 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (oldw == 0 || oldh == 0 || navigator == null) return
+        viewportLayoutRevision += 1
+        if (narrationDetached && props?.narrationEnabled == true) {
+            // Do not interrupt an explicit jump, but let a new size supersede
+            // an in-flight restore of the same detached viewport.
+            if (referenceNavigationJob?.isActive == true && resizeRestoreJob?.isActive != true) return
+            if (detachedResizeAnchor == null) {
+                val visible = readingAnchor ?: navigator?.currentLocator?.value ?: return
+                detachedResizeAnchor = if (visible.locations.otherLocations["textStart"] is Number) {
+                    // Prefer the first visible character over the first fully
+                    // visible sentence; the current page can start mid-sentence.
+                    visible.copy(locations = visible.locations.copy(fragments = emptyList()))
+                } else visible
+            }
+            resizeRestoreJob?.cancel()
+            resizeRestoreJob = null
+            detachedResizePending = true
+            cancelNarrationMovement()
+            restoreDetachedViewport()
+            return
+        }
         if (referenceNavigationJob?.isActive == true) return
         val current = props ?: return
         val protectedViewport = current.narrationEnabled &&
             (narrationDetached || narrationIsProtected() || current.narrationNavigationHeld)
         val target = (if (current.isPlaying && !protectedViewport)
-            narrationLocator ?: current.locator else null)
+            liveNarration()?.locator ?: current.locator else null)
             ?: readingAnchor
             ?: current.locator
             ?: return
@@ -1520,6 +1643,28 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             if (current.narrationEnabled && narrationIsProtected()) return@launch
             if (hasPendingReaderMovement() || touchInProgress) return@launch
             go(target)
+        }
+    }
+
+    private fun restoreDetachedViewport() {
+        if (!detachedResizePending || resizeRestoreJob?.isActive == true ||
+            narrationIsProtected() || touchInProgress || hasPendingReaderMovement()
+        ) return
+        val target = detachedResizeAnchor ?: return
+        val nav = navigator ?: return
+        resizeRestoreJob = activity?.lifecycleScope?.launch {
+            delay(RESIZE_SETTLE_MS)
+            if (narrationIsProtected() || touchInProgress || hasPendingReaderMovement()) {
+                resizeRestoreJob = null
+                return@launch
+            }
+            val arrived = navigateToReference(target, restoreViewport = true)
+            resizeRestoreJob = null
+            if (!arrived && narrationIsProtected()) return@launch
+            detachedResizePending = false
+            if (navigator === nav &&
+                nav.currentLocator.value.href.removeFragment().isEquivalent(target.href.removeFragment())
+            ) onLocatorChanged(nav.currentLocator.value)
         }
     }
 
@@ -1688,7 +1833,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
     }
 
-    private fun schedulePagedClipChanged(locator: Locator) {
+    private fun schedulePagedClipChanged(narration: NarrationSnapshot) {
+        val locator = narration.locator
         val fragmentId = locator.locations.fragments.firstOrNull() ?: return
         val player = player ?: return
         val nav = navigator ?: return
@@ -1700,16 +1846,15 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             if (!isActive || !canFollowNarration() || result["crossesPage"] != true ||
                 proportion <= 0 || proportion >= 1
             ) return@launch
-            val clip = player.getCurrentClip() ?: return@launch
-            if (!isSameLocatorPosition(liveNarrationLocator(), locator)) return@launch
-            player.scheduleClipEvent(clip, proportion) {
+            if (liveNarration() !== narration) return@launch
+            player.scheduleClipEvent(narration, proportion) {
                 scope.launch {
                     if (navigator !== nav || props?.scrollMode != false || !canFollowNarration() ||
-                        !isSameLocatorPosition(liveNarrationLocator(), locator) ||
+                        liveNarration() !== narration ||
                         narrationViewportRelation(nav, locator) != "visible"
                     ) return@launch
                     val recheck = getFragmentPageProportion(fragmentId)
-                    if (canFollowNarration() && isSameLocatorPosition(liveNarrationLocator(), locator) &&
+                    if (canFollowNarration() && liveNarration() === narration &&
                         recheck?.get("crossesPage") == true &&
                         ((recheck["proportionOnCurrentPage"] as? Double) ?: 0.0) > 0
                     ) {
@@ -1791,161 +1936,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
     }
 
-    suspend fun findOnPage(locator: Locator) {
-        layoutBehavior().findOnPage(this, locator)
-    }
-
-    private suspend fun findOnPageInScrollLayout(locator: Locator) {
-        val epubNav = navigator ?: return
-
-        val bookmarkCandidates = props!!.bookmarks.mapIndexedNotNull { index, bookmark ->
-            if (bookmark.href != locator.href) return@mapIndexedNotNull null
-
-            JSONObject().apply {
-                put("index", index)
-                bookmark.locations.fragments.firstOrNull()?.let { put("fragment", it) }
-                bookmark.locations.progression?.let { put("progression", it) }
-            }
-        }
-
-        val jsBookmarksArray = JSONArray(bookmarkCandidates).toString()
-        val result = epubNav.evaluateJavascript(
-            """
-                (function() {
-                    const bookmarks = $jsBookmarksArray;
-                    const scroller = document.scrollingElement || document.documentElement;
-                    const viewportHeight = window.innerHeight;
-                    const visibleTopProgression = scroller.scrollHeight > 0
-                        ? scroller.scrollTop / scroller.scrollHeight
-                        : 0;
-                    const visibleBottomProgression = scroller.scrollHeight > 0
-                        ? (scroller.scrollTop + viewportHeight) / scroller.scrollHeight
-                        : 1;
-
-                    return bookmarks.filter((bookmark) => {
-                        if (bookmark.fragment) {
-                            const element = document.getElementById(bookmark.fragment);
-                            if (element) {
-                                const rects = Array.from(element.getClientRects());
-                                const visibleRects = rects.length > 0 ? rects : [element.getBoundingClientRect()];
-                                const isVisible = visibleRects.some((rect) => {
-                                    const isVerticallyVisible = rect.bottom >= 0 && rect.top <= viewportHeight;
-                                    const isHorizontallyVisible = rect.right >= 0 && rect.left <= window.innerWidth;
-                                    return isVerticallyVisible && isHorizontallyVisible;
-                                });
-
-                                if (isVisible) return true;
-                            }
-                        }
-
-                        if (typeof bookmark.progression === 'number') {
-                            return bookmark.progression >= visibleTopProgression &&
-                                bookmark.progression <= visibleBottomProgression;
-                        }
-
-                        return false;
-                    }).map((bookmark) => bookmark.index);
-                })();
-                """.trimIndent()
-        ) ?: return onBookmarksActivate(mapOf("activeBookmarks" to listOf<Locator>()))
-
-        val activeIndexes = try {
-            Json.decodeFromString<List<Int>>(result).toSet()
-        } catch (e: Exception) {
-            emptySet()
-        }
-        val found = props!!.bookmarks.filterIndexed { index, _ -> activeIndexes.contains(index) }
-
-        onBookmarksActivate(mapOf("activeBookmarks" to found.map { it.toJSON().toMap() }))
-    }
-
-    private suspend fun findOnPageInPagedLayout(locator: Locator) {
-        val epubNav = navigator ?: return
-
-        val currentProgression = locator.locations.progression ?: return
-
-        val joinedProgressions =
-            props!!.bookmarks
-                .filter { it.href == locator.href }
-                .mapNotNull { it.locations.progression }
-                .joinToString { it.toString() }
-
-
-        val jsProgressionsArray = "[${joinedProgressions}]"
-
-        val result = epubNav.evaluateJavascript(
-            """
-            (function() {
-                const maxScreenX = window.orientation === 0 || window.orientation == 180
-                        ? screen.width
-                        : screen.height;
-
-                function snapOffset(offset) {
-                    const value = offset + 1;
-
-                    return value - (value % maxScreenX);
-                }
-
-                const documentWidth = document.scrollingElement.scrollWidth;
-                const currentPageStart = snapOffset(documentWidth * ${currentProgression});
-                const currentPageEnd = currentPageStart + maxScreenX;
-                return ${jsProgressionsArray}.filter((progression) =>
-                    progression * documentWidth >= currentPageStart &&
-                    progression * documentWidth < currentPageEnd
-                );
-            })();
-            """.trimIndent()
-        ) ?: return onBookmarksActivate(mapOf("activeBookmarks" to listOf<Locator>()))
-
-        val parsed = Json.decodeFromString<List<Double>>(result)
-
-        // A bookmark kept from a narration position names a fragment and has
-        // no progression: it is on this page when its element is in view.
-        val fragmentCandidates = props!!.bookmarks.mapIndexedNotNull { index, bookmark ->
-            if (bookmark.href != locator.href || bookmark.locations.progression != null) {
-                return@mapIndexedNotNull null
-            }
-            val fragment = bookmark.locations.fragments.firstOrNull() ?: return@mapIndexedNotNull null
-            JSONObject().apply {
-                put("index", index)
-                put("fragment", fragment)
-            }
-        }
-        val visibleIndexes = if (fragmentCandidates.isEmpty()) {
-            emptySet()
-        } else {
-            val visible = epubNav.evaluateJavascript(
-                """
-                (function() {
-                    return ${JSONArray(fragmentCandidates)}.filter((bookmark) => {
-                        const element = document.getElementById(bookmark.fragment);
-                        if (!element) return false;
-                        const rects = Array.from(element.getClientRects());
-                        const shown = rects.length > 0 ? rects : [element.getBoundingClientRect()];
-                        return shown.some((rect) =>
-                            rect.right > 0 && rect.left < window.innerWidth &&
-                            rect.bottom > 0 && rect.top < window.innerHeight
-                        );
-                    }).map((bookmark) => bookmark.index);
-                })();
-                """.trimIndent()
-            )
-            visible
-                ?.let { runCatching { Json.decodeFromString<List<Int>>(it).toSet() }.getOrNull() }
-                ?: emptySet()
-        }
-
-        val found = props!!.bookmarks.filterIndexed { index, bookmark ->
-            val progression = bookmark.locations.progression
-            if (progression != null) {
-                bookmark.href == locator.href && parsed.contains(progression)
-            } else {
-                visibleIndexes.contains(index)
-            }
-        }
-
-        onBookmarksActivate(mapOf("activeBookmarks" to found.map { it.toJSON().toMap() }))
-    }
 
     fun setupUserScript(resource: Link): EpubView {
         val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
@@ -2271,7 +2261,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private suspend fun onLocatorChanged(locator: Locator) {
         // Mid-resize pages are not the reader's place; the restore that
         // follows emits the real one.
-        if (resizeRestoreJob?.isActive == true) return
+        if (resizeRestoreJob?.isActive == true || detachedResizePending) return
         val movingFrom = readerResourceChangingFrom
         if (movingFrom != null) {
             if (locator.href == movingFrom) return
@@ -2283,7 +2273,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             readerMovementOrigin = null
             readerMoved(locator)
         }
-        findOnPage(locator)
 
         if (locator.href != fragmentResource || changingResource) {
             changingResource = false
@@ -2306,11 +2295,12 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             )
         }
         emitCurrentLocator()
+        updateBookmarkPage()
         clearXrayMentionIfOffPage(locator)
         if (narrationDetached || narrationNeedsUpdate) {
             updateNarration()
         } else if (canFollowNarration() && props?.scrollMode == false) {
-            narrationLocator?.let { schedulePagedClipChanged(it) }
+            liveNarration()?.let { schedulePagedClipChanged(it) }
         }
     }
 

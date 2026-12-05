@@ -14,7 +14,6 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { type Bookmark } from "@/database/bookmarks"
 import { type BookWithRelations } from "@/database/books"
 import { deepEquals } from "@/deepEquals"
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -45,7 +44,11 @@ import { getCustomFontUrl } from "@/store/persistence/fonts"
 import { getIsPlaying } from "@/store/selectors/bookshelfSelectors"
 import { getShouldKeepReaderAwake } from "@/store/selectors/sleepTimerSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
-import { isMoving, passageSlice } from "@/store/slices/passageSlice"
+import {
+  getReaderViewportLocator,
+  isMoving,
+  passageSlice,
+} from "@/store/slices/passageSlice"
 import { type XraySelection } from "@/store/xraySelection"
 import { type UUID } from "@/uuid"
 
@@ -94,7 +97,7 @@ export function Epub({ book, format, locator }: Props) {
         : 0
   const rail = railEdge !== null && railWidth > 0
   const inlineBar = useSpansFold() && !rail
-  const [activeBookmarks, setActiveBookmarks] = useState<Bookmark[]>([])
+  const [activeBookmarkIds, setActiveBookmarkIds] = useState<UUID[]>([])
 
   const {
     data: bookPreferences,
@@ -132,6 +135,17 @@ export function Epub({ book, format, locator }: Props) {
   const { data: bookmarks } = useGetBookBookmarksQuery({
     bookUuid: book.uuid,
   })
+  const activeBookmarks =
+    bookmarks?.filter((bookmark) =>
+      activeBookmarkIds.includes(bookmark.uuid),
+    ) ?? []
+  const getBookmarkPage = async () => {
+    const page = await epubViewRef.current?.getBookmarkPage()
+    if (page) setActiveBookmarkIds(page.activeBookmarkIds)
+    return page ?? null
+  }
+  const readerBookmarkPage =
+    Platform.OS === "android" ? getBookmarkPage : undefined
 
   const customFonts = preferences?.customFonts
 
@@ -202,9 +216,7 @@ export function Epub({ book, format, locator }: Props) {
   const preview = navigation?.preview ?? false
   const detached = !!navigation?.detached
   const viewportLocator =
-    navigation && (preview || detached || isMoving(move))
-      ? navigation.viewport.locator
-      : locator
+    getReaderViewportLocator(navigation, passageContext) ?? locator
 
   const startFromHere = (sentence: ReadiumLocator) => {
     dispatch(
@@ -379,7 +391,12 @@ export function Epub({ book, format, locator }: Props) {
             className="items-center gap-1"
           >
             <BackButton />
-            <Toolbar mode="text" activeBookmarks={activeBookmarks} vertical />
+            <Toolbar
+              mode="text"
+              activeBookmarks={activeBookmarks}
+              readerBookmarkPage={readerBookmarkPage}
+              vertical
+            />
           </HideableView>
         </View>
       ) : (
@@ -403,7 +420,11 @@ export function Epub({ book, format, locator }: Props) {
             }}
           >
             <BackButton />
-            <Toolbar mode="text" activeBookmarks={activeBookmarks} />
+            <Toolbar
+              mode="text"
+              activeBookmarks={activeBookmarks}
+              readerBookmarkPage={readerBookmarkPage}
+            />
           </Group>
         </HideableView>
       )}
@@ -540,7 +561,35 @@ export function Epub({ book, format, locator }: Props) {
           })}
           locator={viewportLocator}
           highlights={highlights ?? []}
-          bookmarks={bookmarks?.map((bookmark) => bookmark.locator) ?? []}
+          {...(Platform.OS === "android"
+            ? {
+                pageBookmarks: bookmarks ?? [],
+                onBookmarkPageChanged: (event) => {
+                  setActiveBookmarkIds(event.nativeEvent.activeBookmarkIds)
+                },
+              }
+            : {
+                bookmarks: bookmarks?.map((bookmark) => bookmark.locator) ?? [],
+                onBookmarksActivate: (event) => {
+                  const activeLocators = event.nativeEvent.activeBookmarks
+                  // Stored locators can carry fields like target or timestamp
+                  // that the iOS view drops when round-tripping a locator.
+                  setActiveBookmarkIds(
+                    bookmarks
+                      ?.filter((bookmark) =>
+                        activeLocators.some(
+                          (locator) =>
+                            locator.href === bookmark.locator.href &&
+                            deepEquals(
+                              locator.locations,
+                              bookmark.locator.locations,
+                            ),
+                        ),
+                      )
+                      .map((bookmark) => bookmark.uuid) ?? [],
+                  )
+                },
+              })}
           fontScale={preferences?.typography?.scale}
           lineHeight={preferences?.typography?.lineHeight}
           textAlign={preferences?.typography?.alignment}
@@ -561,20 +610,6 @@ export function Epub({ book, format, locator }: Props) {
               y: event.nativeEvent.y,
               highlightUuid: event.nativeEvent.decoration,
             })
-          }}
-          onBookmarksActivate={(event) => {
-            const activeLocators = event.nativeEvent.activeBookmarks
-            setActiveBookmarks(
-              // Compare the position only: stored locators can carry extra
-              // fields (target, timeStamp) that the native view drops.
-              bookmarks?.filter((bookmark) =>
-                activeLocators.some(
-                  (locator) =>
-                    locator.href === bookmark.locator.href &&
-                    deepEquals(locator.locations, bookmark.locator.locations),
-                ),
-              ) ?? [],
-            )
           }}
           onLocatorChange={(event) => {
             dispatch(

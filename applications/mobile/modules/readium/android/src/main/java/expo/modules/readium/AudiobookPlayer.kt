@@ -62,6 +62,7 @@ import org.readium.r2.shared.extensions.toList
 import org.readium.r2.shared.extensions.toMap
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.util.Url
+import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.fromEpubHref
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -140,10 +141,17 @@ data class Track(
 
 interface Listener : Player.Listener {
     fun onClipChanged(overlayPar: OverlayPar, locator: Locator)
+    fun onNarrationChanged()
     fun onPositionChanged(position: Double)
     fun onSleepTimerExpired(deadline: Double)
     fun onTrackChanged(track: Track, position: Double, index: Int)
 }
+
+internal data class NarrationSnapshot(
+    val bookUuid: String,
+    val clip: OverlayPar,
+    val locator: Locator,
+)
 
 val interruptionInterval = 5.minutes
 private const val SCHEDULED_CLIP_EVENT_IMMEDIATE_THRESHOLD_MS = 50L
@@ -960,11 +968,22 @@ class AudiobookPlayer(
     val listener: Listener
 ) : Player.Listener, MediaController.Listener {
     var bookUuid: String? = null
+    @Volatile
     var controller: MediaController? = null
     var relativeUriToIndex: Map<String, Int> = mapOf()
     var relativeUriToClips: Map<String, List<OverlayPar>> = mapOf()
     var audioProgressCollector: Job? = null
-    private var clipEventHandler: (() -> Unit)? = null
+    @Volatile
+    internal var narrationSnapshot: NarrationSnapshot? = null
+        private set
+
+    // Accessed only on the current controller's application looper.
+    private data class ScheduledClipEvent(
+        val id: Long,
+        val narration: NarrationSnapshot,
+        val handler: () -> Unit,
+    )
+    private var scheduledClipEvent: ScheduledClipEvent? = null
     private var clipEventId = 0L
     private val sleepTimerHandler = Handler(Looper.getMainLooper())
     private val sleepTimerGeneration = AtomicLong()
@@ -1113,6 +1132,7 @@ class AudiobookPlayer(
                     relativeUriToIndexMutable[controller.getMediaItemAt(i).mediaId] = i
                 }
                 relativeUriToIndex = relativeUriToIndexMutable
+                refreshNarrationSnapshot(controller)
             },
             MoreExecutors.directExecutor()
         )
@@ -1139,9 +1159,47 @@ class AudiobookPlayer(
     }
 
     fun getCurrentClip(): OverlayPar? {
-        val track = getCurrentTrack() ?: return null
-        val trackClips = relativeUriToClips[track.relativeUri] ?: return null
-        return searchForClip(trackClips, getPosition())
+        val ctrl = controller ?: return null
+        val mediaId = ctrl.currentMediaItem?.mediaId ?: return null
+        val clips = relativeUriToClips[mediaId] ?: return null
+        return searchForClip(clips, ctrl.currentPosition / 1000.0)
+    }
+
+    // Only called by controller-looper callbacks. The UI reads the immutable
+    // snapshot, never the controller or its timeline.
+    private fun refreshNarrationSnapshot(ctrl: MediaController) {
+        val item = ctrl.currentMediaItem
+        val bookUuid = item?.mediaMetadata?.extras?.getString("bookUuid") ?: this.bookUuid
+        val clips = item?.let { relativeUriToClips[it.mediaId] }
+        if (bookUuid == null || bookUuid != this.bookUuid || clips.isNullOrEmpty()) {
+            publishNarrationSnapshot(null)
+            return
+        }
+        val position = ctrl.currentPosition / 1000.0
+        val clip = searchForClip(clips, position) ?: run {
+            // A pause or seek between aligned sentences still has a meaningful
+            // text position: the sentence just spoken, or the first in the track.
+            val index = clips.binarySearchBy(position) { it.start }
+            clips[if (index >= 0) index else (-index - 2).coerceAtLeast(0)]
+        }
+        publishNarrationSnapshot(bookUuid, clip)
+    }
+
+    private fun publishNarrationSnapshot(bookUuid: String, clip: OverlayPar) {
+        val previous = narrationSnapshot
+        if (previous?.bookUuid == bookUuid && previous.clip == clip) return
+        val href = Url.fromEpubHref(clip.textResource) ?: return
+        publishNarrationSnapshot(NarrationSnapshot(
+            bookUuid,
+            clip,
+            Locator(href, MediaType.XHTML, locations = Locator.Locations(fragments = listOf(clip.fragmentId))),
+        ))
+    }
+
+    private fun publishNarrationSnapshot(snapshot: NarrationSnapshot?) {
+        if (snapshot == narrationSnapshot) return
+        narrationSnapshot = snapshot
+        listener.onNarrationChanged()
     }
 
     fun getCurrentTrack(): Track? {
@@ -1186,6 +1244,7 @@ class AudiobookPlayer(
         val bookUuid = bookUuid ?: return
         val currentClip = searchForClip(trackClips, positionSeconds)
         if (currentClip != null) {
+            publishNarrationSnapshot(bookUuid, currentClip)
             serviceScope.launch {
                 listener.onClipChanged(
                     currentClip, BookService.buildFragmentLocator(
@@ -1366,11 +1425,13 @@ class AudiobookPlayer(
     fun unload() {
         audioProgressCollector?.cancel()
         audioProgressCollector = null
+        scheduledClipEvent = null
         controller?.run {
             removeMediaItems(0, mediaItemCount)
             release()
         }
         controller = null
+        publishNarrationSnapshot(null)
         bookUuid = null
         relativeUriToClips = mapOf()
         relativeUriToIndex = mapOf()
@@ -1406,35 +1467,56 @@ class AudiobookPlayer(
         }
     }
 
+    override fun onEvents(player: Player, events: Player.Events) {
+        val ctrl = controller ?: return
+        if (player === ctrl && events.containsAny(
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_IS_PLAYING_CHANGED,
+                Player.EVENT_TIMELINE_CHANGED,
+            )
+        ) refreshNarrationSnapshot(ctrl)
+    }
+
     override fun onCustomCommand(
         controller: MediaController,
         command: SessionCommand,
         args: Bundle
     ): ListenableFuture<SessionResult> {
         val result = Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        if (this.controller !== controller) return result
 
         when (command.customAction) {
             "CLIP_CHANGED" -> {
                 if (!controller.isPlaying) return result
+                val item = controller.currentMediaItem ?: return result
+                val bookUuid = item.mediaMetadata.extras?.getString("bookUuid") ?: bookUuid ?: return result
+                val clipData = args.getString("clip") ?: return result
+                val clipMap = JSONObject(clipData).toMap()
+                val clip = OverlayPar(
+                    clipMap["audioResource"] as String,
+                    clipMap["fragmentId"] as String,
+                    clipMap["textResource"] as String,
+                    clipMap["start"] as? Double ?: (clipMap["start"] as Int).toDouble(),
+                    clipMap["end"] as? Double ?: (clipMap["end"] as Int).toDouble(),
+                )
+                val positionMs = controller.currentPosition
+                if (bookUuid == this.bookUuid && item.mediaId == clip.audioResource &&
+                    positionMs >= (clip.start * 1000).roundToLong() - SCHEDULED_CLIP_EVENT_IMMEDIATE_THRESHOLD_MS &&
+                    positionMs < (clip.end * 1000).roundToLong()
+                ) {
+                    publishNarrationSnapshot(bookUuid, clip)
+                } else {
+                    refreshNarrationSnapshot(controller)
+                }
 
                 return serviceScope.future {
                     val result = SessionResult(SessionResult.RESULT_SUCCESS)
-                    val bookUuid = bookUuid ?: return@future result
-
-                    val clipData = args.getString("clip") ?: return@future result
-                    val clipMap = JSONObject(clipData).toMap()
-                    val clip = OverlayPar(
-                        clipMap["audioResource"] as String,
-                        clipMap["fragmentId"] as String,
-                        clipMap["textResource"] as String,
-                        clipMap["start"] as? Double ?: (clipMap["start"] as Int).toDouble(),
-                        clipMap["end"] as? Double ?: (clipMap["end"] as Int).toDouble(),
-                    )
                     listener.onClipChanged(
                         clip, BookService.buildFragmentLocator(
                             bookUuid,
-                            Url.fromEpubHref(clipMap["textResource"] as String)!!,
-                            clipMap["fragmentId"] as String
+                            Url.fromEpubHref(clip.textResource)!!,
+                            clip.fragmentId
                         )
                     )
                     result
@@ -1442,10 +1524,12 @@ class AudiobookPlayer(
             }
 
             "CLIP_EVENT_FIRED" -> {
-                if (args.getLong("clipEventId") == clipEventId) {
-                    val handler = clipEventHandler
-                    clipEventHandler = null
-                    handler?.invoke()
+                val event = scheduledClipEvent
+                if (event != null && args.getLong("clipEventId") == event.id) {
+                    scheduledClipEvent = null
+                    if (controller.isPlaying &&
+                        narrationSnapshot === event.narration && getCurrentClip() == event.narration.clip
+                    ) event.handler()
                 }
             }
         }
@@ -1454,12 +1538,13 @@ class AudiobookPlayer(
     }
 
 
-    fun scheduleClipEvent(clip: OverlayPar, fragmentProgress: Double, handler: () -> Unit) {
-        clipEventHandler = handler
-        val eventId = ++clipEventId
-
+    internal fun scheduleClipEvent(narration: NarrationSnapshot, fragmentProgress: Double, handler: () -> Unit) {
         val ctrl = controller ?: return
         Handler(ctrl.applicationLooper).post {
+            if (controller !== ctrl || !ctrl.isPlaying || narrationSnapshot !== narration) return@post
+            val clip = narration.clip
+            val eventId = ++clipEventId
+            scheduledClipEvent = ScheduledClipEvent(eventId, narration, handler)
             ctrl.sendCustomCommand(
                 SessionCommand("SCHEDULE_CLIP_EVENT", Bundle.EMPTY),
                 Bundle().apply {
@@ -1473,10 +1558,11 @@ class AudiobookPlayer(
     }
 
     fun cancelScheduledClipEvent() {
-        clipEventHandler = null
-
+        // Cancellation and callbacks are serialized with scheduling.
         val ctrl = controller ?: return
         Handler(ctrl.applicationLooper).post {
+            if (controller !== ctrl) return@post
+            scheduledClipEvent = null
             ctrl.sendCustomCommand(
                 SessionCommand("CANCEL_CLIP_EVENT", Bundle.EMPTY),
                 Bundle.EMPTY

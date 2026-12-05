@@ -426,6 +426,23 @@ test("the migration gives existing server reading data to its signed-in user and
   await expectPersonalState(privateBook, "old")
 })
 
+test("adding a bookmark reports failure after the current reader loses access", async () => {
+  await migrateReaderAccounts()
+  await sync(david, [book(privateBook)])
+  await activateReaderAccount(ashley)
+  await sync(ashley, [])
+
+  await expect(
+    createBookmark({
+      bookUuid: privateBook,
+      uuid: marker,
+      locator: locator("hidden"),
+    }),
+  ).rejects.toThrow(
+    "Cannot bookmark a book outside the current reader's library",
+  )
+})
+
 test("server removal detaches downloads without publishing the inactive reader's annotations", async () => {
   await migrateReaderAccounts()
   await sync(david, [book(privateBook), book(sharedBook)])

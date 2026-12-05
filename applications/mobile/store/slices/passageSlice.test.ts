@@ -3,7 +3,11 @@ import { expect, test } from "vitest"
 import { serverPositionUpdated } from "@/store/actions"
 import { type UUID } from "@/uuid"
 
-import { type PassageContext, passageSlice } from "./passageSlice"
+import {
+  type PassageContext,
+  getReaderViewportLocator,
+  passageSlice,
+} from "./passageSlice"
 
 const bookUuid = "e80a3778-5a7b-470e-bca9-2f74d3d3bc28" as UUID
 const reader: PassageContext = { bookUuid, format: "ebook", surface: "text" }
@@ -219,6 +223,47 @@ test("a manual move detaches and a visible sentence reattaches only the narrated
   expect(
     reducer(openReference(text), measured(text, true)).navigation?.preview,
   ).toBe(true)
+})
+
+test("bookmarking a detached page uses the current viewport rather than the saved narration", () => {
+  const text: PassageContext = { ...listener, surface: "text" }
+  const detached = reducer(
+    undefined,
+    actions.narrationDetached({ context: text, locator: chapter(25) }),
+  )
+  const browsed = reducer(
+    detached,
+    actions.viewportChanged({ context: text, locator: chapter(26) }),
+  )
+  const saved = chapter(19)
+  expect(getReaderViewportLocator(browsed.navigation, text) ?? saved).toEqual(
+    chapter(26),
+  )
+  expect(
+    getReaderViewportLocator(browsed.navigation, listener) ?? saved,
+  ).toEqual(saved)
+  expect(getReaderViewportLocator(browsed.navigation, reader) ?? saved).toEqual(
+    saved,
+  )
+  expect(
+    getReaderViewportLocator(openReference(reader).navigation, reader) ?? saved,
+  ).toEqual(chapter(8))
+  expect(
+    getReaderViewportLocator(openReference(listener).navigation, listener) ??
+      saved,
+  ).toEqual(chapter(8))
+  const following = reducer(
+    browsed,
+    actions.narrationViewportMeasured({
+      context: text,
+      locator: chapter(26),
+      released: false,
+      sentenceVisible: true,
+    }),
+  )
+  expect(getReaderViewportLocator(following.navigation, text) ?? saved).toEqual(
+    saved,
+  )
 })
 
 test.each([true, false])(

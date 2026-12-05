@@ -27,6 +27,8 @@ import {
 import { passageSlice } from "@/store/slices/passageSlice"
 import { type UUID } from "@/uuid"
 
+import { getReaderBookPage } from "./readerPageNumber"
+
 interface Props {
   surface?: "text" | "audio" | undefined
   bookUuid?: UUID | undefined
@@ -84,21 +86,23 @@ export function Bookmarks({
   )
 
   const bookmarkPages = useMemo(() => {
-    if (!positions) return []
+    return sortedBookmarks.map(({ locator }) => {
+      const page = getReaderBookPage(locator, positions?.length ?? 0)
+      if (page !== undefined || !positions?.length) return page
 
-    return sortedBookmarks.map((bookmark) => {
+      // Older bookmarks can have only a resource-local progression.
+      const progression = locator.locations?.progression
+      if (progression === undefined) return undefined
       const chapterPositions = positions.filter(
-        (position) => position.href === bookmark.locator.href,
+        (position) => position.href === locator.href,
       )
-      const bookmarkPosition =
-        (chapterPositions.findIndex(
-          (position) =>
-            (position.locations?.progression ?? 0) >=
-            (bookmark.locator.locations?.progression ?? 0),
-        ) ?? 0) + 1
-
-      const bookmarkPage = positionToPageCount(bookmarkPosition)
-      return bookmarkPage
+      if (!chapterPositions.length) return undefined
+      const index = chapterPositions.findIndex(
+        (position) => (position.locations?.progression ?? 0) >= progression,
+      )
+      return positionToPageCount(
+        index === -1 ? chapterPositions.length : index + 1,
+      )
     })
   }, [positions, sortedBookmarks])
 
@@ -196,9 +200,11 @@ export function Bookmarks({
                   <Text className="text-sm font-bold">
                     {bookmarkTitles[index]}
                   </Text>
-                  <Text className="mt-2 text-xs">
-                    Page {bookmarkPages[index]}
-                  </Text>
+                  {bookmarkPages[index] !== undefined && (
+                    <Text className="mt-2 text-xs">
+                      Page {bookmarkPages[index]}
+                    </Text>
+                  )}
                 </>
               )}
             </Button>

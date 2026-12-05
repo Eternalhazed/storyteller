@@ -252,7 +252,8 @@ export type EPUBViewProps = {
   style: StyleProp<ViewStyle>
   bookUuid: UUID
   locator: ReadiumLocator | null
-  bookmarks: ReadiumLocator[]
+  bookmarks?: ReadiumLocator[]
+  pageBookmarks?: { uuid: UUID; locator: ReadiumLocator }[]
   highlights: Highlight[]
   colorTheme: { foreground: string; background: string }
   fontScale?: number | undefined
@@ -270,6 +271,9 @@ export type EPUBViewProps = {
   ) => void
   onBookmarksActivate?: (
     event: NativeSyntheticEvent<{ activeBookmarks: ReadiumLocator[] }>,
+  ) => void
+  onBookmarkPageChanged?: (
+    event: NativeSyntheticEvent<{ activeBookmarkIds: UUID[] }>,
   ) => void
   onLocatorChange?: (event: NativeSyntheticEvent<ReadiumLocator>) => void
   onReaderMovement?: (
@@ -332,6 +336,11 @@ export type EPUBViewRef = {
   ) => Promise<FragmentPageProportion | null>
   clearSelection: () => Promise<void>
   getCurrentSelection: () => Promise<ReadiumLocator | null>
+  getBookmarkPage: () => Promise<{
+    locator: ReadiumLocator
+    activeBookmarkIds: UUID[]
+    narrationTotalProgression?: number
+  } | null>
   navigateAndroidPassage: (
     locator: ReadiumLocator,
     mode: "reference" | "browse" | "follow" | "here" | "live" | "return",

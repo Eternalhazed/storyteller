@@ -267,7 +267,7 @@ class ReadiumModule : Module(), Listener {
                 "onDoubleTouch",
                 "onError",
                 "onHighlightTap",
-                "onBookmarksActivate",
+                "onBookmarkPageChanged",
                 "onShowFootnote"
             )
 
@@ -300,6 +300,10 @@ class ReadiumModule : Module(), Listener {
                 withContext(Dispatchers.Main) {
                     view.findNarrationSentence(selection = true, highlight = highlight)?.toJSON()?.toMap()
                 }
+            }
+
+            AsyncFunction("getBookmarkPage") Coroutine { view: EpubView ->
+                withContext(Dispatchers.Main) { view.getBookmarkPage() }
             }
 
             AsyncFunction("getFragmentPageProportion") Coroutine { view: EpubView, fragmentId: String ->
@@ -372,10 +376,13 @@ class ReadiumModule : Module(), Listener {
                 view.pendingProps.highlights = highlights
             }
 
-            Prop("bookmarks") { view: EpubView, prop: List<Map<String, Any>> ->
-                val bookmarks = prop.mapNotNull { Locator.fromJSON(JSONObject(it)) }
-
-                view.pendingProps.bookmarks = bookmarks
+            Prop("pageBookmarks") { view: EpubView, prop: List<Map<String, Any>> ->
+                view.pendingProps.bookmarks = prop.mapNotNull { bookmark ->
+                    val id = bookmark["uuid"] as? String ?: return@mapNotNull null
+                    val json = bookmark["locator"] as? Map<*, *> ?: return@mapNotNull null
+                    val locator = Locator.fromJSON(JSONObject(json)) ?: return@mapNotNull null
+                    EpubBookmark(id, locator)
+                }
             }
 
             Prop("colorTheme") { view: EpubView, prop: Map<String, String> ->
@@ -448,12 +455,15 @@ class ReadiumModule : Module(), Listener {
     }
 
     override fun onClipChanged(overlayPar: OverlayPar, locator: Locator) {
-        EpubView.current?.let { view -> view.post { view.narrationChanged(locator) } }
         val json = overlayPar.toJson().toMutableMap()
         json["locator"] = locator.toJSON().toMap()
         this.sendEvent(
             "clipChanged", json
         )
+    }
+
+    override fun onNarrationChanged() {
+        EpubView.current?.let { view -> view.post { view.narrationChanged() } }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {

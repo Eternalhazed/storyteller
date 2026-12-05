@@ -5,6 +5,7 @@ import { View } from "react-native"
 
 import { type Bookmark } from "@/database/bookmarks"
 import { cn } from "@/lib/utils"
+import { type EPUBViewRef } from "@/modules/readium/src/Readium.types"
 import { useAppSelector } from "@/store/appState"
 import { useGetBookQuery, useGetBookXrayQuery } from "@/store/localApi"
 import {
@@ -24,13 +25,19 @@ import { Icon } from "./ui/icon"
 type Props = {
   mode: "audio" | "text"
   activeBookmarks: Bookmark[]
+  readerBookmarkPage?: EPUBViewRef["getBookmarkPage"] | undefined
   /**
    * Stack the items for the vertical rail instead of laying them out in a bar.
    */
   vertical?: boolean
 }
 
-export function Toolbar({ mode, activeBookmarks, vertical = false }: Props) {
+export function Toolbar({
+  mode,
+  activeBookmarks,
+  readerBookmarkPage,
+  vertical = false,
+}: Props) {
   const bookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
   const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
   const format = selectedFormat ?? "readaloud"
@@ -74,7 +81,11 @@ export function Toolbar({ mode, activeBookmarks, vertical = false }: Props) {
           </Button>
         </Link>
       )}
-      <BookmarkItem activeBookmarks={activeBookmarks} />
+      <BookmarkItem
+        activeBookmarks={activeBookmarks}
+        surface={mode}
+        readerBookmarkPage={readerBookmarkPage}
+      />
       {format === "readaloud" &&
         (mode === "audio" ? (
           <Link

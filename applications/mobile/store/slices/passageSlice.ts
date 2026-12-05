@@ -85,6 +85,21 @@ export function isMoving(move: Move | null | undefined) {
   return !!move && move.state !== "failed"
 }
 
+/** The reader may show a different passage from the one saved as progress. */
+export function getReaderViewportLocator(
+  navigation: Navigation | null,
+  context: PassageContext,
+): ReadiumLocator | undefined {
+  if (
+    navigation &&
+    samePassageContext(navigation.context, context) &&
+    (navigation.detached || navigation.preview || isMoving(navigation.move))
+  ) {
+    return navigation.viewport.locator
+  }
+  return undefined
+}
+
 function isNarratedReader(context: PassageContext) {
   return context.format === "readaloud" && context.surface === "text"
 }

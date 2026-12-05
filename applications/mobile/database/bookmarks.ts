@@ -24,7 +24,7 @@ export async function getBookBookmarks(bookUuid: UUID) {
 }
 
 export async function createBookmark(bookmark: NewBookmark) {
-  await db
+  const result = await db
     .insertInto("bookmark")
     .columns(["uuid", "bookUuid", "locator", "username"])
     .expression((eb) =>
@@ -38,7 +38,12 @@ export async function createBookmark(bookmark: NewBookmark) {
         ])
         .where("visibleBook.uuid", "=", bookmark.bookUuid),
     )
-    .execute()
+    .executeTakeFirst()
+  if (result.numInsertedOrUpdatedRows === 0n) {
+    throw new Error(
+      "Cannot bookmark a book outside the current reader's library",
+    )
+  }
 }
 
 export async function deleteBookmarks(bookUuid: UUID, bookmarkUuids: UUID[]) {

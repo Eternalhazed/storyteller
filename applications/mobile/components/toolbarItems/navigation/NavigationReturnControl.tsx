@@ -5,7 +5,6 @@ import { View } from "react-native"
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Text } from "@/components/ui/text"
-import { positionToPageCount } from "@/links"
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { useGetBookPositionsQuery } from "@/store/localApi"
@@ -15,6 +14,8 @@ import {
   passageSlice,
   samePassageContext,
 } from "@/store/slices/passageSlice"
+
+import { getReaderBookPage } from "./readerPageNumber"
 
 type Props = PassageContext & {
   placement: "reader" | "player" | "menu"
@@ -61,15 +62,14 @@ export function NavigationReturnControl({
       ? narrationProgress >= viewedProgress
       : (narrationLocator?.locations?.progression ?? 0) >=
         (nav.viewport.locator.locations?.progression ?? 0)
-  const narrationPosition =
-    narrationLocator?.locations?.position ??
-    (narrationProgress !== undefined && positions?.length
-      ? 1 + Math.floor(narrationProgress * (positions.length - 1))
-      : undefined)
+  const narrationPage = getReaderBookPage(
+    narrationLocator,
+    positions?.length ?? 0,
+  )
   const pageLabel =
-    narrationPosition === undefined
+    narrationPage === undefined
       ? narrationLocator?.title
-      : `Page ${positionToPageCount(narrationPosition)}`
+      : `Page ${narrationPage}`
 
   return (
     <View className="bg-background border-border max-w-full self-end rounded-lg border px-1">

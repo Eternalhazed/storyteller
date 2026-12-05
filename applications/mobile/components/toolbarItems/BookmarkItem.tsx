@@ -1,6 +1,7 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import * as Haptics from "expo-haptics"
 import { BookmarkCheck, BookmarkIcon } from "lucide-react-native"
+import { useRef } from "react"
 import { type ViewStyle } from "react-native"
 import Animated, {
   useAnimatedStyle,
@@ -11,9 +12,12 @@ import Animated, {
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { type Bookmark } from "@/database/bookmarks"
+import { logger } from "@/logger"
 import { buildAudiobookLocator } from "@/modules/readium"
-import { useAppSelector } from "@/store/appState"
+import { type EPUBViewRef } from "@/modules/readium/src/Readium.types"
+import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
+  localApi,
   useCreateBookmarkMutation,
   useDeleteBookmarksMutation,
   useGetBookQuery,
@@ -25,7 +29,10 @@ import {
   getPosition,
   getTracks,
 } from "@/store/selectors/bookshelfSelectors"
+import { getReaderViewportLocator } from "@/store/slices/passageSlice"
 import { randomUUID } from "@/uuid"
+
+import { withNarrationPagePosition } from "./navigation/readerPageNumber"
 
 const BOOKMARK_CONFIRMATION_SCALE = 1.15
 const BOOKMARK_WIGGLE_DEGREES = 15
@@ -52,27 +59,35 @@ function triggerBookmarkPressHaptic() {
 
 interface Props {
   activeBookmarks: Bookmark[]
+  surface: "text" | "audio"
+  readerBookmarkPage?: EPUBViewRef["getBookmarkPage"] | undefined
 }
 
-export function BookmarkItem({ activeBookmarks }: Props) {
+export function BookmarkItem({
+  activeBookmarks,
+  surface,
+  readerBookmarkPage,
+}: Props) {
+  const dispatch = useAppDispatch()
   const bookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
   const format = useAppSelector(getCurrentlyPlayingFormat)
   const { data: book } = useGetBookQuery(
     bookUuid ? { uuid: bookUuid } : skipToken,
   )
-  // While a jump is previewed ("Back to where I was"), page turns move the
-  // view but the saved position stays put: bookmark what is on screen.
-  const previewing = useAppSelector(({ passage }) =>
-    bookUuid &&
-    passage.navigation?.context.bookUuid === bookUuid &&
-    passage.navigation.preview
-      ? passage.navigation.viewport.locator
-      : null,
+  const viewedLocator = useAppSelector(({ passage }) =>
+    bookUuid && format
+      ? getReaderViewportLocator(passage.navigation, {
+          bookUuid,
+          format,
+          surface,
+        })
+      : undefined,
   )
   const [createBookmark] = useCreateBookmarkMutation()
   const [deleteBookmarks] = useDeleteBookmarksMutation()
   const bookmarkScale = useSharedValue(1)
   const bookmarkRotation = useSharedValue(0)
+  const changingBookmark = useRef(false)
 
   const position = useAppSelector(getPosition)
   const currentTrack = useAppSelector(getCurrentTrack)
@@ -106,30 +121,69 @@ export function BookmarkItem({ activeBookmarks }: Props) {
         className="items-center rounded"
         size="icon"
         variant="ghost"
-        onPress={() => {
+        onPress={async () => {
+          if (changingBookmark.current) return
+          changingBookmark.current = true
           triggerBookmarkPressHaptic()
-          if (showActive) {
-            deleteBookmarks({
-              bookUuid,
-              bookmarkUuids: activeBookmarks.map((bookmark) => bookmark.uuid),
-            })
-          } else {
-            const locatorForCreate = isStandaloneAudiobook
-              ? currentTrack
-                ? buildAudiobookLocator(tracks, currentTrack, position)
-                : undefined
-              : (previewing ?? book?.position?.locator)
+          try {
+            const page = await readerBookmarkPage?.()
+            if (readerBookmarkPage && !page) {
+              logger.error("Could not determine the current bookmark page")
+              return
+            }
+            const bookmarkUuids =
+              page?.activeBookmarkIds ??
+              activeBookmarks.map((bookmark) => bookmark.uuid)
+            // The button can lag a page turn. Reconcile the icon from the
+            // measurement without reversing the action the reader pressed.
+            if (showActive) {
+              if (bookmarkUuids.length > 0)
+                await deleteBookmarks({ bookUuid, bookmarkUuids }).unwrap()
+              return
+            }
+            if (bookmarkUuids.length > 0) return
 
-            if (!locatorForCreate) return
-
-            createBookmark({
+            let locatorForCreate = page
+              ? page.locator
+              : isStandaloneAudiobook
+                ? currentTrack &&
+                  buildAudiobookLocator(tracks, currentTrack, position)
+                : (viewedLocator ?? book?.position?.locator)
+            if (!locatorForCreate) {
+              logger.error("Could not determine a locator for a new bookmark")
+              return
+            }
+            if (
+              format === "readaloud" &&
+              page?.narrationTotalProgression !== undefined
+            ) {
+              const positions = await dispatch(
+                localApi.endpoints.getBookPositions.initiate(
+                  { bookUuid, format },
+                  { subscribe: false },
+                ),
+              ).unwrap()
+              locatorForCreate = withNarrationPagePosition(
+                locatorForCreate,
+                page.narrationTotalProgression,
+                positions?.length ?? 0,
+              )
+            }
+            await createBookmark({
               uuid: randomUUID(),
               bookUuid,
               locator: locatorForCreate,
-            })
-              .unwrap()
-              .then(runBookmarkConfirmationAnimation)
-              .catch(() => {})
+            }).unwrap()
+            runBookmarkConfirmationAnimation()
+          } catch (error) {
+            logger.error(
+              showActive
+                ? "Could not remove bookmark"
+                : "Could not add bookmark",
+              error,
+            )
+          } finally {
+            changingBookmark.current = false
           }
         }}
       >
