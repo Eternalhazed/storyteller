@@ -97,6 +97,7 @@ export async function upsertServerBooks(
     for (const serverBook of serverBooks) {
       const statusName = serverBook.status?.name ?? "To read"
       const statusUuid = statusMap.get(statusName) ?? defaultStatus.uuid
+      const { listenerRating } = serverBook
 
       booksToInsert.push({
         uuid: serverBook.uuid,
@@ -106,6 +107,7 @@ export async function upsertServerBooks(
         serverUuid: serverUuid,
         description: serverBook.description,
         publicationDate: serverBook.publicationDate,
+        listenerRating: listenerRating ? JSON.stringify(listenerRating) : null,
         rating: serverBook.rating,
         language: serverBook.language,
         alignedAt: serverBook.alignedAt,
@@ -394,6 +396,7 @@ export async function upsertServerBooks(
             serverUuid: serverUuid,
             description: eb.ref("excluded.description"),
             publicationDate: eb.ref("excluded.publicationDate"),
+            listenerRating: eb.ref("excluded.listenerRating"),
             rating: eb.ref("excluded.rating"),
             language: eb.ref("excluded.language"),
             alignedAt: eb.ref("excluded.alignedAt"),

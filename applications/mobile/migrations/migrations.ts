@@ -66,6 +66,10 @@ import {
   down as addSeriesSummariesDown,
   up as addSeriesSummariesUp,
 } from "./1795000000003_add_series_summaries"
+import {
+  down as addAudibleRatingDown,
+  up as addAudibleRatingUp,
+} from "./1795000000004_add_audible_rating"
 
 export const migrations = {
   "1757893743063_init": {
@@ -141,5 +145,9 @@ export const migrations = {
   "1795000000003_add_series_summaries": {
     up: addSeriesSummariesUp,
     down: addSeriesSummariesDown,
+  },
+  "1795000000004_add_audible_rating": {
+    up: addAudibleRatingUp,
+    down: addAudibleRatingDown,
   },
 }

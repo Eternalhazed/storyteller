@@ -25,6 +25,7 @@ export default function SearchScreen() {
     <BookGrid
       title="Search"
       books={results}
+      renderRating
       refreshable={false}
       header={
         <View className="mx-safe-or-4 mb-2 gap-2">

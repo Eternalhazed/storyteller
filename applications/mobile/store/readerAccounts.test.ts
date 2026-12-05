@@ -124,6 +124,7 @@ const localMarker = id(8)
 const date = "2026-01-01 00:00:00"
 const scope = "1795000000002_scope_reader_accounts"
 const seriesSummaries = "1795000000003_add_series_summaries"
+const audibleRatingMigration = "1795000000004_add_audible_rating"
 const locator = (href: string) =>
   JSON.stringify({
     href,
@@ -141,6 +142,9 @@ function migrateReaderAccounts() {
   return fixture.db.transaction().execute(async (tr) => {
     await migrations[scope].up(tr as unknown as Kysely<unknown>)
     await migrations[seriesSummaries].up(tr as unknown as Kysely<unknown>)
+    await migrations[audibleRatingMigration].up(
+      tr as unknown as Kysely<unknown>,
+    )
   })
 }
 
@@ -196,6 +200,7 @@ function book(
     subtitle: null,
     description: null,
     publicationDate: null,
+    listenerRating: null,
     rating: null,
     language: null,
     alignedAt: null,
@@ -243,6 +248,33 @@ async function expectPersonalState(bookUuid: UUID, href: string) {
   expect((await getBookPosition(bookUuid))?.locator.href).toBe(href)
   expect((await getBook(bookUuid))?.position?.locator.href).toBe(href)
 }
+
+test("synced Audible ratings survive local reads and clear when an older server omits them", async () => {
+  await migrateReaderAccounts()
+  const listenerRating = {
+    average: 4.58,
+    count: 20_371,
+    reviews: 810,
+    asin: "EXAMPLE",
+  }
+  await sync(david, [
+    { ...book(sharedBook), listenerRating, rating: 3.5 },
+    book(privateBook),
+  ])
+
+  expect((await getBook(sharedBook))?.listenerRating).toEqual(listenerRating)
+  expect((await getBook(sharedBook))?.rating).toBe(3.5)
+  expect((await getBook(privateBook))?.listenerRating).toBeNull()
+  expect((await getBook(localBook))?.listenerRating).toBeNull()
+  expect(
+    (await getBooks()).find(({ uuid }) => uuid === sharedBook)?.listenerRating,
+  ).toEqual(listenerRating)
+
+  const { listenerRating: _listenerRating, ...olderBook } = book(sharedBook)
+  await sync(david, [{ ...olderBook, rating: 4 } as ServerBook])
+  expect((await getBook(sharedBook))?.listenerRating).toBeNull()
+  expect((await getBook(sharedBook))?.rating).toBe(4)
+})
 
 test("switching accounts hides unreadable books and account state without discarding shared downloads", async () => {
   await migrateReaderAccounts()

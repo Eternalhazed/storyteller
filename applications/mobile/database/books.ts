@@ -207,6 +207,7 @@ export function bookQuery(options?: { withManifests?: boolean }) {
       "book.id",
       "book.language",
       "book.publicationDate",
+      "book.listenerRating",
       "book.rating",
       "book.subtitle",
       "book.suffix",

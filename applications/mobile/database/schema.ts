@@ -1,5 +1,6 @@
 import { type ColumnType } from "kysely"
 
+import { type BookRating } from "@storyteller/web/src/catalog/ratingTypes"
 import { type SeriesSummary } from "@storyteller/web/src/catalog/seriesSummaryTypes"
 
 import { type HighlightTint } from "@/colors"
@@ -44,6 +45,9 @@ export interface Book {
   description: string | null
   id: number | null
   language: Generated<string | null>
+  listenerRating: Generated<
+    ColumnType<BookRating | null, string | null, string | null>
+  >
   publicationDate: string | null
   rating: number | null
   subtitle: string | null

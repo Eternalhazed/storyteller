@@ -29,6 +29,7 @@ const lookup: HelperTurn = {
           pages: null,
           narrators: [],
           description: null,
+          rating: null,
         },
         series: null,
         state: "get",

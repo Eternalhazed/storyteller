@@ -101,6 +101,7 @@ test("resolved picks preserve their identifiers and attribution through Expo par
     pages: null,
     narrators: [],
     description: null,
+    rating: null,
   }
   const href = resolvedWorkHref(serverUuid, work, recommendationUuid)
   assert.equal(href.pathname, "/request/new")

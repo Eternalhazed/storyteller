@@ -17,6 +17,7 @@ import {
 } from "@/store/recommendations"
 import { type UUID } from "@/uuid"
 
+import { AudibleRating } from "./AudibleRating"
 import { Button } from "./ui/button"
 import { Text } from "./ui/text"
 
@@ -78,6 +79,7 @@ export function PickCard({
   pick,
   serverUuid,
   horizontal = false,
+  showRating = true,
   requestsEnabled = false,
   offline = false,
   outcome,
@@ -86,6 +88,7 @@ export function PickCard({
   pick: PickView
   serverUuid: UUID
   horizontal?: boolean
+  showRating?: boolean
   requestsEnabled?: boolean
   offline?: boolean
   outcome?: string
@@ -122,6 +125,7 @@ export function PickCard({
                 {byline(pick)}
               </Text>
             )}
+            {showRating && <AudibleRating rating={pick.work.rating} compact />}
             <Text
               numberOfLines={horizontal ? 1 : 2}
               className="text-muted-foreground text-sm"

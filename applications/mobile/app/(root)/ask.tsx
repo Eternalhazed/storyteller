@@ -15,6 +15,7 @@ import {
 } from "react-native"
 import { KeyboardAvoidingView } from "react-native-keyboard-controller"
 
+import { AudibleRating } from "@/components/AudibleRating"
 import {
   PickCard,
   RecommendationCover,
@@ -95,6 +96,7 @@ function AskBookCard({
       <View className="min-w-0 flex-1 gap-1.5">
         <Text className="font-semibold">{work.title}</Text>
         {!!work.authors.length && <Text>{work.authors.join(", ")}</Text>}
+        <AudibleRating rating={work.rating} compact />
         {(series || work.series) && (
           <Text className="text-muted-foreground text-sm">
             {series
@@ -289,15 +291,18 @@ function HelperResult({
                     size="flex"
                     onPress={() => setChoices({ ...choices, [index]: card })}
                   >
-                    <Text className="shrink">
-                      {[
-                        card.work.title,
-                        card.work.authors.join(", "),
-                        card.work.series?.name,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
+                    <View className="min-w-0 shrink gap-1">
+                      <Text>
+                        {[
+                          card.work.title,
+                          card.work.authors.join(", "),
+                          card.work.series?.name,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      <AudibleRating rating={card.work.rating} compact />
+                    </View>
                   </Button>
                 ))}
               </View>

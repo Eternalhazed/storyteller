@@ -8,6 +8,7 @@ import { Link, useLocalSearchParams, useRouter } from "expo-router"
 import { useEffect, useState } from "react"
 import { Pressable, View } from "react-native"
 
+import { AudibleRating } from "@/components/AudibleRating"
 import { BookMoreLinks } from "@/components/BookMoreLinks"
 import {
   PickBadges,
@@ -107,6 +108,7 @@ function PickDetails({
           {!!pick.work.authors.length && (
             <Text>{pick.work.authors.join(", ")}</Text>
           )}
+          <AudibleRating rating={pick.work.rating} />
           {pick.series && (
             <Text className="text-muted-foreground">
               {seriesLine(pick.series)}

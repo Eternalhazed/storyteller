@@ -14,6 +14,7 @@ import { useListAllServerBooks } from "@/hooks/useListAllServerBooks"
 import { usesSystemHeader } from "@/lib/nativeChrome"
 import { cn } from "@/lib/utils"
 
+import { AudibleRating } from "./AudibleRating"
 import { BackButton } from "./BackButton"
 import { BookThumbnail } from "./BookThumbnail"
 import { MiniPlayerWidget } from "./MiniPlayerWidget"
@@ -29,9 +30,16 @@ interface Props {
   books: BookWithRelations[]
   header?: ReactNode
   refreshable?: boolean
+  renderRating?: boolean
 }
 
-export function BookGrid({ title, books, header, refreshable = true }: Props) {
+export function BookGrid({
+  title,
+  books,
+  header,
+  refreshable = true,
+  renderRating = false,
+}: Props) {
   const dimensions = useWindowDimensions()
   const insets = useSafeAreaInsets()
 
@@ -123,6 +131,9 @@ export function BookGrid({ title, books, header, refreshable = true }: Props) {
             renderItem={({ item: book }) => (
               <View className="mx-1.5 my-2" style={{ width: thumbnailWidth }}>
                 <BookThumbnail book={book} width={thumbnailWidth} />
+                {renderRating && (
+                  <AudibleRating rating={book.listenerRating} compact />
+                )}
               </View>
             )}
             ListFooterComponent={<View className="h-40 w-full" />}

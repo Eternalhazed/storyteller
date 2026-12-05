@@ -72,6 +72,7 @@ export function HomeRecommendations({
               pick={pick}
               serverUuid={serverUuid}
               horizontal
+              showRating={false}
             />
           ))}
         </ScrollView>

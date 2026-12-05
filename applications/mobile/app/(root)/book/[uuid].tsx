@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, LibraryBig, Tag } from "lucide-react-native"
 import { Fragment, memo, useState } from "react"
 import { RefreshControl, ScrollView, View } from "react-native"
 
+import { AudibleRating } from "@/components/AudibleRating"
 import { BackButton } from "@/components/BackButton"
 import BookDescription from "@/components/BookDescription"
 import { BookMoreLinks } from "@/components/BookMoreLinks"
@@ -284,6 +285,7 @@ export default function BookDetailsScreen() {
                   ))}
                 </Text>
               )}
+              <AudibleRating rating={book.listenerRating} />
             </Stack>
             {/* Group forces a row; this block stacks status and formats. */}
             <View className="mb-4 items-stretch gap-3 self-stretch">
