@@ -5,6 +5,7 @@ import {
   setupTestDb,
   type TestDbContext,
 } from "@/__tests__/harness/testDb"
+import { upsertPosition } from "@/database/positions"
 import {
   getProgressionDocument,
   ProgressionConflictError,
@@ -428,6 +429,39 @@ describe("the book's status", () => {
     })
 
     expect(await statusName()).toBe("Read")
+  })
+
+  it("leaves the status to a client that sets it itself", async () => {
+    await setStatus("Reading")
+
+    await upsertProgression(
+      userId,
+      bookUuid,
+      "ebook",
+      {
+        ebook: {
+          modified: "2024-01-01T00:00:00.000Z",
+          progression: 0.99,
+          device: DEVICE,
+          title: "Chapter One",
+          references: [],
+        },
+      },
+      { autoStatus: false },
+    )
+    await upsertPosition(
+      userId,
+      bookUuid,
+      {
+        href: CHAPTER_1,
+        type: "application/xhtml+xml",
+        locations: { progression: 0.99, totalProgression: 0.99 },
+      },
+      Date.parse("2024-01-01T00:00:01.000Z"),
+      { autoStatus: false },
+    )
+
+    expect(await statusName()).toBe("Reading")
   })
 })
 

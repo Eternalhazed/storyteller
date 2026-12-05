@@ -57,6 +57,7 @@ export async function getProgressionDocument(
   }
 }
 
+/** `autoStatus: false`: see `upsertPosition`. */
 export async function upsertProgression(
   userId: UUID,
   bookUuid: UUID,
@@ -67,6 +68,7 @@ export async function upsertProgression(
       Omit<ProgressionDocument, "references"> & { references: UriReference[] }
     >
   >,
+  { autoStatus = true }: { autoStatus?: boolean } = {},
 ) {
   logger.debug("upsertPosition(...)")
   logger.debug("Incoming progressions")
@@ -198,40 +200,45 @@ export async function upsertProgression(
 
     const progression = firstDocument.progression
 
-    const statuses = await tr.selectFrom("status").selectAll().execute()
+    if (autoStatus) {
+      const statuses = await tr.selectFrom("status").selectAll().execute()
 
-    /* eslint-disable @typescript-eslint/no-non-null-assertion */
-    const toRead = statuses.find((status) => status.name === STATUS_TO_READ)!
-    const reading = statuses.find((status) => status.name === STATUS_READING)!
-    const read = statuses.find((status) => status.name === STATUS_READ)!
-    /* eslint-enable @typescript-eslint/no-non-null-assertion */
+      /* eslint-disable @typescript-eslint/no-non-null-assertion */
+      const toRead = statuses.find((status) => status.name === STATUS_TO_READ)!
+      const reading = statuses.find((status) => status.name === STATUS_READING)!
+      const read = statuses.find((status) => status.name === STATUS_READ)!
+      /* eslint-enable @typescript-eslint/no-non-null-assertion */
 
-    if ((!status || status.statusUuid === toRead.uuid) && progression < 0.98) {
-      logger.debug(
-        'Status is empty or "To read" and progression is less than 98%, setting to "Reading"',
-      )
-      await tr
-        .updateTable("bookToStatus")
-        .set({ statusUuid: reading.uuid })
-        .where("bookToStatus.bookUuid", "=", bookUuid)
-        .where("bookToStatus.userId", "=", userId)
-        .execute()
-    }
-    if (
-      (!status ||
-        status.statusUuid === toRead.uuid ||
-        status.statusUuid === reading.uuid) &&
-      progression >= 0.98
-    ) {
-      logger.debug(
-        'Status is empty or "To read" or "Reading" and progression is greater than 98%, setting to "Read"',
-      )
-      await tr
-        .updateTable("bookToStatus")
-        .set({ statusUuid: read.uuid })
-        .where("bookToStatus.bookUuid", "=", bookUuid)
-        .where("bookToStatus.userId", "=", userId)
-        .execute()
+      if (
+        (!status || status.statusUuid === toRead.uuid) &&
+        progression < 0.98
+      ) {
+        logger.debug(
+          'Status is empty or "To read" and progression is less than 98%, setting to "Reading"',
+        )
+        await tr
+          .updateTable("bookToStatus")
+          .set({ statusUuid: reading.uuid })
+          .where("bookToStatus.bookUuid", "=", bookUuid)
+          .where("bookToStatus.userId", "=", userId)
+          .execute()
+      }
+      if (
+        (!status ||
+          status.statusUuid === toRead.uuid ||
+          status.statusUuid === reading.uuid) &&
+        progression >= 0.98
+      ) {
+        logger.debug(
+          'Status is empty or "To read" or "Reading" and progression is greater than 98%, setting to "Read"',
+        )
+        await tr
+          .updateTable("bookToStatus")
+          .set({ statusUuid: read.uuid })
+          .where("bookToStatus.bookUuid", "=", bookUuid)
+          .where("bookToStatus.userId", "=", userId)
+          .execute()
+      }
     }
 
     const charRef =

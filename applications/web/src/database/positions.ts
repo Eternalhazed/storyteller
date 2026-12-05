@@ -51,12 +51,20 @@ export class PositionConflictError extends Error {
   }
 }
 
+/**
+ * `autoStatus: false` is for clients that set the reading status themselves
+ * (the app, under its finish settings): the position is then never what moves
+ * a book to Reading or Read.
+ */
 export async function upsertPosition(
   userId: UUID,
   bookUuid: UUID,
   locator: ReadiumLocator,
   timestamp: number,
-  overwriteOnEqual = false,
+  {
+    overwriteOnEqual = false,
+    autoStatus = true,
+  }: { overwriteOnEqual?: boolean; autoStatus?: boolean } = {},
 ) {
   logger.debug("upsertPosition(...)")
   logger.debug("Incoming position")
@@ -136,6 +144,8 @@ export async function upsertPosition(
 
       logger.debug("Updated existing position")
     }
+
+    if (!autoStatus) return true
 
     const statuses = await tr.selectFrom("status").selectAll().execute()
 

@@ -28,7 +28,9 @@ type Params = Promise<{
  *       than the current stored position, this will return a 409
  *       response to indicate that the position was not updated,
  *       and the client should attempt to get the current position
- *       from the server.
+ *       from the server. Unless `autoStatus` is `false`, the position
+ *       also moves the book to Reading, or to Read from 98%; clients that
+ *       set the reading status themselves send `autoStatus: false`.
  */
 export const POST = withHasPermission<Params>("bookRead")(async (
   request,
@@ -37,7 +39,8 @@ export const POST = withHasPermission<Params>("bookRead")(async (
   if (env.STORYTELLER_DEMO_MODE) {
     return new Response(null, { status: 403 })
   }
-  const body = (await request.json()) as Position
+  const body = (await request.json()) as Position & { autoStatus?: boolean }
+  const autoStatus = body.autoStatus !== false
   const { bookId } = await context.params
   let bookUuid: UUID
 
@@ -56,7 +59,9 @@ export const POST = withHasPermission<Params>("bookRead")(async (
   }
 
   try {
-    await upsertPosition(user.id, bookUuid, body.locator, body.timestamp)
+    await upsertPosition(user.id, bookUuid, body.locator, body.timestamp, {
+      autoStatus,
+    })
   } catch (e) {
     if (e instanceof PositionConflictError) {
       return Response.json(
@@ -84,7 +89,9 @@ export const POST = withHasPermission<Params>("bookRead")(async (
     // If the upsert succeeds, also update the v3 progression document
     if (progressionResult) {
       try {
-        await upsertProgression(user.id, bookUuid, null, progressionResult)
+        await upsertProgression(user.id, bookUuid, null, progressionResult, {
+          autoStatus,
+        })
       } catch (e) {
         if (
           e instanceof ProgressionConflictError ||

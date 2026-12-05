@@ -744,9 +744,12 @@ export const serverApi = createApi({
         serverUuid,
         username,
         method: "POST",
+        // The app sets Reading and Read itself, under the reader's finish
+        // settings, so the server must not mark a book read at 98%.
         body: {
           locator,
           timestamp,
+          autoStatus: false,
         },
       }),
     }),
