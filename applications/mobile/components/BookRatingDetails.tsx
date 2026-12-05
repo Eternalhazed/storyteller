@@ -1,5 +1,6 @@
 import { Star } from "lucide-react-native"
 import { Alert, Pressable, View } from "react-native"
+import { useCSSVariable } from "uniwind"
 
 import { type ReaderAccount } from "@/database/accounts"
 import { type BookWithRelations } from "@/database/books"
@@ -23,6 +24,8 @@ function RatingStars({
   rating: number | null
 }) {
   const [updateRating, { isLoading }] = serverApi.useUpdateBookRatingMutation()
+  // `currentColor` in an icon's fill does not follow its className.
+  const primary = useCSSVariable("--color-primary") as string
 
   async function save(value: number | null) {
     const { error } = await updateRating({
@@ -100,12 +103,7 @@ function RatingStars({
                     className="absolute inset-y-0 left-0 overflow-hidden"
                     style={{ width: 20 * fill }}
                   >
-                    <Icon
-                      as={Star}
-                      size={20}
-                      fill="currentColor"
-                      className="text-primary"
-                    />
+                    <Icon as={Star} size={20} color={primary} fill={primary} />
                   </View>
                 )}
               </View>
