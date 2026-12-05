@@ -1,8 +1,11 @@
+import { setImmediate } from "node:timers/promises"
+
 import { configureStore } from "@reduxjs/toolkit"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import {
+  bookDoubleTapped,
   bookLocatorChanged,
   playerClipChanged,
   readerArrivalReported,
@@ -59,6 +62,16 @@ const chapter = (number: number): ReadiumLocator => ({
   type: "application/xhtml+xml",
 })
 
+const reader: PassageContext = { ...context, format: "readaloud" }
+const anotherBook = "30414408-4fc3-44d8-b9f9-d56873d76543" as UUID
+
+function sentence(chapterNumber: number, number = 17) {
+  return {
+    ...chapter(chapterNumber),
+    locations: { fragments: [`chapter${chapterNumber}-s${number}`] },
+  }
+}
+
 function openBook(format: PassageContext["format"] = "ebook") {
   db.getBook.mockResolvedValue({
     position: { locator: chapter(19), timestamp: 1 },
@@ -75,6 +88,76 @@ function openBook(format: PassageContext["format"] = "ebook") {
   })
   store.dispatch(bookshelfSlice.actions.bookOpened({ bookUuid, format }))
   return store
+}
+
+async function openTapViewport(
+  chapterNumber: number,
+  { preview = false, isPlaying = false } = {},
+) {
+  const store = openBook("readaloud")
+  const origin = chapter(chapterNumber)
+  if (preview) {
+    const reference = actions.jump({
+      ...reader,
+      purpose: "reference",
+      origin: chapter(19),
+      target: { locator: origin },
+    })
+    store.dispatch(reference)
+    await vi.waitFor(() =>
+      expect(store.getState().passage.navigation?.move?.state).toBe("display"),
+    )
+    store.dispatch(
+      readerArrivalReported({ id: reference.payload.id, arrived: true }),
+    )
+    await vi.waitFor(() =>
+      expect(store.getState().passage.navigation?.move).toBeNull(),
+    )
+  } else {
+    store.dispatch(
+      actions.narrationDetached({ context: reader, locator: origin }),
+    )
+  }
+  if (isPlaying)
+    store.dispatch(bookshelfSlice.actions.isPlayingChanged({ isPlaying }))
+
+  const target = sentence(chapterNumber)
+  const relativeUri = "audio.m4b"
+  const start = chapterNumber * 10 + 1.25
+  let seconds = 190
+  playback.getClip.mockImplementation(async (_book, _format, locator) =>
+    locator.locations?.fragments?.[0] === target.locations?.fragments?.[0]
+      ? { relativeUrl: relativeUri, start }
+      : null,
+  )
+  playback.getCurrentTrack.mockResolvedValue({ bookUuid, relativeUri })
+  playback.getPosition.mockImplementation(async () => seconds)
+  const applySeek = async (_track: string, position: number) => {
+    seconds = position
+  }
+  playback.seekTo.mockImplementation(applySeek)
+
+  const navigation = () => store.getState().passage.navigation
+  const tap = (locator: ReadiumLocator = target, uuid = bookUuid) =>
+    store.dispatch(bookDoubleTapped({ bookUuid: uuid, locator, origin }))
+  const reportArrival = async (arrived: boolean) => {
+    await vi.waitFor(() => expect(navigation()?.move?.state).toBe("display"))
+    store.dispatch(
+      readerArrivalReported({ id: navigation()!.move!.id, arrived }),
+    )
+  }
+  return {
+    store,
+    navigation,
+    tap,
+    reportArrival,
+    origin,
+    target,
+    relativeUri,
+    start,
+    applySeek,
+    getSeconds: () => seconds,
+  }
 }
 
 afterEach(() => vi.resetAllMocks())
@@ -399,6 +482,182 @@ test("Play from here seeks and commits the chosen sentence instead of the previe
     expect.objectContaining({ bookUuid, locator: sentence }),
   )
   expect(store.getState().passage.navigation).toBeNull()
+})
+
+test.each([
+  {
+    description: "playing on a detached page ahead",
+    chapterNumber: 28,
+    isPlaying: true,
+  },
+  {
+    description: "paused on a detached page behind",
+    chapterNumber: 8,
+    isPlaying: false,
+  },
+  {
+    description: "playing on a detached page behind",
+    chapterNumber: 8,
+    isPlaying: true,
+  },
+  {
+    description: "paused in a reference preview",
+    chapterNumber: 6,
+    preview: true,
+  },
+])("double-tap seeks the exact sentence when $description", async (options) => {
+  const view = await openTapViewport(options.chapterNumber, options)
+  const seek = Promise.withResolvers<void>()
+  playback.seekTo.mockImplementation(async (uri: string, seconds: number) => {
+    await seek.promise
+    await view.applySeek(uri, seconds)
+  })
+
+  view.tap()
+  await view.reportArrival(true)
+  await vi.waitFor(() => expect(playback.seekTo).toHaveBeenCalled())
+  view.store.dispatch(
+    playerClipChanged({
+      clip: {
+        locator: view.target,
+        relativeUrl: view.relativeUri,
+        fragmentId: view.target.locations.fragments[0]!,
+        start: view.start,
+        end: view.start + 2,
+        duration: 2,
+      },
+    }),
+  )
+  expect(view.navigation()).toMatchObject({
+    viewport: { locator: view.origin },
+    ...(options.preview ? { preview: true } : { detached: true }),
+  })
+  expect(view.getSeconds()).toBe(190)
+  expect(db.updatePosition).not.toHaveBeenCalled()
+  expect(playback.play).not.toHaveBeenCalled()
+
+  seek.resolve()
+  await vi.waitFor(() =>
+    expect(playback.play).toHaveBeenCalledExactlyOnceWith(false),
+  )
+  expect(playback.seekTo).toHaveBeenCalledExactlyOnceWith(
+    view.relativeUri,
+    view.start,
+    true,
+  )
+  expect(view.getSeconds()).toBe(view.start)
+  expect(db.updatePosition).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ bookUuid, locator: view.target }),
+  )
+  expect(view.navigation()).toBeNull()
+})
+
+test.each([
+  "edition",
+  "clip",
+  "queue",
+  "viewport",
+  "rejected seek",
+  "unconfirmed seek",
+] as const)(
+  "double-tap retains the viewed passage and writes nothing on failure: %s",
+  async (failure) => {
+    const view = await openTapViewport(8, {
+      preview: failure === "rejected seek",
+    })
+    if (failure === "edition") db.getBook.mockResolvedValue(null)
+    if (failure === "clip") playback.getClip.mockResolvedValue(null)
+    if (failure === "queue")
+      playback.getCurrentTrack.mockResolvedValue({
+        bookUuid: anotherBook,
+        relativeUri: view.relativeUri,
+      })
+    if (failure === "rejected seek")
+      playback.seekTo.mockRejectedValue(new Error("Seek rejected"))
+    if (failure === "unconfirmed seek")
+      playback.seekTo.mockResolvedValue(undefined)
+    view.tap()
+    if (failure !== "edition" && failure !== "clip" && failure !== "queue")
+      await view.reportArrival(failure !== "viewport")
+    await vi.waitFor(
+      () => expect(view.navigation()?.move?.state).toBe("failed"),
+      { timeout: 2_000 },
+    )
+    expect(view.navigation()).toMatchObject({
+      viewport: { locator: view.origin },
+      ...(failure === "rejected seek" ? { preview: true } : { detached: true }),
+    })
+    expect(view.getSeconds()).toBe(190)
+    expect(db.updatePosition).not.toHaveBeenCalled()
+    expect(playback.play).not.toHaveBeenCalled()
+    if (failure !== "rejected seek" && failure !== "unconfirmed seek")
+      expect(playback.seekTo).not.toHaveBeenCalled()
+  },
+)
+
+test("double-tap ignores stale, wrong-book, unaligned, and protected selection events", async () => {
+  const view = await openTapViewport(28, { isPlaying: true })
+  view.tap(sentence(8))
+  view.tap(view.target, anotherBook)
+  view.tap(view.origin)
+  view.store.dispatch(actions.narrationProtectionStarted(reader))
+  view.tap()
+  expect(view.navigation()).toMatchObject({ detached: true, move: null })
+  expect(view.getSeconds()).toBe(190)
+  expect(db.updatePosition).not.toHaveBeenCalled()
+  expect(playback.seekTo).not.toHaveBeenCalled()
+  expect(playback.play).not.toHaveBeenCalled()
+})
+
+test("only the first double-tap plays while its seek is in flight", async () => {
+  const view = await openTapViewport(28, { isPlaying: true })
+  const seek = Promise.withResolvers<void>()
+  playback.seekTo.mockImplementation(async (uri: string, seconds: number) => {
+    await seek.promise
+    await view.applySeek(uri, seconds)
+  })
+  view.tap()
+  view.tap(sentence(28, 18))
+  await view.reportArrival(true)
+  await vi.waitFor(() => expect(playback.seekTo).toHaveBeenCalled())
+  view.tap(sentence(28, 18))
+  seek.resolve()
+  await vi.waitFor(() =>
+    expect(playback.play).toHaveBeenCalledExactlyOnceWith(false),
+  )
+  expect(playback.seekTo).toHaveBeenCalledExactlyOnceWith(
+    view.relativeUri,
+    view.start,
+    true,
+  )
+  expect(view.getSeconds()).toBe(view.start)
+  expect(db.updatePosition).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ bookUuid, locator: view.target }),
+  )
+})
+
+test("switching books during a double-tap seek never commits or resumes the old sentence", async () => {
+  const view = await openTapViewport(8)
+  const seek = Promise.withResolvers<void>()
+  playback.seekTo.mockImplementation(async (uri: string, seconds: number) => {
+    await seek.promise
+    await view.applySeek(uri, seconds)
+  })
+  view.tap()
+  await view.reportArrival(true)
+  await vi.waitFor(() => expect(playback.seekTo).toHaveBeenCalled())
+  view.store.dispatch(
+    bookshelfSlice.actions.bookOpened({
+      bookUuid: anotherBook,
+      format: "readaloud",
+    }),
+  )
+  seek.resolve()
+  await setImmediate()
+  expect(view.getSeconds()).toBe(view.start)
+  expect(view.navigation()).toBeNull()
+  expect(db.updatePosition).not.toHaveBeenCalled()
+  expect(playback.play).not.toHaveBeenCalled()
 })
 
 test("Contents seeks the chapter's measured sentence when the TOC target has no clip", async () => {

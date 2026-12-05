@@ -21,7 +21,7 @@ export const bookDoubleTapped = createAction(
   (payload: {
     bookUuid: UUID
     locator: ReadiumLocator
-    timestamp: number
+    origin: ReadiumLocator
   }) => ({
     payload,
   }),

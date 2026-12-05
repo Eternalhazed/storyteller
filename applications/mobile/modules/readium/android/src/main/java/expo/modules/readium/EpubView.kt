@@ -1253,7 +1253,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 clearMention = mode == "return" || mode == "live",
             )
         }
-        if (arrived && mode != "browse" && mode != "reference") {
+        if (arrived && mode != "browse" && mode != "reference" && mode != "here") {
             narrationDetached = false
             narrationDirection = null
             finishNarrationProtection()
@@ -1937,6 +1937,109 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
 
+    private val sentenceTapScript = """
+        ((onDoubleTap) => {
+            if (storyteller.sentenceTaps) return;
+            const delay = 350;
+            const radius = 24; // CSS pixels
+            let touch = null;
+            let pending = null;
+            let recognized = null;
+
+            const current = (start) => start.href === location.href &&
+                start.scrollX === scrollX && start.scrollY === scrollY &&
+                start.width === innerWidth && start.height === innerHeight &&
+                document.getSelection().isCollapsed;
+            const clearPending = () => {
+                if (pending) clearTimeout(pending.timer);
+                pending = null;
+            };
+            const cancel = () => {
+                touch = null;
+                recognized = null;
+                clearPending();
+            };
+            const forward = () => {
+                const tap = pending;
+                clearPending();
+                if (tap.element.isConnected && current(tap.start)) {
+                    tap.element.parentElement.dispatchEvent(tap.click);
+                }
+            };
+            document.addEventListener("touchstart", (event) => {
+                if (event.touches.length !== 1 || !document.getSelection().isCollapsed) {
+                    cancel();
+                    return;
+                }
+                touch = {
+                    href: location.href, scrollX, scrollY, width: innerWidth, height: innerHeight,
+                    time: event.timeStamp, identifier: event.touches[0].identifier,
+                };
+            }, { capture: true, passive: true });
+            document.addEventListener("touchend", (event) => {
+                // An ordinary tap outside a narrated sentence breaks the pair.
+                const start = touch;
+                touch = null;
+                if (!start || !current(start) || event.timeStamp - start.time >= delay) {
+                    cancel();
+                } else if (pending) {
+                    if (pending.timer === null) forward();
+                    else pending.canPair = false;
+                }
+            });
+            for (const name of ["touchmove", "touchcancel", "scroll", "wheel", "resize", "pagehide", "hashchange", "blur"]) {
+                window.addEventListener(name, cancel, { capture: true, passive: true });
+            }
+            document.addEventListener("visibilitychange", cancel);
+            document.addEventListener("selectionchange", () => {
+                if (!document.getSelection().isCollapsed) cancel();
+            });
+
+            const end = (event) => {
+                const start = touch;
+                touch = null;
+                if (!start || !current(start) || event.changedTouches.length !== 1 ||
+                    event.changedTouches[0].identifier !== start.identifier ||
+                    event.timeStamp - start.time >= delay) {
+                    cancel();
+                    return;
+                }
+
+                const element = event.currentTarget;
+                if (!storyteller.fragmentIds.includes(element.id)) return;
+                const { clientX: x, clientY: y } = event.changedTouches[0];
+                event.stopImmediatePropagation();
+                event.preventDefault();
+
+                if (pending && pending.canPair && current(pending.start) && pending.element === element &&
+                    event.timeStamp - pending.time <= delay && Math.hypot(x - pending.x, y - pending.y) <= radius) {
+                    clearPending();
+                    const token = Math.random().toString(36).slice(2);
+                    recognized = { token, start, element };
+                    onDoubleTap(element.id, location.pathname, token);
+                    return;
+                }
+
+                if (pending) forward();
+                const click = new MouseEvent("click", {
+                    bubbles: true, cancelable: true, composed: event.composed, clientX: x, clientY: y,
+                    altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey,
+                });
+                pending = { element, start, x, y, click, time: event.timeStamp, canPair: true,
+                    timer: setTimeout(() => {
+                        // Do not synthesize a click under a held second finger.
+                        if (touch) pending.timer = null;
+                        else forward();
+                    }, delay) };
+            };
+            storyteller.sentenceTaps = {
+                end,
+                isCurrent: (token) => recognized?.token === token &&
+                    recognized.element.isConnected && current(recognized.start),
+            };
+        })
+    """.trimIndent()
+
     fun setupUserScript(resource: Link): EpubView {
         val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
         activity?.lifecycleScope?.launch {
@@ -1949,9 +2052,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
             navigator?.evaluateJavascript(
                 """
-                globalThis.storyteller = {};
-                storyteller.doubleClickTimeout = null;
-                storyteller.touchMoved = false;
+                globalThis.storyteller ??= {};
+                $sentenceTapScript((fragment, resource, token) =>
+                    storytellerAPI.handleDoubleTap(fragment, resource, token));
                 if (${current.narrationEnabled} && !globalThis.storytellerTracksViewport) {
                     globalThis.storytellerTracksViewport = true;
                     const resource = window.location.pathname;
@@ -1969,60 +2072,22 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     });
                 }
 
-                storyteller.touchStartHandler = (event) => {
-                    storyteller.touchMoved = false;
-                }
-
-                storyteller.touchMoveHandler = (event) => {
-                    storyteller.touchMoved = true;
-                }
-
-                storyteller.touchEndHandler = (event) => {
-                    if (storyteller.touchMoved || !document.getSelection().isCollapsed || event.changedTouches.length !== 1) return;
-
-                    event.bubbles = true
-                    event.clientX = event.changedTouches[0].clientX
-                    event.clientY = event.changedTouches[0].clientY
-                    const clone = new MouseEvent('click', event);
-                    event.stopImmediatePropagation();
-                    event.preventDefault();
-
-                    if (storyteller.doubleClickTimeout) {
-                        clearTimeout(storyteller.doubleClickTimeout);
-                        storyteller.doubleClickTimeout = null;
-                        storytellerAPI.handleDoubleTap(event.currentTarget.id);
-                        return
-                    }
-
-                    const element = event.currentTarget;
-
-                    storyteller.doubleClickTimeout = setTimeout(() => {
-                        storyteller.doubleClickTimeout = null;
-                        element.parentElement.dispatchEvent(clone);
-                    }, 350);
-                }
-
-                storyteller.observer = new IntersectionObserver((entries) => {
+                storyteller.observer ??= new IntersectionObserver((entries) => {
                     entries.forEach((entry) => {
                         if (entry.isIntersecting) {
-                            entry.target.addEventListener('touchstart', storyteller.touchStartHandler)
-                            entry.target.addEventListener('touchmove', storyteller.touchMoveHandler)
-                            entry.target.addEventListener('touchend', storyteller.touchEndHandler)
+                            entry.target.addEventListener('touchend', storyteller.sentenceTaps.end, { passive: false });
                         } else {
-                            entry.target.removeEventListener('touchstart', storyteller.touchStartHandler)
-                            entry.target.removeEventListener('touchmove', storyteller.touchMoveHandler)
-                            entry.target.removeEventListener('touchend', storyteller.touchEndHandler)
+                            entry.target.removeEventListener('touchend', storyteller.sentenceTaps.end);
                         }
-                    })
-                }, {
-                    threshold: [0],
-                })
+                    });
+                }, { threshold: [0] });
 
-                document.addEventListener('selectionchange', () => {
-                    if (document.getSelection().isCollapsed) {
-                        storytellerAPI.handleSelectionCleared();
-                    }
-                });
+                if (!storyteller.reportsSelection) {
+                    storyteller.reportsSelection = true;
+                    document.addEventListener('selectionchange', () => {
+                        if (document.getSelection().isCollapsed) storytellerAPI.handleSelectionCleared();
+                    });
+                }
 
                 storyteller.isEntirelyOnScreen = function isEntirelyOnScreen(element) {
                     const rects = element.getClientRects()
@@ -2228,15 +2293,34 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     @JavascriptInterface
-    fun handleDoubleTap(fragment: String) {
-        val bookService = BookService
-        val currentLocator = navigator?.currentLocator?.value ?: return
-        val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
+    fun handleDoubleTap(fragment: String, resourcePath: String, token: String) {
         activity?.lifecycleScope?.launch {
-            val locator =
-                bookService.buildFragmentLocator(props!!.bookUuid, currentLocator.href, fragment)
+            val nav = navigator ?: return@launch
+            val bookUuid = props?.bookUuid ?: return@launch
+            val href = nav.currentLocator.value.href.removeFragment()
+            val path = Uri.decode(resourcePath)
+            // Readium serves publication paths under its own URL prefix. Match the
+            // longest path so chapter.xhtml cannot stand in for extras/chapter.xhtml.
+            val source = BookService.getPublication(bookUuid)?.readingOrder?.asSequence()
+                ?.mapNotNull { link ->
+                    val resource = link.url().removeFragment()
+                    val suffix = Uri.parse(resource.toString()).path?.trimStart('/') ?: return@mapNotNull null
+                    if (path.endsWith("/$suffix")) suffix.length to resource else null
+                }?.maxByOrNull { it.first }?.second ?: return@launch
+            if (!source.isEquivalent(href)) return@launch
 
-            onDoubleTouch(locator.toJSON().toMap())
+            val locator = BookService.buildFragmentLocator(bookUuid, source, fragment)
+            if (locator.locations.fragments.firstOrNull() != fragment) return@launch
+            // A preloaded WebView can post a late message. Only the current view
+            // can confirm this exact tap, and only while its viewport is unchanged.
+            val revision = displayedLocatorRevision
+            val confirmed = nav.evaluateJavascript(
+                "globalThis.storyteller?.sentenceTaps?.isCurrent(${JSONObject.quote(token)}) === true"
+            )
+            if (confirmed == "true" && navigator === nav && props?.bookUuid == bookUuid &&
+                revision == displayedLocatorRevision &&
+                source.isEquivalent(nav.currentLocator.value.href.removeFragment())
+            ) onDoubleTouch(locator.toJSON().toMap())
         }
     }
 

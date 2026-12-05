@@ -91,16 +91,20 @@ export function NavigationReturnControl({
               accessibilityLiveRegion="polite"
               className="px-3 py-3 text-sm"
             >
-              {nav.move?.purpose === "continue"
-                ? "Saving your place…"
-                : "Moving to passage…"}
+              {nav.move?.purpose === "play-here"
+                ? "Starting narration here…"
+                : nav.move?.purpose === "continue"
+                  ? "Saving your place…"
+                  : "Moving to passage…"}
             </Text>
           ) : (
             <>
               {failed && (
                 <View className="px-3 pt-2">
                   <Text accessibilityLiveRegion="polite" className="text-sm">
-                    Couldn’t open or save that passage.
+                    {nav.move?.purpose === "play-here"
+                      ? "Couldn’t start narration here."
+                      : "Couldn’t open or save that passage."}
                   </Text>
                   <Button
                     variant="ghost"

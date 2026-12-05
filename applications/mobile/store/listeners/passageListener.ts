@@ -3,19 +3,65 @@ import { isAnyOf } from "@reduxjs/toolkit"
 import { logger } from "@/logger"
 import { Storyteller, getClip } from "@/modules/readium"
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
-import { passageSurfaceEntered, readerArrivalReported } from "@/store/actions"
+import {
+  bookDoubleTapped,
+  passageSurfaceEntered,
+  readerArrivalReported,
+} from "@/store/actions"
 import { localApi } from "@/store/localApi"
 import {
   getCurrentlyPlayingBookUuid,
   getCurrentlyPlayingFormat,
 } from "@/store/selectors/bookshelfSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
-import { type Passage, passageSlice } from "@/store/slices/passageSlice"
+import {
+  type Passage,
+  type PassageContext,
+  isMoving,
+  passageSlice,
+  samePassageContext,
+} from "@/store/slices/passageSlice"
 
 import { startAppListening } from "./listenerMiddleware"
 import { getLocatorFromTrackPosition } from "./syncListeners"
 
 const { actions: passage } = passageSlice
+
+startAppListening({
+  actionCreator: bookDoubleTapped,
+  effect: ({ payload: { bookUuid, locator, origin } }, api) => {
+    const state = api.getState()
+    const context: PassageContext = {
+      bookUuid,
+      format: "readaloud",
+      surface: "text",
+    }
+    const { navigation, narrationHold } = state.passage
+    if (
+      getCurrentlyPlayingBookUuid(state) !== bookUuid ||
+      getCurrentlyPlayingFormat(state) !== context.format ||
+      !locator.locations?.fragments?.[0] ||
+      isMoving(navigation?.move) ||
+      (narrationHold && samePassageContext(narrationHold, context))
+    )
+      return
+    const viewport =
+      navigation &&
+      samePassageContext(navigation.context, context) &&
+      (navigation.detached || navigation.preview)
+        ? navigation.viewport.locator
+        : origin
+    if (locator.href.split("#", 1)[0] !== viewport.href.split("#", 1)[0]) return
+    api.dispatch(
+      passage.jump({
+        ...context,
+        purpose: "play-here",
+        target: { locator },
+        origin: viewport,
+      }),
+    )
+  },
+})
 
 startAppListening({
   predicate: (_, state, previous) => {
@@ -79,6 +125,19 @@ startAppListening({
         await api.delay(80)
       }
       throw new Error("Player did not reach the selected position")
+    }
+
+    async function confirmReaderArrival(locator: ReadiumLocator) {
+      let reached = false
+      const arrival = api.condition((action) => {
+        if (!readerArrivalReported.match(action) || action.payload.id !== id)
+          return false
+        reached = action.payload.arrived
+        return true
+      }, 12_000)
+      api.dispatch(passage.displayRequested({ id, locator }))
+      if (!(await arrival) || !reached)
+        throw new Error("Reader did not reach the selected passage")
     }
 
     try {
@@ -173,18 +232,10 @@ startAppListening({
         surface === "text" &&
         locator &&
         purpose !== "continue" &&
-        purpose !== "keep"
+        purpose !== "keep" &&
+        purpose !== "play-here"
       ) {
-        let reached = false
-        const arrival = api.condition((action) => {
-          if (!readerArrivalReported.match(action) || action.payload.id !== id)
-            return false
-          reached = action.payload.arrived
-          return true
-        }, 12_000)
-        api.dispatch(passage.displayRequested({ id, locator }))
-        if (!(await arrival) || !reached)
-          throw new Error("Reader did not reach the selected passage")
+        await confirmReaderArrival(locator)
       }
       if (!isCurrent() || !ownsPlayer()) return
       if (returnToNarration || purpose === "browse") {
@@ -211,7 +262,9 @@ startAppListening({
       ) {
         if (!audio && locator && book) {
           const positions =
-            format === "readaloud" && !locator.locations?.fragments?.length
+            format === "readaloud" &&
+            purpose !== "play-here" &&
+            !locator.locations?.fragments?.length
               ? await api
                   .dispatch(
                     localApi.endpoints.getBookPositions.initiate(
@@ -225,9 +278,18 @@ startAppListening({
           if (clip)
             audio = { relativeUri: clip.relativeUrl, seconds: clip.start }
         }
-        if (audio) await seekAudio(audio)
-        else if (surface === "audio" || purpose === "play-here")
+        if (!audio && (surface === "audio" || purpose === "play-here"))
           throw new Error("Passage has no audio position")
+        if (purpose === "play-here" && surface === "text" && locator) {
+          if (!isCurrent() || !ownsPlayer()) return
+          const track = await Storyteller.getCurrentTrack()
+          if (!isCurrent() || !ownsPlayer()) return
+          if (track?.bookUuid !== bookUuid)
+            throw new Error("Book narration unavailable")
+          // The page may have changed while the clip was being resolved.
+          await confirmReaderArrival(locator)
+        }
+        if (audio) await seekAudio(audio)
       }
       if (!locator && audio) {
         const { relativeUri, seconds } = audio
@@ -258,10 +320,9 @@ startAppListening({
               : undefined
         await writePosition(locator, timestamp)
       }
-      if (isCurrent()) {
-        api.dispatch(passage.moveCompleted({ id, viewport: { locator } }))
-        if (purpose === "play-here") await Storyteller.play(false)
-      }
+      if (!isCurrent() || !ownsPlayer()) return
+      api.dispatch(passage.moveCompleted({ id, viewport: { locator } }))
+      if (purpose === "play-here") await Storyteller.play(false)
     } catch (error) {
       if (!isCurrent()) return
       logger.warn("Could not complete passage navigation", error)

@@ -275,6 +275,109 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
     }
 }
 
+private let sentenceTapScript = """
+    ((onDoubleTap) => {
+        if (storyteller.sentenceTaps) return;
+        const delay = 350;
+        const radius = 24; // CSS pixels
+        let touch = null;
+        let pending = null;
+        let recognized = null;
+
+        const current = (start) => start.href === location.href &&
+            start.scrollX === scrollX && start.scrollY === scrollY &&
+            start.width === innerWidth && start.height === innerHeight &&
+            document.getSelection().isCollapsed;
+        const clearPending = () => {
+            if (pending) clearTimeout(pending.timer);
+            pending = null;
+        };
+        const cancel = () => {
+            touch = null;
+            recognized = null;
+            clearPending();
+        };
+        const forward = () => {
+            const tap = pending;
+            clearPending();
+            if (tap.element.isConnected && current(tap.start)) {
+                tap.element.parentElement.dispatchEvent(tap.click);
+            }
+        };
+        document.addEventListener("touchstart", (event) => {
+            if (event.touches.length !== 1 || !document.getSelection().isCollapsed) {
+                cancel();
+                return;
+            }
+            touch = {
+                href: location.href, scrollX, scrollY, width: innerWidth, height: innerHeight,
+                time: event.timeStamp, identifier: event.touches[0].identifier,
+            };
+        }, { capture: true, passive: true });
+        document.addEventListener("touchend", (event) => {
+            // An ordinary tap outside a narrated sentence breaks the pair.
+            const start = touch;
+            touch = null;
+            if (!start || !current(start) || event.timeStamp - start.time >= delay) {
+                cancel();
+            } else if (pending) {
+                if (pending.timer === null) forward();
+                else pending.canPair = false;
+            }
+        });
+        for (const name of ["touchmove", "touchcancel", "scroll", "wheel", "resize", "pagehide", "hashchange", "blur"]) {
+            window.addEventListener(name, cancel, { capture: true, passive: true });
+        }
+        document.addEventListener("visibilitychange", cancel);
+        document.addEventListener("selectionchange", () => {
+            if (!document.getSelection().isCollapsed) cancel();
+        });
+
+        const end = (event) => {
+            const start = touch;
+            touch = null;
+            if (!start || !current(start) || event.changedTouches.length !== 1 ||
+                event.changedTouches[0].identifier !== start.identifier ||
+                event.timeStamp - start.time >= delay) {
+                cancel();
+                return;
+            }
+
+            const element = event.currentTarget;
+            if (!storyteller.fragmentIds.includes(element.id)) return;
+            const { clientX: x, clientY: y } = event.changedTouches[0];
+            event.stopImmediatePropagation();
+            event.preventDefault();
+
+            if (pending && pending.canPair && current(pending.start) && pending.element === element &&
+                event.timeStamp - pending.time <= delay && Math.hypot(x - pending.x, y - pending.y) <= radius) {
+                clearPending();
+                const token = Math.random().toString(36).slice(2);
+                recognized = { token, start, element };
+                onDoubleTap(element.id, location.pathname, token);
+                return;
+            }
+
+            if (pending) forward();
+            const click = new MouseEvent("click", {
+                bubbles: true, cancelable: true, composed: event.composed, clientX: x, clientY: y,
+                altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey,
+            });
+            pending = { element, start, x, y, click, time: event.timeStamp, canPair: true,
+                timer: setTimeout(() => {
+                    // Do not synthesize a click under a held second finger.
+                    if (touch) pending.timer = null;
+                    else forward();
+                }, delay) };
+        };
+        storyteller.sentenceTaps = {
+            end,
+            isCurrent: (token) => recognized?.token === token &&
+                recognized.element.isConnected && current(recognized.start),
+        };
+    })
+    """
+
 class EPUBView: ExpoView {
     static weak var current: EPUBView?
 
@@ -739,8 +842,8 @@ class EPUBView: ExpoView {
     }
 
     @MainActor
-    func navigateToReference(locator: Locator) async -> Bool {
-        cancelReferenceNavigation()
+    func navigateToReference(locator: Locator, visibilityOnly: Bool = false) async -> Bool {
+        if !visibilityOnly { cancelReferenceNavigation() }
         guard let nav = navigator,
               nav.view.superview === self,
               window != nil,
@@ -771,6 +874,9 @@ class EPUBView: ExpoView {
             resources: nav.publication.readingOrder.map { $0.url().string },
             progression: progression
         ) else { return false }
+        if visibilityOnly {
+            return await isReferenceVisible(nav: nav, target: target, script: script, progression: progression)
+        }
 
         let id = UUID()
         return await withCheckedContinuation { continuation in
@@ -1349,12 +1455,40 @@ extension EPUBView: WKScriptMessageHandler {
         Task {
             switch message.name {
                 case "storytellerDoubleClick":
-                    guard let fragment = message.body as? String else { return }
-                    guard let currentLocator = navigator?.currentLocation ?? props!.locator else { return }
-
-                    guard let locator = try? await BookService.shared.getLocatorFor(bookId: props!.bookId, href: currentLocator.href.string, fragment: fragment) else {
-                        return
+                    guard let tap = message.body as? [String: String],
+                          let fragment = tap["fragment"], let token = tap["token"],
+                          let resourcePath = tap["resource"]?.removingPercentEncoding,
+                          let nav = navigator, let bookId = props?.bookId,
+                          let currentHref = nav.currentLocation?.href else { return }
+                    // As with reference navigation, disambiguate identically named
+                    // resources at different depths under the server's URL prefix.
+                    var sourceHref: AnyURL?
+                    var bestLength = 0
+                    for link in nav.publication.readingOrder {
+                        let href = link.url()
+                        guard let path = URLComponents(string: href.string)?.percentEncodedPath.removingPercentEncoding else {
+                            continue
+                        }
+                        let suffix = path.hasPrefix("/") ? path : "/" + path
+                        if suffix.count > bestLength && resourcePath.hasSuffix(suffix) {
+                            sourceHref = href
+                            bestLength = suffix.count
+                        }
                     }
+                    guard let sourceHref, sourceHref.isEquivalentTo(currentHref),
+                          let locator = try? await BookService.shared.getLocatorFor(
+                              bookId: bookId, href: sourceHref.string, fragment: fragment
+                          ) else { return }
+                    // Only the current WebView can confirm this exact tap on
+                    // the still-visible page after the asynchronous clip lookup.
+                    let revision = displayedLocatorRevision
+                    let confirmed = await nav.evaluateJavaScript(
+                        "globalThis.storyteller?.sentenceTaps?.isCurrent(\(javascriptStringLiteral(token))) === true"
+                    )
+                    guard navigator === nav, props?.bookId == bookId,
+                          revision == displayedLocatorRevision,
+                          let currentHref = nav.currentLocation?.href, sourceHref.isEquivalentTo(currentHref),
+                          case .success(let result) = confirmed, (result as? Bool) == true else { return }
 
                     self.onDoubleTouch(locator.json)
                 case "storytellerSelectionCleared":
@@ -1396,58 +1530,19 @@ extension EPUBView: EPUBNavigatorDelegate {
         let initialLocatorHref = javascriptStringLiteral(currentLocator.href.string)
 
         var scriptSource = """
-            globalThis.storyteller = {};
-            storyteller.doubleClickTimeout = null;
-            storyteller.touchMoved = false;
-
-            storyteller.touchStartHandler = (event) => {
-                storyteller.touchMoved = false;
-            }
-
-            storyteller.touchMoveHandler = (event) => {
-                storyteller.touchMoved = true;
-            }
-
-            storyteller.touchEndHandler = (event) => {
-                if (storyteller.touchMoved || !document.getSelection().isCollapsed || event.changedTouches.length !== 1) return;
-
-                event.bubbles = true
-                event.clientX = event.changedTouches[0].clientX
-                event.clientY = event.changedTouches[0].clientY
-                const clone = new MouseEvent('click', event);
-                event.stopImmediatePropagation();
-                event.preventDefault();
-
-                if (storyteller.doubleClickTimeout) {
-                    clearTimeout(storyteller.doubleClickTimeout);
-                    storyteller.doubleClickTimeout = null;
-                    window.webkit.messageHandlers.storytellerDoubleClick.postMessage(event.currentTarget.id);
-                    return
-                }
-
-                const element = event.currentTarget;
-
-                storyteller.doubleClickTimeout = setTimeout(() => {
-                    storyteller.doubleClickTimeout = null;
-                    element.parentElement.dispatchEvent(clone);
-                }, 350);
-            }
+            globalThis.storyteller ??= {};
+            \(sentenceTapScript)((fragment, resource, token) =>
+                window.webkit.messageHandlers.storytellerDoubleClick.postMessage({ fragment, resource, token }));
 
             storyteller.observer = new IntersectionObserver((entries) => {
                 entries.forEach((entry) => {
                     if (entry.isIntersecting) {
-                        entry.target.addEventListener('touchstart', storyteller.touchStartHandler)
-                        entry.target.addEventListener('touchmove', storyteller.touchMoveHandler)
-                        entry.target.addEventListener('touchend', storyteller.touchEndHandler)
+                        entry.target.addEventListener('touchend', storyteller.sentenceTaps.end, { passive: false });
                     } else {
-                        entry.target.removeEventListener('touchstart', storyteller.touchStartHandler)
-                        entry.target.removeEventListener('touchmove', storyteller.touchMoveHandler)
-                        entry.target.removeEventListener('touchend', storyteller.touchEndHandler)
+                        entry.target.removeEventListener('touchend', storyteller.sentenceTaps.end);
                     }
-                })
-            }, {
-                threshold: [0],
-            })
+                });
+            }, { threshold: [0] });
 
             document.addEventListener('click', (event) => {
                 if (event.target.closest('a')) return;
@@ -1598,9 +1693,10 @@ extension EPUBView: EPUBNavigatorDelegate {
             }
 
             storyteller.fragmentIds = \(jsFragmentsArray);
-            storyteller.fragmentIds.map((id) => document.getElementById(id)).forEach((element) => {
-                storyteller.observer.observe(element)
-            })
+            storyteller.fragmentIds.forEach((id) => {
+                const element = document.getElementById(id);
+                if (element) storyteller.observer.observe(element);
+            });
 
             storyteller.getFragmentPageProportion = function getFragmentPageProportion(fragmentId) {
                 const element = document.getElementById(fragmentId);
@@ -1684,8 +1780,9 @@ extension EPUBView: EPUBNavigatorDelegate {
 
                 await navigator.evaluateJavaScript("""
                 storyteller.fragmentIds = \(jsFragmentsArray);
-                storyteller.fragmentIds.map((id) => document.getElementById(id)).forEach((element) => {
-                    storyteller.observer.observe(element)
+                storyteller.fragmentIds.forEach((id) => {
+                    const element = document.getElementById(id);
+                    if (element) storyteller.observer.observe(element);
                 });
             """)
                 if props!.isPlaying, props!.locator?.href == locator.href, let propLocator = props!.locator {

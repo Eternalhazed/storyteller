@@ -205,6 +205,10 @@ export function Epub({ book, format, locator }: Props) {
   }, [hideStatusbar?.enabled, preferences?.showReaderUi])
 
   const epubViewRef = useRef<EPUBViewRef | null>(null)
+  const displayed = useRef<{
+    bookUuid: UUID
+    locator: ReadiumLocator
+  } | null>(null)
 
   const passageContext = {
     bookUuid: book.uuid,
@@ -267,7 +271,7 @@ export function Epub({ book, format, locator }: Props) {
                           : "reference",
                 markMention,
               )
-            : await viewer.navigateToReference(target)
+            : await viewer.navigateToReference(target, purpose === "play-here")
         const sentence =
           arrived && narratedReader && purpose === "chapter"
             ? await viewer.getNarrationViewportStart(target)
@@ -612,6 +616,11 @@ export function Epub({ book, format, locator }: Props) {
             })
           }}
           onLocatorChange={(event) => {
+            if (format === "readaloud")
+              displayed.current = {
+                bookUuid: book.uuid,
+                locator: event.nativeEvent,
+              }
             dispatch(
               bookLocatorChanged({
                 bookUuid: book.uuid,
@@ -627,12 +636,25 @@ export function Epub({ book, format, locator }: Props) {
             })
           }}
           onDoubleTouch={(event) => {
-            if (preview || detached || isMoving(move)) return
+            if (
+              format !== "readaloud" ||
+              !isFocused ||
+              selection ||
+              definition ||
+              xrayCard ||
+              externalLookup ||
+              showingFootnote
+            )
+              return
+            const current = displayed.current
             dispatch(
               bookDoubleTapped({
                 bookUuid: book.uuid,
                 locator: event.nativeEvent,
-                timestamp: Date.now(),
+                origin:
+                  current?.bookUuid === book.uuid
+                    ? current.locator
+                    : viewportLocator,
               }),
             )
           }}

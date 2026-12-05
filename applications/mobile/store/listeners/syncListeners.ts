@@ -11,7 +11,6 @@ import {
   type StorytellerTrack,
 } from "@/modules/readium/src/Readium.types"
 import {
-  bookDoubleTapped,
   bookLocatorChanged,
   miniPlayerSliderChapterPositionChanged,
   nextTrackPressed,
@@ -41,7 +40,6 @@ import { startAppListening } from "./listenerMiddleware"
 const { actions: passage } = passageSlice
 
 const matchReaderLocatorUpdate = isAnyOf(
-  bookDoubleTapped,
   miniPlayerSliderChapterPositionChanged,
   bookLocatorChanged,
   serverPositionUpdated,
@@ -127,12 +125,7 @@ startAppListening({
     )
       return
 
-    if (action.type === bookDoubleTapped.type) {
-      await Storyteller.seekTo(clip.relativeUrl, clip.start + 0.01, true)
-      await Storyteller.play(false)
-    } else {
-      await Storyteller.seekTo(clip.relativeUrl, clip.start, true)
-    }
+    await Storyteller.seekTo(clip.relativeUrl, clip.start, true)
   },
 })
 
@@ -223,7 +216,7 @@ startAppListening({
       if (
         action.payload.isPlaying &&
         nav.preview &&
-        nav.move?.purpose !== "play-here"
+        (nav.move?.purpose !== "play-here" || !isMoving(nav.move))
       )
         await Storyteller.pause()
       return

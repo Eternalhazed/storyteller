@@ -329,8 +329,12 @@ export type EPUBViewRef = {
    * Resolves true only after the target is visible, including an already-visible
    * target. Returns false if unavailable, superseded, or unconfirmed after 8s.
    * Does not update the controlled locator prop or move audio playback.
+   * Pass visibilityOnly on iOS to check the target without navigating.
    */
-  navigateToReference: (locator: ReadiumLocator) => Promise<boolean>
+  navigateToReference: (
+    locator: ReadiumLocator,
+    visibilityOnly?: boolean,
+  ) => Promise<boolean>
   getFragmentPageProportion: (
     fragmentId: string,
   ) => Promise<FragmentPageProportion | null>

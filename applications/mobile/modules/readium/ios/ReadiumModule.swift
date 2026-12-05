@@ -211,9 +211,9 @@ public class ReadiumModule: Module {
                 await view.navigator?.goBackward(options: .animated)
             }
 
-            AsyncFunction("navigateToReference") { (view: EPUBView, locatorJson: [String: Any]) async throws -> Bool in
+            AsyncFunction("navigateToReference") { (view: EPUBView, locatorJson: [String: Any], visibilityOnly: Bool?) async throws -> Bool in
                 guard let locator = try Locator(json: locatorJson) else { return false }
-                return await view.navigateToReference(locator: locator)
+                return await view.navigateToReference(locator: locator, visibilityOnly: visibilityOnly == true)
             }
 
             AsyncFunction("getFragmentPageProportion") { (view: EPUBView, fragmentId: String) -> [String: Any]? in

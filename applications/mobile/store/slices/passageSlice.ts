@@ -125,7 +125,7 @@ function detachNarration(
 }
 /** A text detour never owns the audio position. */
 export function holdsPlayerPosition(nav: Navigation) {
-  if (nav.move?.purpose === "play-here") return isMoving(nav.move)
+  if (nav.move?.purpose === "play-here" && isMoving(nav.move)) return true
   if (isNarratedReader(nav.context) && nav.detached) return false
   return nav.preview || isMoving(nav.move)
 }
