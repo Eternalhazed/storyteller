@@ -600,6 +600,11 @@ export function booksQuery(userId?: UUID, options?: BooksQueryOptions) {
     .selectFrom("book")
     .selectAll("book")
     .select((eb) => [
+      eb
+        .selectFrom("bookCatalogRating")
+        .select("bookCatalogRating.rating")
+        .whereRef("bookCatalogRating.bookUuid", "=", "book.uuid")
+        .as("listenerRating"),
       jsonArrayFrom(
         eb
           .selectFrom("bookToCreator")

@@ -76,6 +76,7 @@ function catalogWork(
     subjects: ["Adventure"],
     description: null,
     coverUrl: null,
+    rating: null,
     ids: {},
   }
 }

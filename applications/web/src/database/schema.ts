@@ -140,6 +140,17 @@ export interface BookAccessView {
   userId: import("@/uuid").UUID
 }
 
+export interface BookCatalogRating {
+  asin: string | null
+  bookUuid: import("@/uuid").UUID
+  checkedAt: number
+  rating: ColumnType<
+    import("@/catalog/ratingTypes").BookRating,
+    string,
+    string
+  > | null
+}
+
 export interface BookRequest {
   alignJobUuid: import("@/uuid").UUID | null
   alignStatus: Generated<import("@/requests/types").AlignStatus>
@@ -687,7 +698,11 @@ export interface Recommendation {
   userId: import("@/uuid").UUID
   uuid: Generated<import("@/uuid").UUID>
   why: string
-  work: ColumnType<import("@/recommendations/types").PickWork, string, string>
+  work: ColumnType<
+    import("@/recommendations/types").StoredPickWork,
+    string,
+    string
+  >
   workIdentity: string
   workKey: string
 }
@@ -978,6 +993,7 @@ export interface DB {
   book: Book
   bookAccess: BookAccess
   bookAccessView: BookAccessView
+  bookCatalogRating: BookCatalogRating
   bookRequest: BookRequest
   bookRequestDownload: BookRequestDownload
   bookRequestEvent: BookRequestEvent

@@ -1995,3 +1995,9 @@ CREATE TABLE book_request_download (
 CREATE INDEX idx_book_request_download_request ON book_request_download (request_uuid, format);
 CREATE INDEX idx_book_request_download_hash ON book_request_download (infohash);
 CREATE INDEX idx_book_request_download_added ON book_request_download (added_at);
+CREATE TABLE book_catalog_rating (
+  book_uuid TEXT PRIMARY KEY NOT NULL REFERENCES book (uuid) ON DELETE CASCADE,
+  asin TEXT,
+  rating TEXT,
+  checked_at INTEGER NOT NULL
+);

@@ -12,7 +12,7 @@ const postCaptain = products.products.find(({ asin }) => asin === "B002UZI17C")!
 const [secretSocietyGirl] = ebooks.docs
 const seriesKey = "audible:B005NBOMVO"
 const productGroups =
-  "contributors,series,product_desc,product_attrs,media,category_ladders"
+  "contributors,series,product_desc,product_attrs,media,category_ladders,rating"
 const day = 86_400_000
 
 const fetch = vi.fn<(url: URL, init?: RequestInit) => Promise<Response>>()
@@ -68,7 +68,34 @@ describe("Audible catalog", () => {
       description: postCaptain.merchandising_summary,
       coverUrl: "https://m.media-amazon.com/images/I/51sJUdc4AWL._SL500_.jpg",
       ids: { asin: "B002UZI17C" },
+      rating: null,
     })
+    expect(fetch.mock.calls[0]?.[0].searchParams.get("response_groups")).toBe(
+      productGroups,
+    )
+  })
+
+  it("maps Audible rating distributions and hides counts below 25", async () => {
+    const ratings = [
+      { asin: "RATING0025", average: 4.75, count: 25, reviews: 0 },
+      { asin: "RATING0024", average: 4.5, count: 24, reviews: 3 },
+      { asin: "RATING0000", average: 0, count: 0, reviews: 0 },
+    ]
+    mockCatalog(() => ({
+      products: ratings.map(({ asin, average, count, reviews }) => ({
+        ...postCaptain,
+        asin,
+        rating: {
+          overall_distribution: { average_rating: average, num_ratings: count },
+          num_reviews: reviews,
+        },
+      })),
+    }))
+    const works = await getCatalog().search({
+      title: "Post Captain",
+      author: "Patrick O'Brian",
+    })
+    expect(works.map(({ rating }) => rating)).toEqual([ratings[0], null, null])
     expect(fetch.mock.calls[0]?.[0].searchParams.get("response_groups")).toBe(
       productGroups,
     )
@@ -228,6 +255,7 @@ describe("composite catalog", () => {
       language: "en",
       pages: 312,
       coverUrl: "https://covers.openlibrary.org/b/id/240281-L.jpg",
+      rating: null,
       ids: { olid: "OL8052018W", isbn13: "9780385340021" },
       subjects: secretSocietyGirl?.subject,
     })
@@ -290,10 +318,7 @@ describe("composite catalog", () => {
     const adapted = {
       ...postCaptain,
       asin: "0000000008",
-      authors: [
-        ...(postCaptain.authors ?? []),
-        { name: "Marty Ross - adaptation" },
-      ],
+      authors: [...postCaptain.authors, { name: "Marty Ross - adaptation" }],
     }
     mockCatalog(() => ({ products: [adapted, postCaptain] }))
     expect(

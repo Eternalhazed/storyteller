@@ -187,6 +187,7 @@ const TABLES = {
   },
   recommendation: { exclude: "served by the recommendations API, not synced" },
   catalogCache: { exclude: "server-internal cache, not synced" },
+  bookCatalogRating: { exclude: "served by the v2 books API, not synced" },
   seriesCatalogSummary: {
     exclude: "served by the series catalogs API, not synced",
   },

@@ -13,6 +13,7 @@ import { type UUID } from "@/uuid"
 
 import { cacheTtl } from "./cache"
 import { findCatalogSeries, matchesSeriesWork } from "./findSeries"
+import { refreshStaleLibraryRatings } from "./libraryRatings"
 import { authorKey } from "./normalize"
 
 async function loadSeriesSummary(
@@ -130,6 +131,9 @@ export function startSeriesSummaryScheduler(): void {
   const tick = async () => {
     if (running) return
     running = true
+    const ratings = refreshStaleLibraryRatings().catch((err: unknown) => {
+      logger.error({ err }, "Library ratings check failed")
+    })
     try {
       await refreshStaleSeriesSummaries()
       const runtime = getRequestRuntime()
@@ -139,6 +143,7 @@ export function startSeriesSummaryScheduler(): void {
     } catch (err) {
       logger.error({ err }, "Series catalog or automation check failed")
     } finally {
+      await ratings
       running = false
     }
   }

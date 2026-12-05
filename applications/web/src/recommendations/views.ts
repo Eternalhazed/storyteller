@@ -45,7 +45,7 @@ export function toPickView(pick: PickRow): PickView {
     uuid: pick.uuid,
     roundUuid: pick.roundUuid,
     section: pick.section,
-    work: pick.work,
+    work: { ...pick.work, rating: pick.work.rating ?? null },
     reason: pick.reason,
     why: pick.why,
     evidence: pick.evidence,

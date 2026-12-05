@@ -1,5 +1,6 @@
 import z from "zod"
 
+import { MIN_RATING_COUNT } from "@/catalog/ratingTypes"
 import { IDENTIFIER_KINDS } from "@/database/identifiers"
 import { COVER_ORIGINS } from "@/database/images"
 import { toIsoDateString } from "@/dates"
@@ -206,6 +207,15 @@ export const BookSchemaV2 = z.object({
         "Critic or crowd-sourced ratings from a third party. Deprecated in favor of external sources.",
     }),
   ),
+  listenerRating: z
+    .object({
+      average: z.number().min(1).max(5),
+      count: z.int().min(MIN_RATING_COUNT),
+      reviews: z.int().nonnegative(),
+      asin: z.string(),
+    })
+    .nullable()
+    .meta({ description: "Audible listener ratings for one edition." }),
   authors: z.array(BookAuthorSchemaV2),
   narrators: z.array(BookAuthorSchemaV2),
   creators: z.array(BookCreatorSchemaV2),
@@ -399,6 +409,7 @@ const BookUpdateValuesSchemaV2 = z.object({
     updatedAt: true,
     uuid: true,
     externalData: true,
+    listenerRating: true,
   }).shape,
   title: z.string().optional(),
   subtitle: z.string().nullable().optional(),

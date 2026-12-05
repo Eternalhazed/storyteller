@@ -32,7 +32,7 @@ import {
 } from "@/recommendations/scheduler"
 import { setPickState } from "@/recommendations/state"
 import { bookStatusChanged } from "@/recommendations/triggers"
-import { type InterviewView, type PickView } from "@/recommendations/types"
+import { type InterviewView } from "@/recommendations/types"
 import { buildRecommendationsView } from "@/recommendations/views"
 import {
   type WebSearchRequest,
@@ -112,7 +112,7 @@ async function view(userId: UUID = reader) {
   )
 }
 
-function titles(picks: PickView[]): string[] {
+function titles(picks: { work: { title: string } }[]): string[] {
   return picks.map((pick) => pick.work.title)
 }
 
@@ -210,6 +210,26 @@ describe("a full round", () => {
     const shown = titles((await view()).sections.flatMap((s) => s.picks))
     expect(shown).toContain("HMS Surprise")
     expect(shown).toContain("Killer of Men")
+  })
+
+  it("returns the chosen edition's rating and reads legacy picks as unrated", async () => {
+    const rating = { average: 4.6, count: 450, reviews: 37, asin: "EDITION001" }
+    catalog.works.get("audible:KM1")!.rating = rating
+    await round()
+    const pickView = async () =>
+      (await view()).sections
+        .flatMap((section) => section.picks)
+        .find((pick) => pick.work.title === "Killer of Men")
+    const pick = await pickView()
+    expect(pick?.work.rating).toEqual(rating)
+
+    const { rating: _rating, ...legacyWork } = pick!.work
+    await ctx.db
+      .updateTable("recommendation")
+      .set({ work: JSON.stringify(legacyWork) })
+      .where("uuid", "=", pick!.uuid)
+      .execute()
+    expect((await pickView())?.work.rating).toBeNull()
   })
 
   it("keeps a saved book out of every current section, not just its own round", async () => {

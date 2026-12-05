@@ -94,6 +94,7 @@ function mapDoc(doc: OpenLibraryDoc, isbn?: string): CatalogWork | null {
     coverUrl: doc.cover_i
       ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`
       : null,
+    rating: null,
     ids: { olid, ...(isbn13 && { isbn13 }) },
   }
 }
@@ -106,7 +107,7 @@ export const searchOpenLibrary: Catalog["search"] = async ({
   if (!title || limit < 1) return []
   return cachedList(
     JSON.stringify([title, author ?? null, limit]),
-    "ol:search:",
+    "ol:search:v2:",
     cacheTtl.search,
     async () => {
       const response = await openLibrary({
@@ -129,7 +130,7 @@ export async function getOpenLibraryWorks(
 ): Promise<Map<string, CatalogWork>> {
   const works = await cachedMany(
     ids,
-    "ol:work:",
+    "ol:work:v2:",
     cacheTtl.work,
     async (missing) => {
       const found = new Map<string, CatalogWork>()
@@ -184,7 +185,7 @@ export const findOpenLibraryByIsbn: Catalog["findByIsbn"] = async (isbns) => {
   }
   const works = await cachedMany(
     [...requested.values()],
-    "ol:isbn:",
+    "ol:isbn:v2:",
     cacheTtl.work,
     async (missing) => {
       const found = new Map<string, CatalogWork>()

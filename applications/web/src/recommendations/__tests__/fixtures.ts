@@ -33,6 +33,7 @@ export function work(
     subjects: ["Fiction"],
     description: `${title}, a novel.`,
     coverUrl: null,
+    rating: null,
     ids: { asin: key.split(":")[1] ?? key },
     ...extra,
   }

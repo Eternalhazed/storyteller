@@ -1,5 +1,7 @@
 // Kept free of server imports: the app reads these types too.
 
+import { type BookRating } from "./ratingTypes"
+
 /** A series a work belongs to, as the catalog lists it. */
 export type CatalogSeriesRef = {
   /** Stable id, e.g. `audible:B005NBOMVO`. */
@@ -30,6 +32,7 @@ export type CatalogWork = {
   subjects: string[]
   description: string | null
   coverUrl: string | null
+  rating: BookRating | null
   /** `asin`, `olid`, `isbn13` where known. */
   ids: Record<string, string>
 }

@@ -1,12 +1,21 @@
 import { cacheTtl, cachedList, cachedMany } from "./cache"
 import { requestCatalog } from "./limiter"
-import { authorKey, mainTitle } from "./normalize"
+import {
+  authorKey,
+  canonicalAuthor,
+  isFullEdition,
+  mainTitle,
+  normalizeText,
+  sameWork,
+  titleWithoutSubtitle,
+} from "./normalize"
+import { MIN_RATING_COUNT, type BookRating } from "./ratingTypes"
 import type { Catalog, CatalogSeries, CatalogWork } from "./types"
 
 const BASE_URL = "https://api.audible.com/1.0/catalog/products"
 const PRODUCT_GROUPS =
-  "contributors,series,product_desc,product_attrs,media,category_ladders"
-const PAGE_SIZE = 50
+  "contributors,series,product_desc,product_attrs,media,category_ladders,rating"
+export const AUDIBLE_PAGE_SIZE = 50
 
 const languageTags: Record<string, string> = {
   arabic: "ar",
@@ -46,8 +55,15 @@ type AudibleRelationship = {
   sequence?: string
 }
 
-type AudibleProduct = {
+type AudibleRatingProduct = {
   asin: string
+  rating?: {
+    overall_distribution?: { average_rating?: number; num_ratings?: number }
+    num_reviews?: number
+  }
+}
+
+type AudibleProduct = AudibleRatingProduct & {
   title?: string
   subtitle?: string
   authors?: { name: string }[]
@@ -129,6 +145,26 @@ function sequence(value: string | undefined): number | null {
   return Number.isFinite(position) ? position : null
 }
 
+function mapRating(product: AudibleRatingProduct): BookRating | null {
+  const average = product.rating?.overall_distribution?.average_rating
+  const count = product.rating?.overall_distribution?.num_ratings
+  const reviews = product.rating?.num_reviews
+  if (
+    average == null ||
+    !Number.isFinite(average) ||
+    average < 1 ||
+    average > 5 ||
+    count == null ||
+    !Number.isSafeInteger(count) ||
+    count < MIN_RATING_COUNT ||
+    reviews == null ||
+    !Number.isSafeInteger(reviews) ||
+    reviews < 0
+  )
+    return null
+  return { average, count, reviews, asin: product.asin }
+}
+
 function mapProduct(product: AudibleProduct): AudibleEdition | null {
   const rawTitle = product.title?.trim()
   if (!rawTitle || !product.asin) return null // Missing ASINs are returned without metadata.
@@ -169,12 +205,12 @@ function mapProduct(product: AudibleProduct): AudibleEdition | null {
       series: (product.series ?? []).flatMap((series) =>
         series.asin && series.title
           ? [
-            {
-              key: `audible:${series.asin}`,
-              name: series.title,
-              position: sequence(series.sequence),
-            },
-          ]
+              {
+                key: `audible:${series.asin}`,
+                name: series.title,
+                position: sequence(series.sequence),
+              },
+            ]
           : [],
       ),
       releaseDate:
@@ -188,7 +224,11 @@ function mapProduct(product: AudibleProduct): AudibleEdition | null {
       runtimeMinutes: product.runtime_length_min ?? null,
       pages: null,
       abridged:
-        format === "abridged" ? true : format === "unabridged" ? false : null,
+        format === "abridged" || /\(abridged\)\s*$/i.test(rawTitle)
+          ? true
+          : format === "unabridged"
+            ? false
+            : null,
       subjects: [...subjects].sort((a, b) => a[1] - b[1]).map(([name]) => name),
       description: (() => {
         const html =
@@ -196,6 +236,7 @@ function mapProduct(product: AudibleProduct): AudibleEdition | null {
         return html ? plainText(html) || null : null
       })(),
       coverUrl: product.product_images?.["500"] ?? null,
+      rating: mapRating(product),
       ids: {
         asin: product.asin,
         ...(product.isbn13 && { isbn13: product.isbn13 }),
@@ -212,20 +253,44 @@ function mapProduct(product: AudibleProduct): AudibleEdition | null {
 async function getEditions(
   ids: string[],
 ): Promise<Map<string, AudibleEdition>> {
-  return cachedMany(ids, "audible:product:", cacheTtl.work, async (missing) => {
-    const editions = new Map<string, AudibleEdition>()
-    for (let offset = 0; offset < missing.length; offset += PAGE_SIZE) {
-      const batch = missing.slice(offset, offset + PAGE_SIZE)
-      const response = await audible<AudibleResults>({
-        asins: batch.join(","),
-        response_groups: PRODUCT_GROUPS,
-      })
-      for (const product of response?.products ?? []) {
-        const edition = mapProduct(product)
-        if (edition) editions.set(product.asin, edition)
+  return cachedMany(
+    ids,
+    "audible:product:v2:",
+    cacheTtl.work,
+    async (missing) => {
+      const editions = new Map<string, AudibleEdition>()
+      for (
+        let offset = 0;
+        offset < missing.length;
+        offset += AUDIBLE_PAGE_SIZE
+      ) {
+        const batch = missing.slice(offset, offset + AUDIBLE_PAGE_SIZE)
+        const response = await audible<AudibleResults>({
+          asins: batch.join(","),
+          response_groups: PRODUCT_GROUPS,
+        })
+        for (const product of response?.products ?? []) {
+          const edition = mapProduct(product)
+          if (edition) editions.set(product.asin, edition)
+        }
       }
-    }
-    return editions
+      return editions
+    },
+  )
+}
+
+function searchProducts(
+  title: string,
+  author: string | null | undefined,
+  limit: number,
+  page = 0,
+) {
+  return audible<AudibleResults>({
+    title,
+    ...(author && { author }),
+    num_results: String(Math.min(AUDIBLE_PAGE_SIZE, limit)),
+    ...(page > 0 && { page: String(page) }),
+    response_groups: PRODUCT_GROUPS,
   })
 }
 
@@ -237,15 +302,10 @@ export const searchAudible: Catalog["search"] = async ({
   if (!title || limit < 1) return []
   return cachedList(
     JSON.stringify([title, author ?? null, limit]),
-    "audible:search:",
+    "audible:search:v2:",
     cacheTtl.search,
     async () => {
-      const response = await audible<AudibleResults>({
-        title,
-        ...(author && { author }),
-        num_results: String(Math.min(PAGE_SIZE, limit)),
-        response_groups: PRODUCT_GROUPS,
-      })
+      const response = await searchProducts(title, author, limit)
       return (response?.products ?? [])
         .flatMap((product) => {
           const edition = mapProduct(product)
@@ -254,6 +314,72 @@ export const searchAudible: Catalog["search"] = async ({
         .slice(0, limit)
     },
   )
+}
+
+export async function findAudibleRatingEdition(book: {
+  title: string
+  authors: string[]
+  language: string | null
+}): Promise<{ asin: string; rating: BookRating | null } | null> {
+  const title = titleWithoutSubtitle(book.title)
+  if (!mainTitle(title)) return null
+  const fullTitle = normalizeText(book.title)
+  const language = (book.language ?? "en").toLowerCase().split("-")[0]
+  let best: { asin: string; rating: BookRating | null; count: number } | null =
+    null
+  for (const author of new Set(
+    book.authors.map(canonicalAuthor).filter(Boolean),
+  )) {
+    for (let page = 0; ; page++) {
+      const response = await searchProducts(
+        title,
+        author,
+        AUDIBLE_PAGE_SIZE,
+        page,
+      )
+      const products = response?.products ?? []
+      for (const product of products) {
+        const count = product.rating?.overall_distribution?.num_ratings ?? 0
+        if (best && best.count >= count) continue
+        const edition = mapProduct(product)
+        if (!edition) continue
+        const { work, dramatized } = edition
+        if (
+          dramatized ||
+          !isFullEdition(work) ||
+          (work.language && work.language !== language) ||
+          normalizeText(work.title) !== fullTitle ||
+          !sameWork(work, book)
+        )
+          continue
+        best = { asin: product.asin, rating: work.rating, count }
+      }
+      if (
+        products.length < AUDIBLE_PAGE_SIZE ||
+        (page + 1) * AUDIBLE_PAGE_SIZE >= (response?.total_results ?? 0)
+      )
+        break
+    }
+  }
+
+  return best && { asin: best.asin, rating: best.rating }
+}
+
+/** Fresh ratings only; callers batch identifiers up to AUDIBLE_PAGE_SIZE. */
+export async function getAudibleRatings(
+  asins: string[],
+): Promise<Map<string, BookRating | null>> {
+  const response = await audible<{ products: AudibleRatingProduct[] }>({
+    asins: asins.join(","),
+    response_groups: "rating",
+  })
+  const ratings = new Map<string, BookRating | null>()
+  if (response) {
+    for (const product of response.products) {
+      ratings.set(product.asin, mapRating(product))
+    }
+  }
+  return ratings
 }
 
 export async function getAudibleWorks(
@@ -277,7 +403,7 @@ export async function getAudibleSeries(
 ): Promise<Map<string, CatalogSeries>> {
   const series = await cachedMany(
     ids,
-    "audible:series:",
+    "audible:series:v2:",
     cacheTtl.series,
     async (missing) => {
       const parents = await Promise.all(
@@ -381,7 +507,7 @@ export const audibleWorksByAuthor: Catalog["worksByAuthor"] = async (
   if (!identity || limit < 1) return []
   return cachedList(
     JSON.stringify([author, limit]),
-    "audible:author:",
+    "audible:author:v2:",
     cacheTtl.author,
     async () => {
       const today = new Date().toISOString().slice(0, 10)
@@ -390,7 +516,7 @@ export const audibleWorksByAuthor: Catalog["worksByAuthor"] = async (
         const response = await audible<AudibleResults>({
           author,
           products_sort_by: "-ReleaseDate",
-          num_results: String(PAGE_SIZE),
+          num_results: String(AUDIBLE_PAGE_SIZE),
           page: String(page),
           response_groups: PRODUCT_GROUPS,
         })
@@ -408,8 +534,8 @@ export const audibleWorksByAuthor: Catalog["worksByAuthor"] = async (
           }
         }
         if (
-          products.length < PAGE_SIZE ||
-          (page + 1) * PAGE_SIZE >= (response?.total_results ?? 0)
+          products.length < AUDIBLE_PAGE_SIZE ||
+          (page + 1) * AUDIBLE_PAGE_SIZE >= (response?.total_results ?? 0)
         )
           break
       }
@@ -427,10 +553,10 @@ export async function audibleSimilar(
   limit = 10,
 ): Promise<CatalogWork[]> {
   if (limit < 1) return []
-  const requested = Math.min(PAGE_SIZE, Math.max(20, limit))
+  const requested = Math.min(AUDIBLE_PAGE_SIZE, Math.max(20, limit))
   const works = await cachedList(
     `${asin}:${requested}`,
-    "audible:similar:",
+    "audible:similar:v2:",
     cacheTtl.similar,
     async () => {
       const today = new Date().toISOString().slice(0, 10)

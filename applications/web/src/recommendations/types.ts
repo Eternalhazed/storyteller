@@ -1,5 +1,6 @@
 // Kept free of server imports: the app reads these types too.
 
+import { type BookRating } from "@/catalog/ratingTypes"
 import { type ChosenWork } from "@/requests/types"
 import { type UUID } from "@/uuid"
 
@@ -86,6 +87,12 @@ export type PickWork = ChosenWork & {
   pages: number | null
   narrators: string[]
   description: string | null
+  rating: BookRating | null
+}
+
+/** Rows saved before ratings were added do not have the key. */
+export type StoredPickWork = Omit<PickWork, "rating"> & {
+  rating?: BookRating | null
 }
 
 export type PickSeries = {

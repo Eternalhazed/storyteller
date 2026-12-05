@@ -39,6 +39,7 @@ export function toPickWork(work: CatalogWork): PickWork {
     pages: work.pages,
     narrators: work.narrators,
     description: work.description ? work.description.slice(0, 800) : null,
+    rating: work.rating,
   }
 }
 
