@@ -55,11 +55,12 @@ export function seriesLine(series: PickSeries) {
         ? `${books} ${books === 1 ? "book" : "books"}`
         : null
       : `Book ${position}${books && books >= position ? ` of ${books}` : ""}`
-  return [
-    name,
-    order,
-    latestReleaseYear ? `Latest: ${latestReleaseYear}` : null,
-  ]
+  // Picks saved before the catalog fix carry Audible's placeholder year, 2200.
+  const latest =
+    latestReleaseYear && latestReleaseYear <= new Date().getFullYear() + 5
+      ? latestReleaseYear
+      : null
+  return [name, order, latest ? `Latest: ${latest}` : null]
     .filter(Boolean)
     .join(" · ")
 }

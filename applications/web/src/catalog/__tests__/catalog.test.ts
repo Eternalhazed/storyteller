@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { setupTestDb, type TestDbContext } from "@/__tests__/harness/testDb"
 import { getCatalog, setCatalogForTests } from "@/catalog"
 import { isNonfiction } from "@/catalog/normalize"
+import { isReleased } from "@/recommendations/candidates"
 
 import products from "./fixtures/audible-products.json"
 import relationships from "./fixtures/audible-series.json"
@@ -189,6 +193,76 @@ describe("Audible catalog", () => {
       series,
     )
     expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads Audible's 2200-01-01 placeholder as an unknown date, which counts as released", async () => {
+    const master = products.products.find(({ asin }) => asin === "B002V0KS9A")!
+    const extra = [
+      // The tidy edition has no date; a regional one with a date is preferred.
+      {
+        ...master,
+        asin: "BOOK100000",
+        title: `${master.title} (Unabridged)`,
+        release_date: "2011-03-01",
+      },
+      {
+        ...master,
+        asin: "BOOK100001",
+        title: "A lost voyage",
+        release_date: "2200-01-01",
+        series: [
+          { asin: "B005NBOMVO", title: "Aubrey/Maturin", sequence: "4" },
+        ],
+      },
+    ]
+    const catalogProducts = [
+      ...products.products.map((product) =>
+        product.asin === master.asin
+          ? { ...product, release_date: "2200-01-01" }
+          : product,
+      ),
+      ...extra,
+    ]
+    mockCatalog((url) => {
+      if (url.pathname.endsWith("/B005NBOMVO")) {
+        return {
+          product: {
+            ...relationships.product,
+            relationships: [
+              ...relationships.product.relationships,
+              ...extra.map(({ asin, series }) => ({
+                asin,
+                relationship_to_product: "child",
+                relationship_type: "series",
+                sequence: series[0]?.sequence,
+              })),
+            ],
+          },
+        }
+      }
+      if (url.searchParams.has("author")) return { products: catalogProducts }
+      const asins = new Set(url.searchParams.get("asins")?.split(","))
+      return {
+        products: catalogProducts.filter(({ asin }) => asins.has(asin)),
+      }
+    })
+
+    const series = (await getCatalog().getSeries([seriesKey])).get(seriesKey)
+    expect(series?.latestReleaseDate).toBe("2011-03-01")
+    expect(
+      series?.books.map(({ position, work }) => [
+        position,
+        work.key,
+        work.releaseDate,
+        isReleased(work),
+      ]),
+    ).toEqual([
+      [1, "audible:BOOK100000", "2011-03-01", true],
+      [2, "audible:B002UZI17C", "2004-01-07", true],
+      [4, "audible:BOOK100001", null, true],
+    ])
+    const author = await getCatalog().worksByAuthor("Patrick O'Brian")
+    expect(author.map(({ key }) => key)).toContain("audible:BOOK100001")
   })
 
   it("filters preorders, series, podcasts and false author matches", async () => {
@@ -425,6 +499,67 @@ it("expires negative entries after one day and product hits after 30 days", asyn
   expect(fetch.mock.calls[2]?.[0].searchParams.get("asins")).toBe(
     "B002UZI17C,0000000000",
   )
+})
+
+it("migrates cached Audible data that read the 2200 placeholder as a date", () => {
+  const { sqlite } = db!
+  const entry = (
+    position: number,
+    releaseDate: string | null,
+    released: boolean,
+  ) => ({
+    position,
+    coverUrl: null,
+    releaseDate,
+    released,
+    work: { title: `Book ${String(position)}`, authors: [], language: "en" },
+  })
+  sqlite.prepare("INSERT INTO series (uuid, name) VALUES (?, ?)").run("s", "S")
+  sqlite
+    .prepare(
+      "INSERT INTO series_catalog_summary (series_uuid, status, checked_at, books, title_matches) VALUES (?, 'found', ?, ?, '{}')",
+    )
+    .run(
+      "s",
+      "2026-12-01T00:00:00.000Z",
+      JSON.stringify([
+        entry(1, "2200-01-01", false),
+        entry(2, "2004-01-07", true),
+        entry(3, "2099-02-12", false),
+        entry(4, "2200-01-01", false),
+      ]),
+    )
+  const cache = sqlite.prepare(
+    "INSERT INTO catalog_cache (key, value, fetched_at) VALUES (?, '{}', 0)",
+  )
+  for (const key of [
+    "audible:series:v2:B005NBOMVO",
+    "audible:product:v2:B002V0KS9A",
+    "audible:series:v3:B005NBOMVO",
+    "ol:work:v2:OL1W",
+  ])
+    cache.run(key)
+
+  sqlite.exec(
+    readFileSync(
+      join("migrations", "144_audible_unknown_release_dates.sql"),
+      "utf-8",
+    ),
+  )
+
+  const books = sqlite
+    .prepare("SELECT books FROM series_catalog_summary")
+    .pluck()
+    .get()
+  expect(JSON.parse(String(books))).toEqual([
+    entry(1, null, true),
+    entry(2, "2004-01-07", true),
+    entry(3, "2099-02-12", false),
+    entry(4, null, true),
+  ])
+  expect(
+    sqlite.prepare("SELECT key FROM catalog_cache ORDER BY key").pluck().all(),
+  ).toEqual(["audible:series:v3:B005NBOMVO", "ol:work:v2:OL1W"])
 })
 
 it("tells nonfiction from novels by their subjects", () => {

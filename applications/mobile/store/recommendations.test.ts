@@ -50,6 +50,15 @@ test("details format optional catalog lengths and series order", () => {
     }),
     "Blue Seas · 2 books",
   )
+  assert.equal(
+    seriesLine({
+      name: "Fonthill",
+      position: 1,
+      books: 10,
+      latestReleaseYear: 2200,
+    }),
+    "Fonthill · Book 1 of 10",
+  )
 })
 
 test("series lengths can be combined, cleared, or reset to Any by picking all", () => {

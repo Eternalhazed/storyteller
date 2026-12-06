@@ -146,6 +146,9 @@ export function audibleId(key: string): string | null {
   return /^audible:([A-Z0-9]{10})$/.exec(key)?.[1] ?? null
 }
 
+/** Audible dates a product it has no release date for 2200-01-01. */
+const UNKNOWN_RELEASE = "2200-01-01"
+
 function sequence(value: string | undefined): number | null {
   if (!value || !/^\d+(?:\.\d+)?$/.test(value)) return null
   const position = Number(value)
@@ -192,6 +195,12 @@ function mapProduct(product: AudibleProduct): AudibleEdition | null {
   const language = product.language?.toLowerCase()
   const subtitle = product.subtitle?.trim() || null
   const releaseDate = product.release_date
+  const knownReleaseDate =
+    releaseDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(releaseDate) &&
+    releaseDate < UNKNOWN_RELEASE
+      ? releaseDate
+      : null
   // A subject can appear in multiple ladders, sometimes at different depths.
   const subjects = new Map<string, number>()
   for (const { ladder } of product.category_ladders ?? []) {
@@ -220,10 +229,7 @@ function mapProduct(product: AudibleProduct): AudibleEdition | null {
             ]
           : [],
       ),
-      releaseDate:
-        releaseDate && /^\d{4}-\d{2}-\d{2}$/.test(releaseDate)
-          ? releaseDate
-          : null,
+      releaseDate: knownReleaseDate,
       language: language
         ? (languageTags[language] ??
           (/^[a-z]{2}$/.test(language) ? language : null))
@@ -262,7 +268,7 @@ async function getEditions(
 ): Promise<Map<string, AudibleEdition>> {
   return cachedMany(
     ids,
-    "audible:product:v2:",
+    "audible:product:v3:",
     cacheTtl.work,
     async (missing) => {
       const editions = new Map<string, AudibleEdition>()
@@ -309,7 +315,7 @@ export const searchAudible: Catalog["search"] = async ({
   if (!title || limit < 1) return []
   return cachedList(
     JSON.stringify([title, author ?? null, limit]),
-    "audible:search:v2:",
+    "audible:search:v3:",
     cacheTtl.search,
     async () => {
       const response = await searchProducts(title, author, limit)
@@ -395,9 +401,11 @@ export async function getAudibleWorks(
 
 function editionScore({ work, dramatized, tidy }: AudibleEdition): number {
   return (
-    Number(work.language === "en") * 8 +
-    Number(work.abridged === false) * 4 +
-    Number(!dramatized) * 2 +
+    Number(work.language === "en") * 16 +
+    Number(work.abridged === false) * 8 +
+    Number(!dramatized) * 4 +
+    // A real date places the book in the series timeline.
+    Number(work.releaseDate !== null) * 2 +
     Number(tidy)
   )
 }
@@ -407,7 +415,7 @@ export async function getAudibleSeries(
 ): Promise<Map<string, CatalogSeries>> {
   const series = await cachedMany(
     ids,
-    "audible:series:v2:",
+    "audible:series:v3:",
     cacheTtl.series,
     async (missing) => {
       const parents = await Promise.all(
@@ -511,7 +519,7 @@ export const audibleWorksByAuthor: Catalog["worksByAuthor"] = async (
   if (!identity || limit < 1) return []
   return cachedList(
     JSON.stringify([author, limit]),
-    "audible:author:v2:",
+    "audible:author:v3:",
     cacheTtl.author,
     async () => {
       const today = new Date().toISOString().slice(0, 10)
@@ -529,9 +537,9 @@ export const audibleWorksByAuthor: Catalog["worksByAuthor"] = async (
           const edition = mapProduct(product)
           if (!edition) continue
           const { work } = edition
+          // No date counts as released: Audible leaves dates off older books.
           if (
-            work.releaseDate &&
-            work.releaseDate <= today &&
+            (!work.releaseDate || work.releaseDate <= today) &&
             work.authors.some((name) => authorKey(name) === identity)
           ) {
             works.set(work.key, work)
@@ -560,7 +568,7 @@ export async function audibleSimilar(
   const requested = Math.min(AUDIBLE_PAGE_SIZE, Math.max(20, limit))
   const works = await cachedList(
     `${asin}:${requested}`,
-    "audible:similar:v2:",
+    "audible:similar:v3:",
     cacheTtl.similar,
     async () => {
       const today = new Date().toISOString().slice(0, 10)
@@ -572,10 +580,9 @@ export async function audibleSimilar(
         `/${asin}/sims`,
       )
       return (response?.similar_products ?? []).flatMap((product) => {
-        const edition = mapProduct(product)
-        const work = edition?.work
-        return work?.releaseDate &&
-          work.releaseDate <= today &&
+        const work = mapProduct(product)?.work
+        return work &&
+          (!work.releaseDate || work.releaseDate <= today) &&
           product.asin !== asin
           ? [work]
           : []
