@@ -29,6 +29,7 @@ import { useAppDispatch } from "@/store/appState"
 import {
   canPickRequestRelease,
   REQUEST_FORMAT_LABEL,
+  formatAvailability,
 } from "@/store/requestCard"
 import {
   editionGroups,
@@ -568,21 +569,21 @@ function Picker({
   const formats = lockedFormat ? [lockedFormat] : FORMATS
   const ebook = lockedFormat === "audio" ? null : picks.ebook
   const audio = lockedFormat === "ebook" ? null : picks.audio
-  const missing =
-    searched && !shelfBookUuid && !elsewhere
-      ? formats.filter(
-          (format) =>
-            !(
-              format === "ebook"
-                ? searched.result.ebooks
-                : searched.result.audios
-            ).some(
-              (release) =>
-                !release.excluded && !blocked.includes(releaseKey(release)),
-            ),
-        )
-      : []
-  const notFound = missing.length > 0
+  const {
+    missing,
+    notFound,
+    line: availabilityLine,
+  } = searched && !shelfBookUuid && !elsewhere
+    ? formatAvailability(formats, (format) =>
+        (format === "ebook"
+          ? searched.result.ebooks
+          : searched.result.audios
+        ).some(
+          (release) =>
+            !release.excluded && !blocked.includes(releaseKey(release)),
+        ),
+      )
+    : { missing: [], notFound: false, line: null }
 
   const runAutomaticSearch = useEffectEvent(() => {
     void searchFor(work)
@@ -912,6 +913,9 @@ function Picker({
                     </Button>
                   )}
                 </View>
+              )}
+              {availabilityLine && (
+                <Text accessibilityLiveRegion="polite">{availabilityLine}</Text>
               )}
               <View className="border-border bg-card gap-1 rounded-lg border p-4">
                 <Text className="font-semibold">

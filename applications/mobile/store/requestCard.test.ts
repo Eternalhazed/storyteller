@@ -4,7 +4,7 @@ import {
 } from "@storyteller/web/src/requests/http"
 import { describe, expect, test } from "vitest"
 
-import { getRequestCard } from "./requestCard"
+import { formatAvailability, getRequestCard } from "./requestCard"
 
 const format = (status: FormatView["status"], progress = 0): FormatView => ({
   status,
@@ -212,5 +212,28 @@ describe("request card", () => {
       status: "Request pending",
       primary: null,
     })
+  })
+})
+
+describe("format availability", () => {
+  const both = ["ebook", "audio"] as const
+  test("is not found only when no format in scope has a usable release", () => {
+    expect(formatAvailability(both, () => false)).toEqual({
+      missing: ["ebook", "audio"],
+      notFound: true,
+      line: null,
+    })
+    expect(formatAvailability(both, (format) => format === "audio")).toEqual({
+      missing: ["ebook"],
+      notFound: false,
+      line: "Audiobook available · no EPUB yet",
+    })
+    expect(formatAvailability(both, (format) => format === "ebook")).toEqual({
+      missing: ["audio"],
+      notFound: false,
+      line: "Ebook available · no audiobook yet",
+    })
+    expect(formatAvailability(["ebook"], () => false).notFound).toBe(true)
+    expect(formatAvailability(both, () => true).line).toBeNull()
   })
 })

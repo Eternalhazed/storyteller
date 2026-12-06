@@ -11,6 +11,26 @@ export const REQUEST_FORMAT_LABEL: Record<RequestFormat, string> = {
   audio: "Audiobook",
 }
 
+/**
+ * What a release search found for the formats in scope. A recommendation is
+ * not found only when no format has a usable release; otherwise the line
+ * names the format that can be fetched now.
+ */
+export function formatAvailability(
+  formats: readonly RequestFormat[],
+  usable: (format: RequestFormat) => boolean,
+): { missing: RequestFormat[]; notFound: boolean; line: string | null } {
+  const missing = formats.filter((format) => !usable(format))
+  const notFound = missing.length > 0 && missing.length === formats.length
+  const line =
+    !notFound && missing.length
+      ? missing.includes("ebook")
+        ? "Audiobook available · no EPUB yet"
+        : "Ebook available · no audiobook yet"
+      : null
+  return { missing, notFound, line }
+}
+
 export function canPickRequestRelease(status: FormatView["status"]) {
   return status === "choosing" || status === "stalled" || status === "failed"
 }
