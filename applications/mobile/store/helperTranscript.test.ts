@@ -1,9 +1,14 @@
 import { type HelperTurn } from "@storyteller/web/src/recommendations/helper"
+import {
+  NO_LIMITS,
+  limitLabels,
+} from "@storyteller/web/src/recommendations/limits"
 import { type PickView } from "@storyteller/web/src/recommendations/types"
 import { type UUID } from "@storyteller/web/src/uuid"
 import { describe, expect, test } from "vitest"
 
 import {
+  activeLimits,
   helperHistory,
   helperHistoryText,
   withDictation,
@@ -126,5 +131,32 @@ describe("withDictation", () => {
 
   test("keeps the box within its limit", () => {
     expect(withDictation("abc", "defgh", 6)).toBe("abc de")
+  })
+})
+
+describe("conversation limits", () => {
+  test("carries the latest helper turn's limits; older saved turns have none", () => {
+    const limits = {
+      ...NO_LIMITS,
+      minSeriesBooks: 5,
+      excludeSubjects: ["mysteries"],
+    }
+    expect(activeLimits([])).toEqual(NO_LIMITS)
+    expect(
+      activeLimits([
+        { role: "helper", text: "Old", turn: lookup },
+        { role: "reader", text: "Military only" },
+      ]),
+    ).toEqual(NO_LIMITS)
+    expect(
+      activeLimits([
+        { role: "helper", text: "Hi", turn: { ...lookup, limits } },
+        { role: "reader", text: "More like that" },
+      ]),
+    ).toEqual(limits)
+    expect(limitLabels(limits)).toEqual([
+      { label: "Series of 5+ books", remove: "Any series length is fine." },
+      { label: "No mysteries", remove: "Mysteries are fine again." },
+    ])
   })
 })

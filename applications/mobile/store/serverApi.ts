@@ -24,6 +24,7 @@ import {
   type HelperMessage,
   type HelperTurn,
 } from "@storyteller/web/src/recommendations/helper"
+import { type ConversationLimits } from "@storyteller/web/src/recommendations/limits"
 import {
   type AskResult,
   type InterviewView,
@@ -345,13 +346,16 @@ export const serverApi = createApi({
     }),
     sendHelperMessage: build.mutation<
       HelperTurn,
-      RequestServer & { messages: HelperMessage[] }
+      RequestServer & {
+        messages: HelperMessage[]
+        limits: ConversationLimits
+      }
     >({
-      query: ({ serverUuid, messages }) => ({
+      query: ({ serverUuid, messages, limits }) => ({
         url: "/helper",
         serverUuid,
         method: "POST",
-        body: { messages },
+        body: { messages, limits },
       }),
       invalidatesTags: (turn, _error, { serverUuid }) =>
         turn?.result?.intent === "next" || turn?.result?.intent === "wish"

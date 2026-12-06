@@ -301,6 +301,7 @@ export function answer(fields: Record<string, unknown> = {}): ToolCall {
       show: "nothing",
       finished: null,
       picks: [],
+      limits: null,
       ...fields,
     },
   }

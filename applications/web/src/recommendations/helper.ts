@@ -15,6 +15,12 @@ import { type UUID } from "@/uuid"
 
 import { type AiConfig } from "./ai"
 import { type LibrarianAnswer, runLibrarian } from "./librarian"
+import {
+  type ConversationLimits,
+  NO_LIMITS,
+  conversationLimitsSchema,
+  shortfallText,
+} from "./limits"
 import { libraryBook } from "./lookup"
 import { buildProfile, isColdStart, loadReaderData } from "./reader"
 import { SECTION_LIMITS, inOrder, pickRows } from "./rounds"
@@ -42,12 +48,19 @@ export const helperRequestSchema = z.object({
       (messages) => messages.at(-1)?.role === "reader",
       "The last message must be from the reader",
     ),
+  /** The limits the last helper turn returned, carried to this one. */
+  limits: conversationLimitsSchema.optional(),
 })
 
 export type HelperTurn = {
   reply: string
   chips: string[]
   result: AskResult | null
+  /**
+   * Limits active after this turn; the app sends them back with the next
+   * message. Absent from turns a device saved before limits existed.
+   */
+  limits?: ConversationLimits
 }
 
 const STARTERS = [
@@ -82,6 +95,7 @@ export async function openHelper(userId: UUID): Promise<HelperTurn> {
       "What are you in the mood to read? Pick a starting point or tell me in your own words.",
     chips,
     result: null,
+    limits: NO_LIMITS,
   }
 }
 
@@ -166,6 +180,7 @@ export async function answerHelper(
   userId: UUID,
   ai: AiConfig,
   messages: HelperMessage[],
+  carried: ConversationLimits = NO_LIMITS,
 ): Promise<HelperTurn> {
   if (await budgetSpent(ai)) {
     return {
@@ -173,6 +188,7 @@ export async function answerHelper(
         "Reading helper has reached its monthly budget. It will be back next month.",
       chips: [],
       result: null,
+      limits: carried,
     }
   }
 
@@ -195,6 +211,7 @@ export async function answerHelper(
       restIgnored: false,
       exclude: [],
       spend,
+      limits: carried,
     })
   } catch (error) {
     if (error instanceof StructuredCallError || spend.searchMicroUsd) {
@@ -217,7 +234,23 @@ export async function answerHelper(
       ? await savePicks(userId, ai, messages, answer)
       : answer.found
   // Picks promised but none survived the checks: say so, not "here they are".
-  const reply = answer.show === "picks" && !result ? NOTHING_FIT : answer.reply
+  const shown =
+    result?.intent === "next" || result?.intent === "wish"
+      ? (result.picks?.length ?? 0)
+      : 0
+  const shortfall =
+    answer.show === "picks"
+      ? shortfallText(
+          shown,
+          answer.limits,
+          answer.dropped.length,
+          SECTION_LIMITS.asked,
+        )
+      : null
+  const reply =
+    answer.show === "picks" && !result && !shortfall
+      ? NOTHING_FIT
+      : [answer.reply.trim(), shortfall].filter(Boolean).join(" ")
   const offered = [
     ...new Set(answer.chips.map((chip) => chip.trim()).filter(Boolean)),
   ]
@@ -226,6 +259,7 @@ export async function answerHelper(
     // After acting, the model often offers nothing; keep a way forward.
     chips: offered.length || !result ? offered : FOLLOW_UPS[result.intent],
     result,
+    limits: answer.limits,
   }
 }
 

@@ -43,6 +43,7 @@ import {
 } from "./candidates"
 import { sqlTime } from "./clock"
 import { type LibrarianPick, runLibrarian } from "./librarian"
+import { NO_LIMITS } from "./limits"
 import { toPickWork } from "./lookup"
 import { type ReaderData, type ReaderProfile, rebuildProfile } from "./reader"
 import { uniqueSubjects, withoutSubjects } from "./subjects"
@@ -529,6 +530,7 @@ export async function runRound(uuid: UUID): Promise<void> {
           restIgnored: filter.restIgnored,
           exclude: picks.map((pick) => pick.work.title),
           spend,
+          limits: NO_LIMITS,
         })
         usage = answer.usage
         ignoredTwice.push(...answer.ignoredTwice)

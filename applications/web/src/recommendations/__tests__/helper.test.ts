@@ -13,6 +13,7 @@ import {
   helperRequestSchema,
   openHelper,
 } from "@/recommendations/helper"
+import { NO_LIMITS, limitBreach } from "@/recommendations/limits"
 import { type BookQuery } from "@/recommendations/lookup"
 import { setModelClientForTests } from "@/recommendations/model"
 import { drainRounds } from "@/recommendations/rounds"
@@ -374,6 +375,7 @@ describe("Reading helper", () => {
       reply: "I can help with books.",
       chips: ["Start a new series", "Find a book"],
       result: null,
+      limits: NO_LIMITS,
     })
     const [request] = model.requests
     expect(request?.system).toContain("steer back")
@@ -436,6 +438,98 @@ describe("Reading helper", () => {
         messages: [{ role: "helper", text: "Hi" }],
       }).success,
     ).toBe(false)
+  })
+
+  it("drops picks that break the conversation's limits, carries them to the next turn and says so", async () => {
+    model.candidates = [
+      { title: "Master and Commander", author: "Patrick O'Brian" },
+      { title: "Terms of Enlistment", author: "Marko Kloos" },
+      { title: "Killer of Men", author: "Christian Cameron" },
+    ]
+    // The model forgets to restate the limits; the carried ones still hold.
+    const carried = { ...NO_LIMITS, minSeriesBooks: 4, count: 3 }
+    const first = await answerHelper(
+      reader,
+      AI,
+      [
+        {
+          role: "reader",
+          text: "Series of at least four books, three of them",
+        },
+      ],
+      carried,
+    )
+    expect(model.prompts.at(-1)).toContain('"minSeriesBooks":4')
+    expect(first.limits).toEqual(carried)
+    expect(
+      first.result?.intent === "wish" &&
+        first.result.picks?.map((pick) => pick.work.title),
+    ).toEqual(["Master and Commander"])
+    expect(first.reply).toContain("Only 1 of the 3 you asked for fit")
+
+    // A limit stated in this turn applies to this turn's picks.
+    model.script = (step) =>
+      step === 0
+        ? [{ name: "check_books", input: { books: [book("Post Captain")] } }]
+        : [
+            answer({
+              reply: "Here is one.",
+              show: "picks",
+              picks: [
+                {
+                  key: "audible:AM1",
+                  reason: "Sea war",
+                  why: "",
+                  basis: ["e1"],
+                  stretch: false,
+                },
+              ],
+              limits: { ...carried, count: null, excludeSubjects: ["naval"] },
+            }),
+          ]
+    const second = await answerHelper(
+      reader,
+      AI,
+      [
+        { role: "reader", text: "Series of at least four books" },
+        { role: "helper", text: first.reply },
+        { role: "reader", text: "Nothing naval" },
+      ],
+      first.limits,
+    )
+    expect(second.limits?.excludeSubjects).toEqual(["naval"])
+    expect(second.result).toBeNull()
+    expect(second.reply).toBe(
+      "Here is one. I left out 1 that didn’t fit your limits.",
+    )
+  })
+
+  it("reads limits as the catalog can check them", () => {
+    const mystery = work("audible:X", "X", "Y", {
+      subjects: ["Mystery, Thriller & Suspense"],
+    })
+    expect(
+      limitBreach(mystery, null, {
+        ...NO_LIMITS,
+        excludeSubjects: ["mysteries"],
+      }),
+    ).toBe("about mysteries")
+    expect(limitBreach(mystery, 3, { ...NO_LIMITS, shape: "standalone" })).toBe(
+      "part of a series",
+    )
+    expect(
+      limitBreach(mystery, null, { ...NO_LIMITS, maxSeriesBooks: 3 }),
+    ).toBe("not part of a series")
+    // A series the catalog could not list cannot be measured.
+    expect(
+      limitBreach(mystery, undefined, { ...NO_LIMITS, minSeriesBooks: 5 }),
+    ).toBeNull()
+    expect(
+      limitBreach(work("ol:X", "X", "Y"), null, {
+        ...NO_LIMITS,
+        format: "audiobook",
+      }),
+    ).toBe("no audiobook")
   })
 })
 

@@ -31,6 +31,12 @@ import {
   rejection,
   seriesProgressFact,
 } from "./candidates"
+import {
+  type ConversationLimits,
+  NO_LIMITS,
+  conversationLimitsSchema,
+  limitBreach,
+} from "./limits"
 import { type BookQuery, card, findBook, findBooks } from "./lookup"
 import { dataBlock, modelClient } from "./model"
 import { type ReaderData, type ReaderProfile } from "./reader"
@@ -56,7 +62,8 @@ How to work:
 - The reader wants recommendations (a mood, "something like X", what to read after a finished book): when web_search is offered, call it first, together with similar_books or author_books if they help; readers' own recommendations find fitting books you would not think of. Add candidates from your own knowledge, then check every candidate with check_books before choosing. Only books check_books reports as "available" or "household" may be picks. Answer with show "picks", best first. When they finished a book in a series, check the next book of that series first (series name, number null).
 - To act you may ask one short question (show "nothing") with 2–5 chips the reader can tap. Act within three questions; never ask just to fill a slot or repeat an answered question.
 - Picks: real, published novels; a series starts where check_books says the reader should start. At most two by one author and one per series; at most one stretch outside their usual subjects, marked stretch. Each pick has reason (one line under 90 characters naming the strongest link to this reader or the request), why (at most two short sentences) and basis: ids of facts from the profile or tool results that the reason rests on. Cite at least one; never invent ids.
-- Preferences (series or standalone, series length, format, favoured subjects) are soft: prefer books that fit, but a clearly better book that crosses one is fine, and its card will say so. Never pick avoided subjects or authors, or books the reader turned down.
+- Preferences from the profile (series or standalone, series length, format, favoured subjects) are soft: prefer books that fit, but a clearly better book that crosses one is fine, and its card will say so. Never pick avoided subjects or authors, or books the reader turned down.
+- Limits the reader states in this conversation are hard: minimum or maximum series length, series or standalone, genres or subjects they rule out ("no mysteries"), when or where the books are set, format, and how many they want. Never pick a book that breaks one; a book whose setting you are unsure of does not fit an era limit. Limits carry over from <active_limits> to every later turn until the reader changes or lifts one. In chat, answer.limits is always the full active set after this message. When fewer books fit than the reader asked for, show fewer and say so; never fill up with books that break a limit.
 - web_search: an objective sentence and two or three short keyword queries from different angles ("books like <title>", "<trait> novels"). Use only the reader's own words and the books they named; never titles or authors from their history.
 - reply: 1–3 short sentences about what you show. Never claim to have requested anything; this tool never requests books. chips: 2–5 short next steps.
 - A helper message may end with "[Shown: …]" listing the cards the reader saw; use it for follow-ups ("the second one", "skip the first").`
@@ -92,6 +99,8 @@ const answerSchema = z.object({
       }),
     )
     .max(10),
+  /** The conversation's active limits after this turn; null outside chat. */
+  limits: conversationLimitsSchema.nullable(),
 })
 
 const ANSWER = {
@@ -127,6 +136,8 @@ export type LibrarianInput = {
   exclude: string[]
   /** Spent outside the model; kept even when the answer fails. */
   spend: { searchMicroUsd: number }
+  /** Limits active before this turn, carried from earlier ones. */
+  limits: ConversationLimits
 }
 
 export type LibrarianPick = {
@@ -148,6 +159,10 @@ export type LibrarianAnswer = {
   usage: TokenUsage
   /** Identities rejected for being passed over twice (weekly rounds rest them). */
   ignoredTwice: string[]
+  /** The limits after this turn, enforced on the picks. */
+  limits: ConversationLimits
+  /** Picks the model chose that broke a limit, with why. */
+  dropped: { title: string; reason: string }[]
 }
 
 const LENGTH_LABELS: Record<SeriesLength, string> = {
@@ -491,25 +506,42 @@ export async function runLibrarian(
     alreadyShown: input.exclude,
   }
   const task = input.chat
-    ? dataBlock("conversation", input.messages)
+    ? `${dataBlock("active_limits", input.limits)}\n${dataBlock("conversation", input.messages)}`
     : `${dataBlock("request", input.messages.map((message) => message.text).join("\n"))}\nRecommend books for this request. Answer with show "picks"; reply and chips may be empty.`
+  const count = Math.min(input.limits.count ?? input.count, input.count)
 
   const client = modelClient()
   const { answer, usage } = await runToolLoop({
     apiKey: ai.apiKey,
     model: ai.model,
     system: SYSTEM,
-    user: `${dataBlock("reader", reader)}\n${task}\nAim for ${input.count} picks when you recommend.`,
+    user: `${dataBlock("reader", reader)}\n${task}\nAim for ${String(count)} picks when you recommend.`,
     tools,
     finish: ANSWER,
     maxSteps: MAX_STEPS,
     ...(client && { client }),
   })
 
+  const limits = input.chat ? (answer.limits ?? input.limits) : NO_LIMITS
+  const dropped: LibrarianAnswer["dropped"] = []
   const picks: LibrarianPick[] = []
   for (const pick of answer.show === "picks" ? answer.picks : []) {
     const entry = checked.get(pick.key)
     if (!entry?.ok) continue
+    const { work, series } = entry.candidate
+    const breach = limitBreach(
+      work,
+      series
+        ? series.catalog.books.length
+        : primarySeries(work.series)
+          ? undefined
+          : null,
+      limits,
+    )
+    if (breach) {
+      dropped.push({ title: work.title, reason: breach })
+      continue
+    }
     // The model sometimes repeats the fact after its id ("e3: You said…").
     const cited = pick.basis.flatMap(
       (id) => evidence.get(/^e\d+/.exec(id.trim())?.[0] ?? id) ?? [],
@@ -539,5 +571,7 @@ export async function runLibrarian(
     finished: answer.finished,
     usage,
     ignoredTwice,
+    limits,
+    dropped,
   }
 }

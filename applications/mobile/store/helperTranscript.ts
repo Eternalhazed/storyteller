@@ -3,6 +3,10 @@ import {
   type HelperTurn,
 } from "@storyteller/web/src/recommendations/helper"
 import {
+  type ConversationLimits,
+  NO_LIMITS,
+} from "@storyteller/web/src/recommendations/limits"
+import {
   type AskCard,
   type AskResult,
   type PickView,
@@ -90,4 +94,13 @@ export function withDictation(draft: string, said: string, maxLength: number) {
     .filter(Boolean)
     .join(" ")
     .slice(0, maxLength)
+}
+
+/** The limits the latest helper turn left active, sent with the next message. */
+export function activeLimits(entries: ConversationEntry[]): ConversationLimits {
+  const last = entries.findLast(
+    (entry): entry is Extract<ConversationEntry, { role: "helper" }> =>
+      entry.role === "helper",
+  )
+  return last?.turn.limits ?? NO_LIMITS
 }

@@ -33,7 +33,12 @@ export const POST = withHasPermission("bookRead")(async (request) => {
   if (!body.ok) return body.response
   try {
     return NextResponse.json(
-      await answerHelper(request.auth.user.id, ai, body.data.messages),
+      await answerHelper(
+        request.auth.user.id,
+        ai,
+        body.data.messages,
+        body.data.limits,
+      ),
     )
   } catch (error) {
     return recommendationErrorResponse(error)

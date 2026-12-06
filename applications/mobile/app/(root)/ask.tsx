@@ -4,8 +4,10 @@ import {
   type AskResult,
   type RoundView,
 } from "@storyteller/web/src/recommendations/types"
+import { limitLabels } from "@storyteller/web/src/recommendations/limits"
 import { Link, useLocalSearchParams } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
+import { XIcon } from "lucide-react-native"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import {
   Pressable,
@@ -26,6 +28,7 @@ import { RequestError, RequestPage } from "@/components/RequestPage"
 import { OpenRequestedBook } from "@/components/RequestSummary"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
 import { Button } from "@/components/ui/button"
+import { Icon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Text } from "@/components/ui/text"
 import { useRequestServer } from "@/hooks/useBookRequests"
@@ -42,7 +45,11 @@ import {
   loadConversation,
   saveConversation,
 } from "@/store/helperConversation"
-import { helperHistory, withDictation } from "@/store/helperTranscript"
+import {
+  activeLimits,
+  helperHistory,
+  withDictation,
+} from "@/store/helperTranscript"
 import { useListStatusesQuery, useUpdateStatusMutation } from "@/store/localApi"
 import { getRequestCard } from "@/store/requestCard"
 import { resolvedWorkHref, seriesLine } from "@/store/recommendations"
@@ -426,7 +433,11 @@ function HelperConversation({
     const entry = { role: "reader", text: readerText } as const
     const messages = helperHistory([...entries, entry])
     try {
-      const turn = await send({ serverUuid, messages }).unwrap()
+      const turn = await send({
+        serverUuid,
+        messages,
+        limits: activeLimits(entries),
+      }).unwrap()
       scrollToLatest.current = true
       setEntries((previous) => [
         ...previous,
@@ -461,6 +472,7 @@ function HelperConversation({
   const active = entries.at(-1)
   const chips =
     active?.role === "helper" ? active.turn.chips : opening.currentData?.chips
+  const limits = limitLabels(activeLimits(entries))
 
   const headerHeight = useHeaderHeight()
   return (
@@ -524,6 +536,30 @@ function HelperConversation({
             ) : (
               <View key={index} className="gap-3">
                 <HelperBubble text={entry.text} />
+                {index === entries.length - 1 && limits.length > 0 && (
+                  <View
+                    className="flex-row flex-wrap gap-2"
+                    accessibilityLabel="Your limits"
+                  >
+                    {limits.map(({ label, remove }) => (
+                      <Button
+                        key={label}
+                        variant="secondary"
+                        size="flex"
+                        className="max-w-full rounded-full"
+                        accessibilityLabel={`Remove limit: ${label}`}
+                        accessibilityHint="Sends this change to Reading helper"
+                        disabled={disabled}
+                        onPress={() => void submit(remove)}
+                      >
+                        <Text className="shrink" numberOfLines={1}>
+                          {label}
+                        </Text>
+                        <Icon as={XIcon} size={14} />
+                      </Button>
+                    ))}
+                  </View>
+                )}
                 {entry.turn.result && (
                   <HelperResult result={entry.turn.result} {...cardProps} />
                 )}
