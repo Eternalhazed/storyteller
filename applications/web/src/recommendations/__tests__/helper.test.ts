@@ -755,6 +755,51 @@ describe("Reading helper", () => {
       }).limits,
     ).toEqual({ ...limits, themes: [] })
   })
+
+  it("judges a required theme from the description and title as well as the subjects", () => {
+    const naval = { ...NO_LIMITS, themes: ["naval"] }
+    const military = { ...NO_LIMITS, themes: ["military"] }
+    // subjects that leave the sea out; the description does not
+    const ramage = work("audible:RA1", "Ramage", "Dudley Pope", {
+      subjects: ["Historical Fiction"],
+      description:
+        "Lieutenant Lord Ramage takes command of a battered frigate after his captain falls.",
+    })
+    expect(nearMisses(ramage, null, naval)).toEqual([])
+    // the title can show it too
+    const fleet = work("audible:BB1", "The Fleet in Being", "Alexander Kent", {
+      subjects: ["Historical Fiction"],
+      description: "A young man must prove himself.",
+    })
+    expect(nearMisses(fleet, null, naval)).toEqual([])
+    // "Rifles" in the title shows it when the subjects and description don't
+    const officers = work(
+      "audible:SH1",
+      "Sharpe's Rifles",
+      "Bernard Cornwell",
+      {
+        subjects: ["Historical Fiction", "Napoleonic"],
+        description: "Sharpe and his men are cut off behind French lines.",
+      },
+    )
+    expect(nearMisses(officers, null, military)).toEqual([])
+    // fully described, and no sign anywhere: a near miss
+    const saga = work("audible:FS1", "The Ashworths", "Ann Holt", {
+      subjects: ["Historical Fiction", "Family Saga"],
+      description:
+        "Three generations of a Yorkshire mill family through love, loss and changing times.",
+    })
+    expect(nearMisses(saga, null, military)).toEqual([
+      { label: "Not clearly military", noun: "not clearly military" },
+    ])
+    expect(nearMisses(saga, null, naval)).toEqual([
+      { label: "Not clearly naval", noun: "not clearly naval" },
+    ])
+    // without a description the catalog hasn't said enough to tell
+    expect(nearMisses({ ...saga, description: null }, null, military)).toEqual(
+      [],
+    )
+  })
 })
 
 describe("the librarian's tools", () => {

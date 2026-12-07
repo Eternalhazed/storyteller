@@ -148,23 +148,57 @@ function stems(text: string): string[] {
   )
 }
 
-/** Subject words that show a theme the catalog names in other words. */
-const THEME_SIGNS: Record<string, string[]> = {
-  militar: ["militar", "war", "army", "soldier"],
-  war: ["war", "militar", "army", "soldier"],
-  naval: ["naval", "nav", "sea", "maritime", "nautical"],
-  nav: ["naval", "nav", "sea", "maritime", "nautical"],
-}
+/** Words that show a book has a theme, with the forms stems don't unite. */
+const NAVAL_WORDS = [
+  "navy",
+  "naval",
+  "ship",
+  "frigate",
+  "frigates",
+  "sail",
+  "sailing",
+  "captain",
+  "admiral",
+  "fleet",
+  "maritime",
+  "sea",
+  "ocean",
+  "nautical",
+  "privateer",
+  "midshipman",
+  "midshipmen",
+]
+const MILITARY_WORDS = [
+  "military",
+  "war",
+  "army",
+  "soldier",
+  "regiment",
+  "battle",
+  "battles",
+  "officer",
+  "cavalry",
+  "rifle",
+  "rifles",
+  "legion",
+  "campaign",
+]
+const NAVAL_SIGNS = NAVAL_WORDS.flatMap(stems)
+const MILITARY_SIGNS = MILITARY_WORDS.flatMap(stems)
+/** A theme named in one of these words is shown by any of its list. */
+const THEME_SIGNS = new Map<string, string[]>([
+  ...NAVAL_SIGNS.map((sign) => [sign, NAVAL_SIGNS] as const),
+  ...MILITARY_SIGNS.map((sign) => [sign, MILITARY_SIGNS] as const),
+])
 
 /**
- * The subject words that show a book has a theme, or null when catalog
- * subjects cannot tell: a phrase ("rise through the ranks") is a rule for
- * the model alone.
+ * The words that show a book has a theme, or null when they cannot: a
+ * phrase ("rise through the ranks") is a rule for the model alone.
  */
 function themeSigns(theme: string): string[] | null {
   const [word, ...rest] = stems(theme)
   if (!word || rest.length) return null
-  return THEME_SIGNS[word] ?? [word]
+  return THEME_SIGNS.get(word) ?? [word]
 }
 
 /**
@@ -251,12 +285,16 @@ export function nearMisses(
   if (limits.format === "audiobook" && !work.key.startsWith("audible:")) {
     misses.push({ label: "Ebook only", noun: "an ebook-only book" })
   }
-  // Without subjects the catalog says nothing either way.
-  if (work.subjects.length) {
-    const subjects = new Set(work.subjects.flatMap(stems))
+  // Only a book the catalog describes fully can be said to lack a theme:
+  // subjects alone often leave it out ("Historical Fiction" for a frigate
+  // captain's series).
+  if (work.subjects.length && work.description?.trim() && work.title.trim()) {
+    const words = new Set(
+      [...work.subjects, work.description, work.title].flatMap(stems),
+    )
     for (const theme of limits.themes) {
       const signs = themeSigns(theme)
-      if (signs && !signs.some((sign) => subjects.has(sign))) {
+      if (signs && !signs.some((sign) => words.has(sign))) {
         misses.push({
           label: `Not clearly ${theme}`,
           noun: `not clearly ${theme}`,
