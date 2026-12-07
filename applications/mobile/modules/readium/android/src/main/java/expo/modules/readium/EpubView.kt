@@ -8,7 +8,6 @@ import android.net.Uri
 import android.text.Html
 import android.util.Base64
 import android.util.Log
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -136,9 +135,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         // How long a resize waits for the web view to re-paginate before
         // returning to the reader's place.
         private const val RESIZE_SETTLE_MS = 600L
-        // Readium debounces its location notification after a page turn.
-        // Expire unconsumed input evidence on the next clip, not on a timer.
-        private const val READER_MOTION_WINDOW_MS = 450L
+        // Readium's page snap runs on for several hundred milliseconds after
+        // the web view reports `scrollend`. A page is at rest once it has not
+        // scrolled for this long and, when paginated, sits on a page boundary.
+        private const val VIEWPORT_QUIET_MS = 120
+        private const val VIEWPORT_SETTLE_POLL_MS = 50L
         private const val XRAY_MENTION_GROUP = "xray-mention"
     }
 
@@ -167,6 +168,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     touchDownY = event.y
                     touchInProgress = true
                     narrationNeedsUpdate = true
+                    readerMovementSettleJob?.cancel()
                     cancelNarrationMovement()
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -175,7 +177,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     touchInProgress = false
-                    if (!hasPendingReaderMovement() && narrationNeedsUpdate) updateNarration()
+                    settleReaderMovement()
                 }
             }
         }
@@ -186,7 +188,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
             (event.getAxisValue(MotionEvent.AXIS_VSCROLL) != 0f ||
                 event.getAxisValue(MotionEvent.AXIS_HSCROLL) != 0f)
-        ) armReaderMovement()
+        ) {
+            armReaderMovement()
+            settleReaderMovement()
+        }
         return super.dispatchGenericMotionEvent(event)
     }
 
@@ -287,13 +292,13 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var touchDownY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var readerMovementOrigin: Locator? = null
-    private var readerMovementUntil = 0L
+    private var readerMovementRevision = 0L
+    private var readerMovementSettleJob: Job? = null
     private var readerResourceChangingFrom: Url? = null
     private var resourcePager: ViewPager? = null
     private val resourcePagerListener = object : ViewPager.SimpleOnPageChangeListener() {
         override fun onPageSelected(position: Int) {
             val origin = readerMovementOrigin ?: return
-            if (!hasPendingReaderMovement()) return
             readerResourceChangingFrom = origin.href
             readerMovementOrigin = null
             readerMoved(readingAnchor ?: origin)
@@ -434,8 +439,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             resizeRestoreJob?.cancel()
             resizeRestoreJob = null
         }
-        readerMovementOrigin = readerMovementOrigin ?: navigator?.currentLocator?.value
-        readerMovementUntil = SystemClock.uptimeMillis() + READER_MOTION_WINDOW_MS
+        if (readerMovementOrigin == null) {
+            readerMovementOrigin = navigator?.currentLocator?.value
+            readerMovementRevision = displayedLocatorRevision
+        }
         if (narrationFollowJob != null || pageCrossingJob != null) {
             cancelNarrationMovement()
         }
@@ -454,7 +461,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 }
                 return@post
             }
-            if (readerMovementOrigin != null && hasPendingReaderMovement()) {
+            if (readerMovementOrigin != null) {
                 // This is a physical WebView scroll, not merely a finger drag.
                 // A Readium locator will follow after the scroll settles.
                 readerMovementOrigin = null
@@ -464,9 +471,58 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
     }
 
-    private fun hasPendingReaderMovement(): Boolean =
-        readerMovementOrigin != null &&
-            (touchInProgress || SystemClock.uptimeMillis() < readerMovementUntil)
+    private fun hasPendingReaderMovement(): Boolean = readerMovementOrigin != null
+
+    // A drag that turned no page leaves only its armed origin behind. Once
+    // the viewport rests, a changed page detaches narration and an unchanged
+    // one clears the origin so narration can be followed again.
+    private fun settleReaderMovement() {
+        if (props?.narrationEnabled != true) return
+        readerMovementSettleJob?.cancel()
+        readerMovementSettleJob = null
+        val nav = navigator
+        if (readerMovementOrigin == null || nav == null) {
+            if (narrationNeedsUpdate) updateNarration()
+            return
+        }
+        readerMovementSettleJob = activity?.lifecycleScope?.launch {
+            while (navigator === nav && !touchInProgress) {
+                val origin = readerMovementOrigin ?: break
+                if (readerResourceChangingFrom == null && isViewportSettled(nav) &&
+                    readerMovementOrigin === origin && !touchInProgress
+                ) {
+                    readerMovementOrigin = null
+                    val current = nav.currentLocator.value
+                    if (readerMovementRevision != displayedLocatorRevision ||
+                        !isSameLocatorPosition(origin, current)
+                    ) readerMoved(readingAnchor ?: current)
+                    break
+                }
+                delay(VIEWPORT_SETTLE_POLL_MS)
+            }
+            if (navigator === nav && !touchInProgress && narrationNeedsUpdate) updateNarration()
+        }
+    }
+
+    private fun viewportSettledScript(): String {
+        val aligned = if (props?.scrollMode == true) "true" else
+            "Math.abs(scrollX / document.documentElement.getBoundingClientRect().width - " +
+                "Math.round(scrollX / document.documentElement.getBoundingClientRect().width)) < 0.01"
+        return "(performance.now() - (globalThis.storyteller?.lastScrollAt ?? -Infinity) >= " +
+            "$VIEWPORT_QUIET_MS && $aligned)"
+    }
+
+    private suspend fun isViewportSettled(nav: EpubNavigatorFragment): Boolean =
+        nav.evaluateJavascript(viewportSettledScript()) == "true"
+
+    // Every page change the reader starts detaches narration at once.
+    private fun readerTurnedPage() {
+        if (props?.narrationEnabled != true) return
+        armReaderMovement()
+        val current = navigator?.currentLocator?.value ?: return
+        readerMovementOrigin = null
+        readerMoved(readingAnchor ?: current)
+    }
 
     private fun readerMoved(locator: Locator) {
         detachedResizeAnchor = null
@@ -488,7 +544,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
         val nav = navigator ?: return
         val accepted = if (forward) nav.goForward(animated) else nav.goBackward(animated)
-        if (accepted) armReaderMovement()
+        if (accepted) readerTurnedPage()
     }
 
     private fun narrationIsProtected(): Boolean =
@@ -517,39 +573,54 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (changed || narrationNeedsUpdate) updateNarration()
     }
 
-    private suspend fun narrationViewportRelation(nav: EpubNavigatorFragment, locator: Locator): String? {
-        val fragment = locator.locations.fragments.firstOrNull() ?: return null
+    private data class NarrationViewport(
+        val relation: String?,
+        // The sentence's first line is on screen.
+        val startVisible: Boolean,
+        val settled: Boolean,
+    )
+
+    private suspend fun narrationViewportRelation(nav: EpubNavigatorFragment, locator: Locator): NarrationViewport {
+        val unknown = NarrationViewport(relation = null, startVisible = false, settled = true)
+        val fragment = locator.locations.fragments.firstOrNull() ?: return unknown
         val viewportResource = nav.currentLocator.value.href.removeFragment()
         val narrationResource = locator.href.removeFragment()
         if (!viewportResource.isEquivalent(narrationResource)) {
-            if (!narrationDetached && !needsVisibilityCheck) return null
-            val resources = BookService.getPublication(props?.bookUuid ?: return null)?.readingOrder ?: return null
+            if (!narrationDetached && !needsVisibilityCheck) return unknown
+            val resources = BookService.getPublication(props?.bookUuid ?: return unknown)?.readingOrder ?: return unknown
             for (link in resources) {
                 val resource = link.url().removeFragment()
-                if (resource.isEquivalent(viewportResource)) return "ahead"
-                if (resource.isEquivalent(narrationResource)) return "behind"
+                if (resource.isEquivalent(viewportResource)) return unknown.copy(relation = "ahead")
+                if (resource.isEquivalent(narrationResource)) return unknown.copy(relation = "behind")
             }
-            return null
+            return unknown
         }
         val result = nav.evaluateJavascript("""
             (function() {
+                const settled = ${viewportSettledScript()};
                 const sentence = document.getElementById(${JSONObject.quote(fragment)});
-                if (!sentence) return null;
+                if (!sentence) return { relation: null, start: false, settled };
                 const rects = Array.from(sentence.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
-                if (rects.some(rect =>
-                    rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight
-                )) return "visible";
-                if (!rects.length) return null;
+                if (!rects.length) return { relation: null, start: false, settled };
+                const onScreen = rect =>
+                    rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight;
+                const start = onScreen(rects[0]);
+                if (rects.some(onScreen)) return { relation: "visible", start, settled };
                 const first = rects[0];
                 const ahead = ${when {
                     props?.scrollMode == true -> "first.top >= innerHeight"
                     nav.overflow.value.readingProgression == ReadingProgression.RTL -> "first.right <= 0"
                     else -> "first.left >= innerWidth"
                 }};
-                return ahead ? "ahead" : "behind";
+                return { relation: ahead ? "ahead" : "behind", start: false, settled };
             })();
-        """.trimIndent()) ?: return null
-        return Json.decodeFromString<String?>(result)
+        """.trimIndent())?.takeUnless { it == "null" } ?: return unknown
+        val json = JSONObject(result)
+        return NarrationViewport(
+            relation = if (json.isNull("relation")) null else json.getString("relation"),
+            startVisible = json.getBoolean("start"),
+            settled = json.getBoolean("settled"),
+        )
     }
 
     private fun protectNarration() {
@@ -593,23 +664,40 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         val scope = activity?.lifecycleScope ?: return
         narrationFollowJob?.cancel()
         narrationFollowJob = scope.launch {
-            val relation = narrationViewportRelation(nav, locator)
-            val visible = relation == "visible"
+            val revision = displayedLocatorRevision
+            val layoutRevision = viewportLayoutRevision
+            val viewport = narrationViewportRelation(nav, locator)
+            val visible = viewport.relation == "visible"
             if (!isActive || navigator !== nav || liveNarration() !== narration) return@launch
-            narrationNeedsUpdate = false
             val wasDetached = narrationDetached
             val checkingProtection = needsVisibilityCheck
+            if ((wasDetached || checkingProtection) && (!viewport.settled ||
+                    revision != displayedLocatorRevision || layoutRevision != viewportLayoutRevision)
+            ) {
+                // Measure again on the page the viewport comes to rest on.
+                delay(VIEWPORT_SETTLE_POLL_MS)
+                post { updateNarration() }
+                return@launch
+            }
+            narrationNeedsUpdate = false
             needsVisibilityCheck = false
             if (wasDetached || checkingProtection) {
-                narrationDetached = !visible
+                // Once the reader has moved away, narration is followed again
+                // only when its sentence starts on the page they settled on.
+                val following = if (wasDetached) viewport.startVisible else visible
+                narrationDetached = !following
                 if (!narrationDetached) detachedResizeAnchor = null
-                val direction = relation.takeUnless { visible }
+                val direction = when {
+                    following -> null
+                    visible -> "behind"
+                    else -> viewport.relation
+                }
                 if (checkingProtection || narrationDetached != wasDetached || direction != narrationDirection) {
                     narrationDirection = direction
                     onNarrationFollowChange(buildMap {
                         put("locator", (readingAnchor ?: nav.currentLocator.value).toJSON().toMap())
                         put("kind", if (checkingProtection) "released" else "viewport")
-                        put("sentenceVisible", visible)
+                        put("sentenceVisible", following)
                         if (direction != null) put("direction", direction)
                     })
                 }
@@ -626,7 +714,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             } else if (props?.scrollMode == true && !wasDetached && !checkingProtection) {
                 beginProgrammaticMove()
                 scrollFragmentIntoView(locator)
-            } else if (props?.scrollMode == false) {
+            } else if (props?.scrollMode == false && !wasDetached) {
+                // A sentence that was already playing when narration was
+                // rejoined may be past its page break; turning now would
+                // carry the reader off the page they just chose.
                 schedulePagedClipChanged(narration)
             }
         }
@@ -696,7 +787,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             event: TapEvent,
             directionalNavigationAdapter: DirectionalNavigationAdapter
         ): Boolean = directionalNavigationAdapter.onTap(event).also { accepted ->
-            if (accepted) view.armReaderMovement()
+            if (accepted) view.readerTurnedPage()
         }
 
         override suspend fun isProgressionVisible(
@@ -995,7 +1086,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
             override fun onKey(event: ReadiumKeyEvent): Boolean {
                 return directionalNavigationAdapter.onKey(event).also { accepted ->
-                    if (accepted) armReaderMovement()
+                    if (accepted) readerTurnedPage()
                 }
             }
         })
@@ -1245,7 +1336,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (mode == "browse") narrationDetached = true
         val arrived = if (mode == "here") {
             val nav = navigator ?: return false
-            narrationViewportRelation(nav, target) == "visible"
+            narrationViewportRelation(nav, target).relation == "visible"
         } else {
             navigateToReference(
                 target,
@@ -1722,7 +1813,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private fun handleScrollModeEdgeTap(goForward: Boolean) {
-        armReaderMovement()
+        readerTurnedPage()
         activity?.lifecycleScope?.launch {
             if (isAtScrollBoundary(end = goForward)) {
                 val navigator = navigator ?: return@launch
@@ -1851,7 +1942,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 scope.launch {
                     if (navigator !== nav || props?.scrollMode != false || !canFollowNarration() ||
                         liveNarration() !== narration ||
-                        narrationViewportRelation(nav, locator) != "visible"
+                        narrationViewportRelation(nav, locator).relation != "visible"
                     ) return@launch
                     val recheck = getFragmentPageProportion(fragmentId)
                     if (canFollowNarration() && liveNarration() === narration &&
@@ -2062,6 +2153,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     window.addEventListener('touchmove', () => { readerScroll = true; }, { passive: true });
                     window.addEventListener('wheel', () => { readerScroll = true; }, { passive: true });
                     window.addEventListener('scroll', () => {
+                        storyteller.lastScrollAt = performance.now();
                         if (!readerScroll) return;
                         readerScroll = false;
                         storytellerAPI.onWebViewportScrolled(resource, false);
@@ -2353,7 +2445,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
         readerScrollInProgress = false
         val origin = readerMovementOrigin
-        if (origin != null && hasPendingReaderMovement() && !isSameLocatorPosition(origin, locator)) {
+        if (origin != null && !isSameLocatorPosition(origin, locator)) {
             readerMovementOrigin = null
             readerMoved(locator)
         }
@@ -2416,7 +2508,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 false
             }
             else -> {
-                armReaderMovement()
+                readerTurnedPage()
                 true
             }
         }
