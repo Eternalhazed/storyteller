@@ -198,6 +198,9 @@ const TABLES = {
   readaloudRepairAttempt: {
     exclude: "server-internal repair budget, not synced",
   },
+  homeHiddenSync: {
+    exclude: "served by the syncs API as hiddenFromHome, not synced",
+  },
 
   book: {
     custom:
