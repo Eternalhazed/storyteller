@@ -319,7 +319,11 @@ export class FakeLibrarian {
   candidates: { title: string; author: string | null }[] = []
   authors: string[] = []
   search: { objective: string; queries: string[] } | null = null
-  reddit: { query: string; subreddit: string | null } | null = null
+  reddit: {
+    query: string
+    named: string | null
+    subreddit: string | null
+  } | null = null
   stretch = new Set<string>()
   /** Titles picked with a basis that does not exist. */
   citeNothing = new Set<string>()

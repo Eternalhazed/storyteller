@@ -923,11 +923,14 @@ describe("the librarian's tools", () => {
     ]
     let calls: { endpoint: string; body: Record<string, unknown> }[]
     let auth: string[]
+    /** Whether Reddit finds anything for a search; everything by default. */
+    let answers: (query: string) => boolean
 
     beforeEach(() => {
       AI.redditKey = "reddit-key"
       calls = []
       auth = []
+      answers = () => true
       // The Reddit client always sends a JSON string body.
       type JsonInit = RequestInit & { body: string }
       vi.stubGlobal("fetch", (url: string, init: JsonInit) => {
@@ -936,12 +939,13 @@ describe("the librarian's tools", () => {
         calls.push({ endpoint, body })
         auth.push(new Headers(init.headers).get("authorization") ?? "")
         // Each query finds its own threads, so caps count real fetches.
-        const tag = String(body["query"]).split(" (")[0]?.replace(/\W+/g, "-")
+        const query = String(body["query"]).split(" (")[0] ?? ""
+        const tag = query.replace(/\W+/g, "-")
         if (endpoint === "search") {
           return Promise.resolve(
             Response.json({
               pagesScraped: 1,
-              items: POSTS.map((post) => ({
+              items: (answers(query) ? POSTS : []).map((post) => ({
                 ...post,
                 id: `${post.id}-${tag}`,
                 permalink: `${post.permalink}${tag}/`,
@@ -971,7 +975,11 @@ describe("the librarian's tools", () => {
         { title: "Quarter Share", author: "Nathan Lowell" },
         { title: "An Invented Book", author: "Nobody Real" },
       ]
-      model.reddit = { query: "series like Sharpe", subreddit: "printSF" }
+      model.reddit = {
+        query: "series like Sharpe",
+        named: null,
+        subreddit: "printSF",
+      }
     })
 
     /** The threads the tool showed the model. */
@@ -1047,7 +1055,7 @@ describe("the librarian's tools", () => {
           ? ["series like Sharpe", "naval series", "napoleonic series"].map(
               (query) => ({
                 name: "reddit_threads",
-                input: { query, subreddit: null },
+                input: { query, named: null, subreddit: null },
               }),
             )
           : [answer()]
@@ -1059,6 +1067,50 @@ describe("the librarian's tools", () => {
       )
       expect(await spentMicroUsdSince("2000-01-01")).toBe(
         2 * CALL_MICRO_USD + 6 * CREDIT,
+      )
+    })
+
+    it("retries a search that found nothing once, with the named book alone, as one of the two searches", async () => {
+      const request =
+        "Victorian colonial wars military fiction series like Sharpe"
+      answers = (query) => query === "like Sharpe"
+      model.script = (step) =>
+        step === 0
+          ? [
+              {
+                name: "reddit_threads",
+                input: {
+                  query: request,
+                  named: "Sharpe",
+                  subreddit: "HistoricalFiction",
+                },
+              },
+            ]
+          : step === 1
+            ? [
+                {
+                  name: "reddit_threads",
+                  input: {
+                    query: "naval series",
+                    named: null,
+                    subreddit: null,
+                  },
+                },
+              ]
+            : [answer()]
+      await send(request)
+      // Cut to the strongest four words first, then the named book alone.
+      expect(
+        calls
+          .filter((each) => each.endpoint === "search")
+          .map((each) => String(each.body["query"]).split(" (")[0]),
+      ).toEqual(["Victorian colonial military like Sharpe", "like Sharpe"])
+      expect(model.requests[1]?.text).toContain(
+        'Searched Reddit for "like Sharpe".',
+      )
+      expect(threadsSeen(model.requests[1]?.text ?? "")).toHaveLength(3)
+      expect(model.requests[2]?.text).toContain(
+        "No more Reddit searches this turn.",
       )
     })
 
@@ -1081,15 +1133,20 @@ describe("the librarian's tools", () => {
     })
 
     it("never sends a title or author from the reader's history the reader did not name", async () => {
-      model.reddit = { query: `series like ${LOVED_TITLE}`, subreddit: null }
+      model.reddit = {
+        query: `series like ${LOVED_TITLE}`,
+        named: null,
+        subreddit: null,
+      }
       await send("Something for a rainy weekend")
       expect(calls).toEqual([])
       expect(model.requests[1]?.text).toContain("Not searched")
 
       model.requests = []
       await send(`Something like ${LOVED_TITLE}`)
+      // Searches are cut to their content words.
       expect(calls[0]?.body["query"]).toMatch(
-        new RegExp(`^series like ${LOVED_TITLE} \\(`),
+        /^series like Beneath Headland \(/,
       )
     })
 
@@ -1101,6 +1158,7 @@ describe("the librarian's tools", () => {
       )
       expect(call?.input).toEqual({
         query: "series like Sharpe",
+        named: null,
         subreddit: "printSF",
       })
       expect(call?.result).toContain('<data name="reddit_threads">')

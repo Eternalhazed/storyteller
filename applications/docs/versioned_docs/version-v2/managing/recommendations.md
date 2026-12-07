@@ -47,6 +47,13 @@ FetchLayer credit (about $0.002);
 a turn makes at most two Reddit searches and reads at most four threads, and
 searches and threads are cached for a week.
 
+Reddit's search finds nothing for long queries, so each Reddit search uses at
+most four keywords ("Victorian colonial military like Sharpe"). A search that
+finds nothing is retried once with the book or series the reader named ("like
+Sharpe"), which counts as one of the two searches. Threads whose titles share a
+word with the request come first; a thread that shares none is read only when
+its title is plainly a request ("similar to", "like", "series recommendations").
+
 ## What readers see
 
 - **Ask / Reading helper**, for what the reader wants right now, from the ask

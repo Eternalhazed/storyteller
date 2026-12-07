@@ -53,7 +53,9 @@ import {
   SUBREDDIT_NAME,
   bestThreads,
   readThread,
+  retryQuery,
   searchThreads,
+  shortQuery,
 } from "./reddit"
 import {
   type AskResult,
@@ -87,7 +89,7 @@ How to work:
   - Era or setting is hard too: a book whose setting you are unsure of does not fit. You may include a close neighbour (a war just outside the years, a nearby country) only if its reason says how it is close.
   - Series length, series or standalone, and format are softer: put books that fit everything first, then fill up to the count the reader wants with the closest near misses (a trilogy when they asked for four or more, a standalone, an ebook-only book). Their cards say what they miss. Don't say in reply which picks are near misses; the app adds that.
 - web_search: an objective sentence and two or three short keyword queries from different angles ("books like <title>", "<trait> novels"). Use only the reader's own words and the books they named; never titles or authors from their history.
-- reddit_threads: one short keyword query ("series like Sharpe", "WWI military fiction series") from the reader's own words and the books they named, never titles or authors from their history. Add a subreddit only when the request fits one (printSF, Fantasy). A pick a thread recommends cites that thread's fact, and its reason may say so ("Recommended in an r/HistoricalFiction thread on series like Sharpe").
+- reddit_threads: a query of 2–4 keywords ("like Sharpe", "Victorian military series", "Napoleonic naval series"), never a sentence: Reddit finds nothing for long queries. Use the reader's own words and the books they named, never titles or authors from their history; put the book, series or author they named in named. Add a subreddit only when the request fits one (printSF, Fantasy). A pick a thread recommends cites that thread's fact, and its reason may say so ("Recommended in an r/HistoricalFiction thread on series like Sharpe").
 - reply: 1–3 short sentences about what you show. Never claim to have requested anything; this tool never requests books. chips: 2–5 short next steps.
 - A helper message may end with "[Shown: …]" listing the cards the reader saw; use it for follow-ups ("the second one", "skip the first").`
 
@@ -277,6 +279,8 @@ export async function runLibrarian(
   let searches = 0
   let redditSearches = 0
   let threadsRead = 0
+  /** Threads already read this turn, never read twice. */
+  const threadsSeen = new Set<string>()
 
   const titleOf = new Map(
     data.books.flatMap((book) =>
@@ -526,16 +530,24 @@ export async function runLibrarian(
     tools.push(
       modelTool({
         name: "reddit_threads",
-        description: `Search Reddit book communities (r/${DEFAULT_SUBREDDITS.join(", r/")}, plus one subreddit you add) for threads where readers asked for something like this, and read the top answers of the best threads. At most ${String(MAX_REDDIT_SEARCHES)} searches and ${String(MAX_REDDIT_THREADS)} threads a turn. Each thread has a fact id to cite; the books it names still need check_books.`,
+        description: `Search Reddit book communities (r/${DEFAULT_SUBREDDITS.join(", r/")}, plus one subreddit you add) for threads where readers asked for something like this, and read the top answers of the best threads. query is 2–4 keywords ("like Sharpe", "Victorian military series", "Napoleonic naval series"); Reddit finds nothing for longer ones, so they are cut to the strongest four. A search that finds nothing is retried once with the named book alone, which counts as a search. At most ${String(MAX_REDDIT_SEARCHES)} searches and ${String(MAX_REDDIT_THREADS)} threads a turn. Each thread has a fact id to cite; the books it names still need check_books.`,
         schema: z.object({
           query: z.string().min(1).max(80),
+          named: z
+            .string()
+            .min(1)
+            .max(80)
+            .nullable()
+            .describe(
+              'The book, series or author the reader named, e.g. "Sharpe"; or null',
+            ),
           subreddit: z
             .string()
             .regex(SUBREDDIT_NAME)
             .nullable()
             .describe("One more community to search, without r/; or null"),
         }),
-        run: async ({ query, subreddit }) => {
+        run: async ({ query, named, subreddit }) => {
           if (
             redditSearches >= MAX_REDDIT_SEARCHES ||
             threadsRead >= MAX_REDDIT_THREADS
@@ -543,14 +555,13 @@ export async function runLibrarian(
             return "No more Reddit searches this turn."
           }
           const leak = historyLeak(
-            [query, subreddit ?? ""].join(" "),
+            [query, named ?? "", subreddit ?? ""].join(" "),
             data,
             searchable,
           )
           if (leak) {
             return `Not searched: "${leak}" comes from the reader's private history, which searches never include. Search with the reader's own words.`
           }
-          redditSearches++
           const subreddits =
             subreddit &&
             !DEFAULT_SUBREDDITS.some(
@@ -558,9 +569,30 @@ export async function runLibrarian(
             )
               ? [...DEFAULT_SUBREDDITS, subreddit]
               : DEFAULT_SUBREDDITS
-          const found = await searchThreads(redditKey, query, subreddits)
-          input.spend.searchMicroUsd += found.credits * REDDIT_CREDIT_MICRO_USD
-          const best = bestThreads(found.posts).slice(
+          /** Threads worth reading for one search, charged to the turn. */
+          const search = async (text: string) => {
+            redditSearches++
+            const found = await searchThreads(redditKey, text, subreddits)
+            input.spend.searchMicroUsd +=
+              found.credits * REDDIT_CREDIT_MICRO_USD
+            return bestThreads(found.posts, query, named).filter(
+              (post) => !threadsSeen.has(post.id),
+            )
+          }
+          const retry = retryQuery(query, named)
+          let searched = shortQuery(query, named) || retry
+          if (!searched) return "Search with 2–4 keywords from the request."
+          let found = await search(searched)
+          if (
+            !found.length &&
+            retry &&
+            retry.toLowerCase() !== searched.toLowerCase() &&
+            redditSearches < MAX_REDDIT_SEARCHES
+          ) {
+            searched = retry
+            found = await search(retry)
+          }
+          const best = found.slice(
             0,
             Math.min(
               THREADS_PER_REDDIT_SEARCH,
@@ -570,9 +602,10 @@ export async function runLibrarian(
           if (!best.length) {
             return threadsRead >= MAX_REDDIT_THREADS
               ? "No more Reddit threads this turn."
-              : "No Reddit threads answered a request like this."
+              : `No Reddit threads answered a request like this (searched "${searched}").`
           }
           threadsRead += best.length
+          for (const post of best) threadsSeen.add(post.id)
           const reads = await Promise.allSettled(
             best.map((post) => readThread(redditKey, post)),
           )
@@ -584,7 +617,7 @@ export async function runLibrarian(
           }
           const failed = reads.find((read) => read.status === "rejected")
           if (!threads.length && failed) throw failed.reason
-          return dataBlock(
+          return `Searched Reddit for "${searched}".\n${dataBlock(
             "reddit_threads",
             threads.map(({ thread }) => ({
               fact: evidence.add(
@@ -597,7 +630,7 @@ export async function runLibrarian(
               comments: thread.comments,
               top: thread.top,
             })),
-          )
+          )}`
         },
       }),
     )

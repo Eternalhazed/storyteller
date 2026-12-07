@@ -29,8 +29,28 @@ const MIN_COMMENTS = 3
 const TOP_COMMENTS = 6
 /** Text per comment the model reads. */
 const COMMENT_CHARS = 300
-const REQUEST_TITLE =
-  /\?|\b(like|similar|recommend\w*|suggest\w*|looking for|need|any)\b/i
+/** Search words at most: Reddit finds nothing for longer queries. */
+const QUERY_WORDS = 4
+/** Words a search or a title match never needs. */
+const STOPWORDS = new Set(
+  "a an the and or of for in on at to with about from by into set like than that this these those some any my me i we you want wants looking need more other similar".split(
+    " ",
+  ),
+)
+/** Words every book request has, which say nothing about this one. */
+const GENERIC = new Set(
+  "book books fiction novel novels recommend recommends recommended recommendation recommendations suggest suggestion suggestions read reads reading good great best story stories something anything".split(
+    " ",
+  ),
+)
+/** Kept in a search, but too broad to make a title relevant. */
+const WEAK = new Set(
+  "series saga trilogy era period historical history war wars genre".split(" "),
+)
+const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu
+/** A title that is plainly a request for books like something. */
+const CLEAR_REQUEST =
+  /\b(like|similar to)\b|\bseries\b.*\brecommend|\brecommend\w*\b.*\bseries\b/i
 
 export type RedditPost = {
   id: string
@@ -149,18 +169,104 @@ export async function searchThreads(
   return { posts, credits }
 }
 
+/** A word as titles and queries are compared: lower case, no plural. */
+function termOf(word: string): string {
+  return word
+    .toLowerCase()
+    .replace(/['’]s$/, "")
+    .replace(/(?<=\w{3})s$/, "")
+}
+
+/** The words that say what a search is about, once each, in order. */
+function contentWords(text: string): string[] {
+  const seen = new Set<string>()
+  return (text.match(WORD) ?? []).filter((word) => {
+    const lower = word.toLowerCase()
+    if (STOPWORDS.has(lower) || GENERIC.has(lower)) return false
+    const term = termOf(word)
+    if (seen.has(term)) return false
+    seen.add(term)
+    return true
+  })
+}
+
 /**
- * The threads worth reading, best first: questions readers answered at
- * length, with many comments and a high score.
+ * Content words strongest first: the named book or series, then proper
+ * nouns ("Victorian", "Napoleonic"), then longer words, which are rarer.
  */
-export function bestThreads(posts: RedditPost[]): RedditPost[] {
-  const weight = (post: RedditPost) =>
-    2 * Math.log1p(post.comments) +
-    Math.log1p(Math.max(post.score, 0)) +
-    (REQUEST_TITLE.test(post.title) ? 1 : 0)
-  return posts
-    .filter((post) => post.comments >= MIN_COMMENTS)
-    .sort((a, b) => weight(b) - weight(a))
+function strongest(words: string[], named: string | null): string[] {
+  const own = new Set(contentWords(named ?? "").map(termOf))
+  const rank = (word: string) =>
+    own.has(termOf(word)) ? 0 : /^\p{Lu}/u.test(word) ? 1 : 2
+  return [...words].sort((a, b) => rank(a) - rank(b) || b.length - a.length)
+}
+
+/**
+ * The search Reddit can answer: the strongest few content words of `query`
+ * in their order, with "like" kept before a word it introduces ("like
+ * Sharpe").
+ */
+export function shortQuery(query: string, named: string | null): string {
+  const keep = new Set(
+    strongest(contentWords(query), named).slice(0, QUERY_WORDS),
+  )
+  const tokens = query.match(WORD) ?? []
+  return tokens
+    .filter((token, index) => {
+      if (token.toLowerCase() === "like") {
+        const next = tokens[index + 1]
+        return next !== undefined && keep.has(next)
+      }
+      if (!keep.has(token)) return false
+      keep.delete(token)
+      return true
+    })
+    .join(" ")
+}
+
+/**
+ * The one retry after a search found nothing: the named book or series
+ * alone, or the two strongest content words.
+ */
+export function retryQuery(query: string, named: string | null): string {
+  const own = contentWords(named ?? "")
+  if (own.length) return `like ${own.join(" ")}`
+  const keep = new Set(strongest(contentWords(query), null).slice(0, 2))
+  return contentWords(query)
+    .filter((word) => keep.has(word))
+    .join(" ")
+}
+
+/**
+ * The threads worth reading, best first. A thread whose title shares a
+ * word with the request or the book it names comes first, the more words
+ * the better; one that shares none is kept only when its title is plainly
+ * a request ("similar to", "like", "series recommendations"). Then many
+ * comments and a high score.
+ */
+export function bestThreads(
+  posts: RedditPost[],
+  query: string,
+  named: string | null,
+): RedditPost[] {
+  const terms = new Set(
+    contentWords(`${query} ${named ?? ""}`)
+      .filter((word) => !WEAK.has(word.toLowerCase()))
+      .map(termOf),
+  )
+  const ranked = posts.flatMap((post) => {
+    if (post.comments < MIN_COMMENTS) return []
+    const overlap = contentWords(post.title).filter((word) =>
+      terms.has(termOf(word)),
+    ).length
+    if (!overlap && !CLEAR_REQUEST.test(post.title)) return []
+    const weight =
+      2 * Math.log1p(post.comments) + Math.log1p(Math.max(post.score, 0))
+    return [{ post, overlap, weight }]
+  })
+  return ranked
+    .sort((a, b) => b.overlap - a.overlap || b.weight - a.weight)
+    .map(({ post }) => post)
 }
 
 /** A thread's top answers, cached for a week; `credits` as for a search. */
