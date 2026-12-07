@@ -157,7 +157,7 @@ describe("conversation limits", () => {
     ).toEqual(limits)
     expect(limitLabels(limits)).toEqual([
       { label: "Series of 5+ books", remove: "Any series length is fine." },
-      { label: "No mysteries", remove: "Mysteries are fine again." },
+      { label: "No mysteries", remove: "You can include mysteries again." },
     ])
   })
 })
