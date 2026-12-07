@@ -95,6 +95,11 @@ export type RequestView = {
   /** ISO 8601, UTC. */
   createdAt: string
   closedAt: string | null
+  /**
+   * The reader hid it from Home's activity strip. It keeps going and stays
+   * in Book activity; unlike dismissing, hiding never closes it.
+   */
+  hiddenFromHome: boolean
 }
 
 async function isComplete(request: BookRequest): Promise<boolean> {
@@ -142,6 +147,7 @@ export async function toRequestView(
     complete: await isComplete(request),
     createdAt: utcTimestamp(request.createdAt),
     closedAt: request.closedAt && utcTimestamp(request.closedAt),
+    hiddenFromHome: request.hiddenFromHomeAt !== null,
   }
 }
 

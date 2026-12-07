@@ -55,6 +55,7 @@ function request(
     complete: false,
     createdAt: "2027-10-12T00:00:00.000Z",
     closedAt: null,
+    hiddenFromHome: false,
   }
 }
 

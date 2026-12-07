@@ -1,6 +1,7 @@
 import { sql } from "kysely"
 import { jsonObjectFrom } from "kysely/helpers/sqlite"
 
+import { sqlNow } from "@/database/bookRequests"
 import { db } from "@/database/connection"
 import { bookVisibleTo } from "@/database/shelfFilter"
 import { ACTIVE_JOB_STATUSES } from "@/jobStatuses"
@@ -16,6 +17,13 @@ export type ReaderSync = {
   stageLabel: string | null
   etaSeconds: number | null
   error: string | null
+  /** The sync job shown, or null for a read-along without one. */
+  jobUuid: UUID | null
+  /**
+   * The reader hid this sync from Home's activity strip. It keeps running
+   * and stays in Book activity; a newer sync of the book shows again.
+   */
+  hiddenFromHome: boolean
 }
 
 const jobStatus = {
@@ -93,6 +101,7 @@ export async function getReaderSyncs(userId: UUID): Promise<ReaderSync[]> {
         eb
           .selectFrom("job")
           .select([
+            "uuid",
             "status",
             "stage",
             "progress",
@@ -115,6 +124,13 @@ export async function getReaderSyncs(userId: UUID): Promise<ReaderSync[]> {
           .select(["status", "currentStage", "stageProgress", "coverImageUuid"])
           .whereRef("readaloud.bookUuid", "=", "book.uuid"),
       ).as("readaloud"),
+      jsonObjectFrom(
+        eb
+          .selectFrom("homeHiddenSync")
+          .select("homeHiddenSync.jobUuid")
+          .whereRef("homeHiddenSync.bookUuid", "=", "book.uuid")
+          .where("homeHiddenSync.userId", "=", userId),
+      ).as("hidden"),
       eb
         .exists(
           eb
@@ -140,8 +156,15 @@ export async function getReaderSyncs(userId: UUID): Promise<ReaderSync[]> {
 
   const syncs: Promise<ReaderSync>[] = []
   for (const row of rows) {
-    const { bookUuid, title, job, readaloud, hasEbookCover, hasAudioCover } =
-      row
+    const {
+      bookUuid,
+      title,
+      job,
+      readaloud,
+      hidden,
+      hasEbookCover,
+      hasAudioCover,
+    } = row
     const source = job ?? readaloud
     const status = job
       ? jobStatus[job.status]
@@ -166,10 +189,56 @@ export async function getReaderSyncs(userId: UUID): Promise<ReaderSync[]> {
         stageLabel,
         etaSeconds,
         error: job?.error ?? null,
+        jobUuid: job?.uuid ?? null,
+        hiddenFromHome: !!hidden && hidden.jobUuid === (job?.uuid ?? null),
       })),
     )
   }
   return (await Promise.all(syncs)).sort(
     (a, b) => statusOrder[a.status] - statusOrder[b.status],
   )
+}
+
+/**
+ * Hide syncs from the reader's Home, or show them there again. Each names
+ * the job the reader saw, so a newer sync of the book shows again. Only
+ * books the reader can see are hidden; the syncs themselves never change.
+ */
+export async function setSyncsHiddenFromHome(
+  userId: UUID,
+  syncs: { bookUuid: UUID; jobUuid: UUID | null }[],
+  hidden: boolean,
+): Promise<void> {
+  if (!syncs.length) return
+  const bookUuids = syncs.map((sync) => sync.bookUuid)
+  if (!hidden) {
+    await db
+      .deleteFrom("homeHiddenSync")
+      .where("userId", "=", userId)
+      .where("bookUuid", "in", bookUuids)
+      .execute()
+    return
+  }
+  const visible = new Set(
+    (
+      await db
+        .selectFrom("book")
+        .select("book.uuid")
+        .where("book.uuid", "in", bookUuids)
+        .where((eb) => bookVisibleTo(eb, "book.uuid", userId))
+        .execute()
+    ).map((book) => book.uuid),
+  )
+  const rows = syncs.filter((sync) => visible.has(sync.bookUuid))
+  if (!rows.length) return
+  await db
+    .insertInto("homeHiddenSync")
+    .values(rows.map((sync) => ({ ...sync, userId })))
+    .onConflict((oc) =>
+      oc.columns(["userId", "bookUuid"]).doUpdateSet((eb) => ({
+        jobUuid: eb.ref("excluded.jobUuid"),
+        hiddenAt: sqlNow(),
+      })),
+    )
+    .execute()
 }

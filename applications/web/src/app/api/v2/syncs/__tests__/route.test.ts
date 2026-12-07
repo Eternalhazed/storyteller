@@ -5,6 +5,7 @@ import { NextRequest } from "next/server"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { setupTestDb, type TestDbContext } from "@/__tests__/harness/testDb"
+import { PUT as putHidden } from "@/app/api/v2/activity/hidden/route"
 import { GET } from "@/app/api/v2/syncs/route"
 import { type DB } from "@/database/schema"
 import { type ReaderSync } from "@/syncs"
@@ -281,5 +282,80 @@ describe("GET /api/v2/syncs", () => {
       { bookUuid: audio, coverPath: `/api/v2/books/${audio}/cover?audio=true` },
       { bookUuid: ebook, coverPath: `/api/v2/books/${ebook}/cover` },
     ])
+  })
+})
+
+describe("PUT /api/v2/activity/hidden for syncs", () => {
+  function hide(
+    hidden: boolean,
+    syncs: { bookUuid: UUID; jobUuid: UUID | null }[],
+    token = readerToken,
+  ) {
+    return putHidden(
+      new NextRequest("http://localhost/api/v2/activity/hidden", {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ hidden, syncs }),
+      }),
+      { params: Promise.resolve({}) },
+    )
+  }
+
+  it("hides the sync the reader saw from their Home only, until a newer sync or Undo", async () => {
+    const syncing = await book("Syncing")
+    await position(syncing)
+    await position(syncing, otherReaderId)
+    await job(syncing, { status: "RUNNING" })
+    const [shown] = await list()
+    expect(shown).toMatchObject({ hiddenFromHome: false })
+    expect(shown?.jobUuid).toBeTruthy()
+
+    expect((await hide(true, [shown!]))?.status).toBe(204)
+    expect(await list()).toMatchObject([
+      { bookUuid: syncing, status: "syncing", hiddenFromHome: true },
+    ])
+    expect(await list(otherReaderToken)).toMatchObject([
+      { hiddenFromHome: false },
+    ])
+
+    // a newer sync of the book is news again
+    await ctx.db
+      .updateTable("job")
+      .set({ status: "ERROR" })
+      .where("bookUuid", "=", syncing)
+      .execute()
+    await ctx.db
+      .insertInto("job")
+      .values({
+        bookUuid: syncing,
+        type: "book_align",
+        status: "QUEUED",
+        createdAt: "2026-01-02 00:00:00",
+      })
+      .execute()
+    expect(await list()).toMatchObject([{ hiddenFromHome: false }])
+
+    const [again] = await list()
+    await hide(true, [again!])
+    expect(await list()).toMatchObject([{ hiddenFromHome: true }])
+    await hide(false, [again!])
+    expect(await list()).toMatchObject([{ hiddenFromHome: false }])
+  })
+
+  it("ignores books the reader can't see", async () => {
+    const hiddenBook = await book("Not yours")
+    await ctx.db
+      .insertInto("bookToCollection")
+      .values({ bookUuid: hiddenBook, collectionUuid: shelfUuid })
+      .execute()
+    await position(hiddenBook, otherReaderId)
+    await job(hiddenBook, { status: "RUNNING" })
+    await hide(true, [{ bookUuid: hiddenBook, jobUuid: null }])
+    expect(
+      await ctx.db.selectFrom("homeHiddenSync").selectAll().execute(),
+    ).toEqual([])
   })
 })

@@ -2,9 +2,13 @@ import type { RequestView } from "@storyteller/web/src/requests/http"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 import { expect, test } from "vitest"
 
+import type { UUID } from "@/uuid"
+
 import {
   getHomeRequestActivity,
   hasActiveHomeActivity,
+  homeHideTargets,
+  isHiddenFromHome,
   mergeHomeRequestActivity,
 } from "./homeRequestActivity"
 
@@ -26,6 +30,7 @@ const request = {
   complete: false,
   createdAt: "2026-01-01T00:00:00Z",
   closedAt: null,
+  hiddenFromHome: false,
 } satisfies RequestView
 
 const sync = {
@@ -37,6 +42,8 @@ const sync = {
   etaSeconds: 2_400,
   stageLabel: "Transcribing",
   error: null,
+  jobUuid: "00000000-0000-0000-0000-000000000004",
+  hiddenFromHome: false,
 } satisfies ReaderSync
 
 test("an empty feed has no strip, and an unavailable sync feed does not hide requests", () => {
@@ -143,4 +150,39 @@ test("only downloads, imports, and queued/running narration sync keep Home polli
     ).toBe(true)
     expect(hasActiveHomeActivity(undefined, [{ ...sync, status }])).toBe(true)
   }
+})
+
+test("a swipe hides each server's requests and the sync jobs it showed", () => {
+  const first: { uuid: UUID } = { uuid: "00000000-0000-0000-0000-00000000000a" }
+  const second: { uuid: UUID } = {
+    uuid: "00000000-0000-0000-0000-00000000000b",
+  }
+  const items = [
+    ...mergeHomeRequestActivity(first, [request], [sync]),
+    ...mergeHomeRequestActivity(second, undefined, [
+      { ...sync, jobUuid: null },
+    ]),
+  ]
+  expect(homeHideTargets(items)).toEqual([
+    {
+      server: first,
+      requests: [request.uuid],
+      syncs: [{ bookUuid: sync.bookUuid, jobUuid: sync.jobUuid }],
+    },
+    {
+      server: second,
+      requests: [],
+      syncs: [{ bookUuid: sync.bookUuid, jobUuid: null }],
+    },
+  ])
+})
+
+test("Home leaves out what the reader hid, whatever kind it is", () => {
+  expect(isHiddenFromHome({ request })).toBe(false)
+  expect(
+    isHiddenFromHome({ request: { ...request, hiddenFromHome: true } }),
+  ).toBe(true)
+  expect(isHiddenFromHome({ sync: { ...sync, hiddenFromHome: true } })).toBe(
+    true,
+  )
 })

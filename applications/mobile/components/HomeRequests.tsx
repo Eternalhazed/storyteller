@@ -5,7 +5,20 @@ import { Image } from "expo-image"
 import { Link } from "expo-router"
 import { ChevronRight, Download, RotateCcw } from "lucide-react-native"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
-import { Pressable, View } from "react-native"
+import {
+  Pressable,
+  View,
+  type ViewStyle,
+  useWindowDimensions,
+} from "react-native"
+import { Gesture, GestureDetector } from "react-native-gesture-handler"
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated"
+import { scheduleOnRN } from "react-native-worklets"
 
 import type { Server } from "@/database/servers"
 import { useRequestsEnabled } from "@/hooks/useBookRequests"
@@ -36,7 +49,9 @@ import {
 import {
   getHomeRequestActivity,
   hasActiveHomeActivity,
+  homeHideTargets,
   isActiveNarrationSync,
+  isHiddenFromHome,
   mergeHomeRequestActivity,
 } from "./homeRequestActivity"
 import { homeSyncStatus } from "./homeRequestStatus"
@@ -285,6 +300,10 @@ function HomeSyncSummary({
 
 type ActivityItem = ReturnType<typeof mergeHomeRequestActivity<Server>>[number]
 
+function activityItemKey(item: ActivityItem) {
+  return `${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`
+}
+
 /**
  * Polls each signed-in account's open requests and narration syncs while
  * `focused`, and renders `children` with them merged into one list.
@@ -337,111 +356,247 @@ function BookActivityFeed({
   )
 }
 
-/** Home's strip opens Book activity; the book button is a separate action. */
-function HomeActivityStrip({ items }: { items: ActivityItem[] }) {
+/**
+ * Home's strip opens Book activity; the book button is a separate action.
+ * Swiping it right hides what it shows from Home.
+ */
+function HomeActivityStrip({
+  items,
+  onHide,
+}: {
+  items: ActivityItem[]
+  onHide: () => void
+}) {
   const activity = getHomeRequestActivity(items)
   const lead = items[0]
   const [dismiss] = serverApi.useDismissRequestMutation()
   const [openError, setOpenError] = useState<string | null>(null)
+  const { width } = useWindowDimensions()
+  const translateX = useSharedValue(0)
+  // the same full swipe as the mini player's, rightward only, and only
+  // once the drag is clearly sideways so Home still scrolls
+  const swipe = Gesture.Pan()
+    .activeOffsetX(16)
+    .failOffsetY([-12, 12])
+    .onUpdate((event) => {
+      "worklet"
+
+      translateX.set(Math.max(0, event.translationX))
+    })
+    .onEnd((event) => {
+      "worklet"
+
+      if (event.translationX > width * 0.25) {
+        translateX.set(
+          withTiming(width * 1.5, {
+            duration: 250,
+            easing: Easing.out(Easing.quad),
+          }),
+        )
+        scheduleOnRN(onHide)
+      } else {
+        translateX.set(
+          withTiming(0, { duration: 150, easing: Easing.out(Easing.quad) }),
+        )
+      }
+    })
+  const swipeStyle = useAnimatedStyle((): ViewStyle => ({
+    transform: [{ translateX: translateX.value }],
+  }))
   if (!activity) return null
   const action = activity.action
 
   return (
-    <View className="border-border bg-card mr-3 gap-1 rounded-xl border p-2">
-      <View className="flex-row items-center gap-2">
-        <Link href="/activity" asChild>
-          <Pressable
-            className="active:bg-accent min-w-0 flex-1 flex-row items-center gap-2 rounded-md"
-            accessibilityRole="link"
-            accessibilityLabel={`Open book activity. ${activity.summary}`}
-          >
-            <View className="shrink-0 flex-row items-center">
-              {activity.covers.map((item, index) => (
-                <View
-                  key={`${accountKey(item.server)}:${"request" in item ? `request:${item.request.uuid}` : `sync:${item.sync.bookUuid}`}`}
-                  className={
-                    index === 0
-                      ? "z-20 h-12 w-8"
-                      : index === 1
-                        ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
-                        : "border-card -ml-2 h-10 w-7 rounded border"
-                  }
+    <GestureDetector gesture={swipe}>
+      <Animated.View
+        className="border-border bg-card mr-3 gap-1 rounded-xl border p-2"
+        style={swipeStyle}
+        accessibilityActions={[{ name: "hide", label: "Hide from Home" }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "hide") onHide()
+        }}
+      >
+        <View className="flex-row items-center gap-2">
+          <Link href="/activity" asChild>
+            <Pressable
+              className="active:bg-accent min-w-0 flex-1 flex-row items-center gap-2 rounded-md"
+              accessibilityRole="link"
+              accessibilityLabel={`Open book activity. ${activity.summary}`}
+              accessibilityHint="Swipe right to hide from Home"
+            >
+              <View className="shrink-0 flex-row items-center">
+                {activity.covers.map((item, index) => (
+                  <View
+                    key={activityItemKey(item)}
+                    className={
+                      index === 0
+                        ? "z-20 h-12 w-8"
+                        : index === 1
+                          ? "border-card z-10 -ml-2 h-10 w-7 rounded border"
+                          : "border-card -ml-2 h-10 w-7 rounded border"
+                    }
+                  >
+                    {"request" in item ? (
+                      <RequestCover bookUuid={item.request.bookUuid} />
+                    ) : (
+                      <SyncCover
+                        coverPath={item.sync.coverPath}
+                        server={item.server}
+                      />
+                    )}
+                  </View>
+                ))}
+              </View>
+              <View className="min-w-0 flex-1 gap-1">
+                <Text
+                  className="text-sm font-medium"
+                  numberOfLines={1}
+                  ellipsizeMode="middle"
                 >
-                  {"request" in item ? (
-                    <RequestCover bookUuid={item.request.bookUuid} />
-                  ) : (
-                    <SyncCover
-                      coverPath={item.sync.coverPath}
-                      server={item.server}
-                    />
-                  )}
-                </View>
-              ))}
-            </View>
-            <View className="min-w-0 flex-1 gap-1">
-              <Text
-                className="text-sm font-medium"
-                numberOfLines={1}
-                ellipsizeMode="middle"
-              >
-                {activity.heading}
-              </Text>
-              <Text className="text-muted-foreground text-xs">
-                {activity.label}
-              </Text>
-              {activity.percent !== undefined && (
-                <HomeStripProgress
-                  label={activity.label}
-                  percent={activity.percent}
-                />
-              )}
-            </View>
-            <Icon
-              as={ChevronRight}
-              size={16}
-              className="text-muted-foreground"
+                  {activity.heading}
+                </Text>
+                <Text className="text-muted-foreground text-xs">
+                  {activity.label}
+                </Text>
+                {activity.percent !== undefined && (
+                  <HomeStripProgress
+                    label={activity.label}
+                    percent={activity.percent}
+                  />
+                )}
+              </View>
+              <Icon
+                as={ChevronRight}
+                size={16}
+                className="text-muted-foreground"
+              />
+            </Pressable>
+          </Link>
+          {lead && "request" in lead && action && (
+            <OpenRequestedBook
+              serverUuid={lead.server.uuid}
+              bookUuid={lead.request.bookUuid}
+              label={action.label}
+              compact={{ onError: setOpenError, showLabel: true }}
+              onOpened={() => {
+                if (action.dismissOnOpen)
+                  void dismiss({
+                    serverUuid: lead.server.uuid,
+                    requestUuid: lead.request.uuid,
+                  })
+              }}
             />
-          </Pressable>
-        </Link>
-        {lead && "request" in lead && action && (
-          <OpenRequestedBook
-            serverUuid={lead.server.uuid}
-            bookUuid={lead.request.bookUuid}
-            label={action.label}
-            compact={{ onError: setOpenError, showLabel: true }}
-            onOpened={() => {
-              if (action.dismissOnOpen)
-                void dismiss({
-                  serverUuid: lead.server.uuid,
-                  requestUuid: lead.request.uuid,
-                })
-            }}
-          />
+          )}
+        </View>
+        {openError && (
+          <Text
+            className="text-destructive text-sm"
+            accessibilityLiveRegion="polite"
+          >
+            {openError}
+          </Text>
         )}
-      </View>
-      {openError && (
-        <Text
-          className="text-destructive text-sm"
-          accessibilityLiveRegion="polite"
-        >
-          {openError}
-        </Text>
-      )}
-    </View>
+      </Animated.View>
+    </GestureDetector>
   )
 }
 
+/** How long Undo stays offered after a swipe hides the strip. */
+const UNDO_MS = 6_000
+
 export function HomeRequests({ focused }: { focused: boolean }) {
+  const [setHidden] = serverApi.useSetActivityHiddenFromHomeMutation()
+  // What the last swipe hid, shown gone at once and offered back for Undo.
+  const [hiding, setHiding] = useState<{
+    keys: ReadonlySet<string>
+    items: ActivityItem[]
+    sent: Promise<boolean>
+  } | null>(null)
+  const [hideError, setHideError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!hiding) return
+    const timer = setTimeout(() => setHiding(null), UNDO_MS)
+    return () => clearTimeout(timer)
+  }, [hiding])
+
+  async function send(items: ActivityItem[], hidden: boolean) {
+    const results = await Promise.all(
+      homeHideTargets(items).map(({ server, requests, syncs }) =>
+        setHidden({ serverUuid: server.uuid, hidden, requests, syncs }),
+      ),
+    )
+    return results.every((result) => !result.error)
+  }
+
+  function hide(items: ActivityItem[]) {
+    setHideError(null)
+    const sent = send(items, true)
+    setHiding({ keys: new Set(items.map(activityItemKey)), items, sent })
+    void sent.then((ok) => {
+      if (ok) return
+      setHiding(null)
+      setHideError("Couldn't hide these from Home. Try again.")
+    })
+  }
+
+  async function undo() {
+    if (!hiding) return
+    setHiding(null)
+    // the hide has to land first, or it could undo the Undo
+    if (!(await hiding.sent)) return
+    if (!(await send(hiding.items, false))) {
+      setHideError(
+        "Couldn't put these back on Home. They're still in Book activity.",
+      )
+    }
+  }
+
   return (
     <BookActivityFeed focused={focused}>
-      {(items) => {
+      {(all) => {
+        const items = all.filter(
+          (item) =>
+            !isHiddenFromHome(item) && !hiding?.keys.has(activityItemKey(item)),
+        )
         const lead = items[0]
-        return lead ? (
-          <HomeActivityStrip
-            key={`${accountKey(lead.server)}:${"request" in lead ? lead.request.uuid : lead.sync.bookUuid}`}
-            items={items}
-          />
-        ) : null
+        return (
+          <>
+            {lead && (
+              <HomeActivityStrip
+                key={activityItemKey(lead)}
+                items={items}
+                onHide={() => hide(items)}
+              />
+            )}
+            {hiding && (
+              <View
+                className="border-border bg-card mr-3 flex-row items-center gap-2 rounded-xl border p-2"
+                accessibilityLiveRegion="polite"
+              >
+                <Text className="min-w-0 flex-1 text-sm">
+                  Hidden from Home. Still in Book activity.
+                </Text>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  accessibilityLabel="Undo hiding from Home"
+                  onPress={() => void undo()}
+                >
+                  <Text>Undo</Text>
+                </Button>
+              </View>
+            )}
+            {hideError && (
+              <Text
+                className="text-destructive mr-3 text-sm"
+                accessibilityRole="alert"
+              >
+                {hideError}
+              </Text>
+            )}
+          </>
+        )
       }}
     </BookActivityFeed>
   )

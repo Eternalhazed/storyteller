@@ -187,6 +187,7 @@ export interface BookRequest {
   ebookReplacementRetryAt: number | null
   ebookReused: Generated<boolean>
   ebookStatus: Generated<import("@/requests/types").FormatStatus>
+  hiddenFromHomeAt: string | null
   input: ColumnType<import("@/requests/types").RequestInput, string, string>
   kind: import("@/requests/types").RequestKind
   notified: ColumnType<
@@ -397,6 +398,13 @@ export interface HistoryImportJob {
   unmatched: Generated<number>
   userId: import("@/uuid").UUID
   uuid: Generated<import("@/uuid").UUID>
+}
+
+export interface HomeHiddenSync {
+  bookUuid: import("@/uuid").UUID
+  hiddenAt: Generated<string>
+  jobUuid: import("@/uuid").UUID | null
+  userId: import("@/uuid").UUID
 }
 
 export interface HomeSection {
@@ -1015,6 +1023,7 @@ export interface DB {
   externalSource: ExternalSource
   helperTurn: HelperTurn
   historyImportJob: HistoryImportJob
+  homeHiddenSync: HomeHiddenSync
   homeSection: HomeSection
   identifier: Identifier
   identifierType: IdentifierType

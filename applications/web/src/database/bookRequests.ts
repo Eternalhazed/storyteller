@@ -123,6 +123,25 @@ export async function getOpenBookRequests(): Promise<BookRequest[]> {
     .execute()
 }
 
+/**
+ * Hide a reader's requests from their Home, or show them there again. Only
+ * their own requests change, and never `closedAt`: a hidden request keeps
+ * downloading, importing, syncing and notifying.
+ */
+export async function setRequestsHiddenFromHome(
+  userId: UUID,
+  uuids: UUID[],
+  hidden: boolean,
+): Promise<void> {
+  if (!uuids.length) return
+  await db
+    .updateTable("bookRequest")
+    .set({ hiddenFromHomeAt: hidden ? sqlNow() : null })
+    .where("userId", "=", userId)
+    .where("uuid", "in", uuids)
+    .execute()
+}
+
 /** Apply a change and record why, in one transaction. */
 export async function updateBookRequest(
   uuid: UUID,

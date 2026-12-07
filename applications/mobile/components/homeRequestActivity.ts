@@ -2,6 +2,7 @@ import type { RequestView } from "@storyteller/web/src/requests/http"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 
 import { getRequestCard } from "@/store/requestCard"
+import type { UUID } from "@/uuid"
 
 import { homeSyncStatus } from "./homeRequestStatus"
 
@@ -84,4 +85,43 @@ export function getHomeRequestActivity<T extends SummaryItem>(
     percent,
     action,
   }
+}
+
+/** Hidden from Home on the server: still in Book activity, still going. */
+export function isHiddenFromHome(item: SummaryItem) {
+  return "request" in item
+    ? item.request.hiddenFromHome
+    : item.sync.hiddenFromHome
+}
+
+/**
+ * What one swipe hides, per server: the requests and the syncs (with the
+ * job each showed) of the items Home's strip had on screen.
+ */
+export function homeHideTargets<Server extends { uuid: UUID }>(
+  items: readonly ({ server: Server } & SummaryItem)[],
+) {
+  const byServer = new Map<
+    UUID,
+    {
+      server: Server
+      requests: UUID[]
+      syncs: { bookUuid: UUID; jobUuid: UUID | null }[]
+    }
+  >()
+  for (const item of items) {
+    const target = byServer.get(item.server.uuid) ?? {
+      server: item.server,
+      requests: [],
+      syncs: [],
+    }
+    if ("request" in item) target.requests.push(item.request.uuid)
+    else
+      target.syncs.push({
+        bookUuid: item.sync.bookUuid,
+        jobUuid: item.sync.jobUuid,
+      })
+    byServer.set(item.server.uuid, target)
+  }
+  return [...byServer.values()]
 }

@@ -1770,7 +1770,7 @@ CREATE TABLE book_request (
   closed_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-, ebook_replacement_retry_at INTEGER, audio_replacement_retry_at INTEGER);
+, ebook_replacement_retry_at INTEGER, audio_replacement_retry_at INTEGER, hidden_from_home_at TEXT);
 CREATE INDEX idx_book_request_user ON book_request (user_id, created_at);
 CREATE INDEX idx_book_request_open ON book_request (closed_at);
 CREATE INDEX idx_book_request_book ON book_request (book_uuid);
@@ -2000,4 +2000,11 @@ CREATE TABLE book_catalog_rating (
   asin TEXT,
   rating TEXT,
   checked_at INTEGER NOT NULL
+);
+CREATE TABLE home_hidden_sync (
+  user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+  book_uuid TEXT NOT NULL REFERENCES book (uuid) ON DELETE CASCADE,
+  job_uuid TEXT,
+  hidden_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, book_uuid)
 );

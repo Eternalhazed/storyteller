@@ -621,6 +621,23 @@ export const serverApi = createApi({
       }),
       invalidatesTags: (result, _error, args) => changedRequest(result, args),
     }),
+    setActivityHiddenFromHome: build.mutation<
+      void,
+      RequestServer & {
+        hidden: boolean
+        requests: UUID[]
+        syncs: { bookUuid: UUID; jobUuid: UUID | null }[]
+      }
+    >({
+      query: ({ serverUuid, ...body }) => ({
+        url: "/activity/hidden",
+        serverUuid,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: (_result, error, { serverUuid }) =>
+        error ? [] : [requestTag(serverUuid), syncTag(serverUuid)],
+    }),
     listShelves: build.query<ServerShelf[], ReaderAccount>({
       query: ({ serverUuid, username }) => ({
         url: "/shelves",

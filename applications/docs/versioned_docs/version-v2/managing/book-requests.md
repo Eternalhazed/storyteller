@@ -82,8 +82,18 @@ device only.
 - If another reader already has the same files, the book is added to your shelf
   instead: no second download, import or sync. Reading progress, statuses and
   highlights stay per reader.
-- Once both formats are in, the narration sync starts. When it is done, the
-  request leaves the Home card; its history stays on the Requests screen.
+- Once both formats are in, the narration sync starts. When everything asked for
+  is in, the request stays on Home's activity strip until the reader opens the
+  book from it or dismisses it in Book activity; its history stays on the
+  Requests screen. Dismissing closes the request, so dismiss only finished ones:
+  a dismissed request stops downloading, importing and syncing.
+- Swiping Home's activity strip to the right hides what it shows, requests and
+  narration syncs alike, with an Undo. Hiding is per reader, kept on the server
+  so every device agrees, and stops nothing: hidden requests keep downloading,
+  importing and syncing, still send their notifications, and stay in Book
+  activity. Anything new shows on the strip again, including a newer sync of a
+  hidden book. `PUT /api/v2/activity/hidden` hides (`hidden: true`) or shows
+  again (`hidden: false`) a list of request ids and syncs.
 
 ## Series
 
