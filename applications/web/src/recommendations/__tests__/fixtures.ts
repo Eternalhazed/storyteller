@@ -322,7 +322,7 @@ export class FakeLibrarian {
   reddit: {
     query: string
     named: string | null
-    genres: string[] | null
+    genres: string[]
     subreddit: string | null
   } | null = null
   stretch = new Set<string>()

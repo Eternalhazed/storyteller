@@ -1163,7 +1163,7 @@ describe("the librarian's tools", () => {
           ? ["series like Sharpe", "naval series", "napoleonic series"].map(
               (query) => ({
                 name: "reddit_threads",
-                input: { query, named: null, genres: null, subreddit: null },
+                input: { query, named: null, genres: [], subreddit: null },
               }),
             )
           : [answer()]
@@ -1190,7 +1190,7 @@ describe("the librarian's tools", () => {
                 input: {
                   query: request,
                   named: "Sharpe",
-                  genres: null,
+                  genres: [],
                   subreddit: "HistoricalFiction",
                 },
               },
@@ -1202,7 +1202,7 @@ describe("the librarian's tools", () => {
                   input: {
                     query: "naval series",
                     named: null,
-                    genres: null,
+                    genres: [],
                     subreddit: null,
                   },
                 },
@@ -1246,7 +1246,7 @@ describe("the librarian's tools", () => {
       model.reddit = {
         query: `series like ${LOVED_TITLE}`,
         named: null,
-        genres: null,
+        genres: [],
         subreddit: null,
       }
       await send("Something for a rainy weekend")
@@ -1281,7 +1281,7 @@ describe("the librarian's tools", () => {
       model.reddit = {
         query: "WWI military fiction series",
         named: null,
-        genres: null,
+        genres: [],
         subreddit: null,
       }
       await send("WWI military fiction series")

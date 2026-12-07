@@ -16,6 +16,12 @@ export interface ModelTool<S extends z.ZodType = z.ZodType> {
   name: string
   description: string
   schema: S
+  /**
+   * False keeps this tool out of the strict grammar the API compiles for
+   * every strict tool together, which has a size limit. Its input is still
+   * validated on arrival, so a bad call goes back to the model to correct.
+   */
+  strict?: boolean
   /** Returns the text the model reads as the tool's result. */
   run(input: z.output<S>): Promise<string> | string
 }
@@ -54,7 +60,7 @@ function toolParam(tool: Omit<AnyModelTool, "run">): Anthropic.Tool {
     description: tool.description,
     input_schema: zodOutputFormat(tool.schema)
       .schema as Anthropic.Tool.InputSchema,
-    strict: true,
+    strict: tool.strict ?? true,
   }
 }
 

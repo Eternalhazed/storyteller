@@ -545,6 +545,9 @@ export async function runLibrarian(
     tools.push(
       modelTool({
         name: "reddit_threads",
+        // Outside the strict grammar: with every tool strict, the API refused
+        // the helper's schemas as too large to compile.
+        strict: false,
         description: `Search Reddit reading communities for threads where readers asked for something like this, and read the top answers of the best threads. Each search covers two general book communities plus up to ${String(MAX_NICHE)} for the named author or series and the request's genres. query is 2–4 keywords ("like Sharpe", "Victorian military series", "Napoleonic naval series"); Reddit finds nothing for longer ones, so they are cut to the strongest four. A search that finds nothing is retried once with the named book alone, which counts as a search. At most ${String(MAX_REDDIT_SEARCHES)} searches and ${String(MAX_REDDIT_THREADS)} threads a turn. Each thread has a fact id to cite; the books it names still need check_books.`,
         schema: z.object({
           query: z.string().min(1).max(80),
@@ -556,12 +559,13 @@ export async function runLibrarian(
             .describe(
               'The book, series or author the reader named, e.g. "Sharpe"; or null',
             ),
+          // Not nullable: every union in a strict tool grows the grammar the
+          // API compiles, and one more union put the helper over its limit.
           genres: z
             .array(z.string().min(1).max(40))
             .max(3)
-            .nullable()
             .describe(
-              `Up to 3 genres or sub-genres the request is about ("progression fantasy", "age of sail"), preferably from: ${genreList.join(", ")}; or null`,
+              `Up to 3 genres or sub-genres the request is about ("progression fantasy", "age of sail"), preferably from: ${genreList.join(", ")}; or [] when none fits`,
             ),
           subreddit: z
             .string()
@@ -577,7 +581,7 @@ export async function runLibrarian(
             return "No more Reddit searches this turn."
           }
           const leak = historyLeak(
-            [query, named ?? "", ...(genres ?? []), subreddit ?? ""].join(" "),
+            [query, named ?? "", ...genres, subreddit ?? ""].join(" "),
             data,
             searchable,
           )
@@ -592,7 +596,7 @@ export async function runLibrarian(
           const choice = chooseCommunities(
             communityDirectory(),
             await communityStatuses(),
-            { text: `${query} ${searchable}`, named, genres: genres ?? [] },
+            { text: `${query} ${searchable}`, named, genres },
           )
           let niche = [...(subreddit ? [subreddit] : []), ...choice.niche]
           const genre = choice.uncovered[0]
