@@ -19,6 +19,7 @@ import {
   type Section,
   normalizeSeriesLengths,
 } from "@/recommendations/types"
+import { type RequestFormat } from "@/requests/types"
 import { type UUID } from "@/uuid"
 
 import { sqlNow } from "./bookRequests"
@@ -331,6 +332,7 @@ export async function updatePick(
     restedUntil?: string | null
     note?: string | null
     notifiedAt?: string | null
+    availableFormat?: RequestFormat | null
   },
 ): Promise<void> {
   await db

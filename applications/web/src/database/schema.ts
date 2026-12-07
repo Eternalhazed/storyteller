@@ -670,6 +670,7 @@ export interface ReadingHistoryItem {
 export interface Recommendation {
   adjustedScore: number | null
   anchorTitle: string | null
+  availableFormat: import("@/requests/types").RequestFormat | null
   createdAt: Generated<string>
   evidence: ColumnType<
     import("@/recommendations/types").Evidence[],

@@ -1927,7 +1927,7 @@ CREATE TABLE recommendation (
   request_uuid TEXT REFERENCES book_request (uuid) ON DELETE SET NULL,
   notified_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+, available_format TEXT CHECK (available_format IN ('ebook', 'audio')));
 CREATE INDEX idx_recommendation_round ON recommendation (round_uuid, rank);
 CREATE INDEX idx_recommendation_user_work ON recommendation (user_id, work_identity);
 CREATE TABLE catalog_cache (

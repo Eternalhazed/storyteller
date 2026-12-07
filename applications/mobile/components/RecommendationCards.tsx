@@ -15,6 +15,7 @@ import {
   resolvedWorkHref,
   stageLabel,
 } from "@/store/recommendations"
+import { availabilityLine } from "@/store/requestCard"
 import { type UUID } from "@/uuid"
 
 import { AudibleRating } from "./AudibleRating"
@@ -133,6 +134,14 @@ export function PickCard({
               {pick.reason}
             </Text>
             <PickBadges pick={pick} />
+            {pick.availableFormat && !outcome && (
+              <Text
+                numberOfLines={horizontal ? 2 : 1}
+                className="text-muted-foreground text-xs"
+              >
+                {availabilityLine(pick.availableFormat)}
+              </Text>
+            )}
             {outcome && !outcomeHref && (
               <Text className="text-xs font-medium">{outcome}</Text>
             )}

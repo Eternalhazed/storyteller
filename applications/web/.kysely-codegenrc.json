@@ -86,6 +86,7 @@
       "recommendation.round_uuid": "import(\"@/uuid\").UUID",
       "recommendation.user_id": "import(\"@/uuid\").UUID",
       "recommendation.work": "ColumnType<import(\"@/recommendations/types\").StoredPickWork, string, string>",
+      "recommendation.available_format": "import(\"@/requests/types\").RequestFormat | null",
       "recommendation.section": "import(\"@/recommendations/types\").Section",
       "recommendation.pill": "import(\"@/recommendations/types\").PickView[\"pill\"]",
       "recommendation.evidence": "ColumnType<import(\"@/recommendations/types\").Evidence[], string | undefined, string>",

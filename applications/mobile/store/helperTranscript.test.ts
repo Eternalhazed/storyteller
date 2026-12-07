@@ -81,6 +81,7 @@ describe("helper history", () => {
       anchorTitle: null,
       state: "new",
       requestUuid: null,
+      availableFormat: null,
     })
     const turn: HelperTurn = {
       reply: "Two for you.",

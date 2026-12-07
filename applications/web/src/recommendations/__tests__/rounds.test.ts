@@ -30,7 +30,11 @@ import {
   tick,
   weeklySlot,
 } from "@/recommendations/scheduler"
-import { setPickState } from "@/recommendations/state"
+import {
+  PickError,
+  setPickAvailability,
+  setPickState,
+} from "@/recommendations/state"
 import { bookStatusChanged } from "@/recommendations/triggers"
 import { type InterviewView } from "@/recommendations/types"
 import { buildRecommendationsView } from "@/recommendations/views"
@@ -515,6 +519,32 @@ describe("the reader's answers to picks", () => {
     expect(
       titles(current.sections.flatMap((section) => section.picks)),
     ).not.toContain("HMS Surprise")
+  })
+
+  it("keeps which format the release search found, for the reader only", async () => {
+    await round()
+    const killer = (await view()).sections
+      .flatMap((section) => section.picks)
+      .find((pick) => pick.work.title === "Killer of Men")!
+    expect(killer.availableFormat).toBeNull()
+
+    await setPickAvailability(reader, killer.uuid, "audio")
+    const found = (await view()).sections
+      .flatMap((section) => section.picks)
+      .find((pick) => pick.uuid === killer.uuid)
+    expect(found?.availableFormat).toBe("audio")
+    expect(found?.state).toBe("new")
+
+    const other = seedReader(ctx, "reader-b")
+    await expect(
+      setPickAvailability(other, killer.uuid, "ebook"),
+    ).rejects.toBeInstanceOf(PickError)
+
+    await setPickAvailability(reader, killer.uuid, null)
+    const cleared = (await view()).sections
+      .flatMap((section) => section.picks)
+      .find((pick) => pick.uuid === killer.uuid)
+    expect(cleared?.availableFormat).toBeNull()
   })
 })
 

@@ -56,6 +56,7 @@ export function toPickView(pick: PickRow): PickView {
     anchorTitle: pick.anchorTitle,
     state: pick.state,
     requestUuid: pick.requestUuid,
+    availableFormat: pick.availableFormat,
   }
 }
 

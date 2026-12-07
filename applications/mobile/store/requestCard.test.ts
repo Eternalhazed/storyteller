@@ -221,16 +221,19 @@ describe("format availability", () => {
     expect(formatAvailability(both, () => false)).toEqual({
       missing: ["ebook", "audio"],
       notFound: true,
+      available: null,
       line: null,
     })
     expect(formatAvailability(both, (format) => format === "audio")).toEqual({
       missing: ["ebook"],
       notFound: false,
+      available: "audio",
       line: "Audiobook available · no EPUB yet",
     })
     expect(formatAvailability(both, (format) => format === "ebook")).toEqual({
       missing: ["audio"],
       notFound: false,
+      available: "ebook",
       line: "Ebook available · no audiobook yet",
     })
     expect(formatAvailability(["ebook"], () => false).notFound).toBe(true)

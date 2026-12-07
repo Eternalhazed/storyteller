@@ -1,7 +1,7 @@
 // Kept free of server imports: the app reads these types too.
 
 import { type BookRating } from "@/catalog/ratingTypes"
-import { type ChosenWork } from "@/requests/types"
+import { type ChosenWork, type RequestFormat } from "@/requests/types"
 import { type UUID } from "@/uuid"
 
 /**
@@ -123,6 +123,11 @@ export type PickView = {
   anchorTitle: string | null
   state: PickState
   requestUuid: UUID | null
+  /**
+   * The one format a release search found when the other had none, so the
+   * card can say which can be fetched now; null when both or unknown.
+   */
+  availableFormat: RequestFormat | null
 }
 
 export type RoundView = {

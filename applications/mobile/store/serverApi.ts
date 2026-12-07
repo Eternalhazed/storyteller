@@ -284,6 +284,24 @@ export const serverApi = createApi({
             ]
           : [],
     }),
+    setRecommendationPickAvailability: build.mutation<
+      PickView,
+      PickKey & { availableFormat: RequestFormat | null }
+    >({
+      query: ({ serverUuid, recommendationUuid, ...body }) => ({
+        url: `/recommendations/picks/${recommendationUuid}/availability`,
+        serverUuid,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: (result, _error, { serverUuid, recommendationUuid }) =>
+        result
+          ? [
+              recommendationTag(serverUuid),
+              recommendationTag(serverUuid, recommendationUuid),
+            ]
+          : [],
+    }),
     getRecommendationPreferences: build.query<
       RecommendationPreferences,
       RequestServer

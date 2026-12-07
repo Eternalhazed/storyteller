@@ -536,6 +536,8 @@ function Picker({
     serverApi.useAddRequestCopyToShelfMutation()
   const [setPickState, { isLoading: updatingPick }] =
     serverApi.useSetRecommendationPickStateMutation()
+  const [setPickAvailability] =
+    serverApi.useSetRecommendationPickAvailabilityMutation()
   const busy =
     searching || savingShelf || creating || replacing || adding || updatingPick
   const mustChooseShelf = !replacement && (chooseShelf || !config.collection)
@@ -573,6 +575,7 @@ function Picker({
   const {
     missing,
     notFound,
+    available,
     line: availabilityLine,
   } = searched && !shelfBookUuid && !elsewhere
     ? formatAvailability(formats, (format) =>
@@ -584,7 +587,7 @@ function Picker({
             !release.excluded && !blocked.includes(releaseKey(release)),
         ),
       )
-    : { missing: [], notFound: false, line: null }
+    : { missing: [], notFound: false, available: null, line: null }
 
   const runAutomaticSearch = useEffectEvent(() => {
     void searchFor(work)
@@ -614,6 +617,25 @@ function Picker({
     if (searched && notFound && recommendationUuid)
       void recordNotFound(recommendationUuid)
   }, [searched, notFound, recommendationUuid])
+  // The card says which format can be fetched; only a search over both
+  // formats can tell. The card is a hint, so a failed save is left alone.
+  const searchedBoth =
+    !!searched && !shelfBookUuid && !elsewhere && formats.length === 2
+  useEffect(() => {
+    if (!searchedBoth || notFound || !recommendationUuid) return
+    void setPickAvailability({
+      serverUuid,
+      recommendationUuid,
+      availableFormat: available,
+    })
+  }, [
+    searchedBoth,
+    notFound,
+    recommendationUuid,
+    available,
+    serverUuid,
+    setPickAvailability,
+  ])
 
   async function searchFor(chosenWork: ChosenWork, lost?: RankedRelease) {
     const hidden = lost ? [...blocked, releaseKey(lost)] : blocked

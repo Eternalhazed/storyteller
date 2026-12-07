@@ -3,6 +3,7 @@ import { type PickRow, getPick, updatePick } from "@/database/recommendations"
 import { getStatuses, updateStatusForBooks } from "@/database/statuses"
 import { setUserBookRating } from "@/database/userRatings"
 import { findWorkInLibrary } from "@/requests/library"
+import { type RequestFormat } from "@/requests/types"
 import { type UUID } from "@/uuid"
 
 import { sqlTime } from "./clock"
@@ -123,4 +124,19 @@ export async function setPickState(
   const updated = await getPick(userId, uuid)
   if (!updated) throw new PickError("No such recommendation", 404, "not-found")
   return updated
+}
+
+/**
+ * Record what the reader's release search found for a pick: the one format
+ * that can be fetched when the other can't, or null when both can.
+ */
+export async function setPickAvailability(
+  userId: UUID,
+  uuid: UUID,
+  availableFormat: RequestFormat | null,
+): Promise<PickRow> {
+  const pick = await getPick(userId, uuid)
+  if (!pick) throw new PickError("No such recommendation", 404, "not-found")
+  await updatePick(uuid, { availableFormat })
+  return { ...pick, availableFormat }
 }
