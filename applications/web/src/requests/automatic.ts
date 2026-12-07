@@ -26,6 +26,7 @@ import {
   getEditionNarrators,
   matchesRequestedWork,
 } from "./library"
+import { searchReleases } from "./packs"
 import {
   type RankingContext,
   isRecommendable,
@@ -70,7 +71,7 @@ async function pickRelease(
   }
   let candidates: Release[]
   try {
-    candidates = await adapter.search(context.work, format)
+    candidates = await searchReleases(adapter, context.work, format)
   } catch (error) {
     if (!(error instanceof AdapterError && error.permanent)) throw error
     return { release: null, error: error.message }

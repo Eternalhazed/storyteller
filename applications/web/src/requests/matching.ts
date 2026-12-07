@@ -386,6 +386,9 @@ export type BookInRelease =
   | { files: ReleaseFile[]; reason: null }
   | { files: null; reason: string }
 
+/** Why a pack is left out while its file list is unknown. */
+export const UNLISTED_PACK = "Contains more than one book"
+
 /** Folder names that split one book: "CD1", "Disc 2", "Part 3". */
 const DISC_WORDS = new Set(["cd", "disc", "disk", "part", "side", "tape", "of"])
 /** Words a track's name adds that never name another book. */
@@ -432,7 +435,7 @@ export function findBookInRelease(
   work: ChosenWork,
 ): BookInRelease {
   const files = release.files
-  if (!files) return { files: null, reason: "Contains more than one book" }
+  if (!files) return { files: null, reason: UNLISTED_PACK }
   const context = matchContext(release, work)
   const units =
     release.kind === "ebook" ? ebookUnits(files) : audioUnits(files, context)

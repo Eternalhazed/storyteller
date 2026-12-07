@@ -163,6 +163,10 @@ as verified. `language` is a BCP 47 tag.
   optional `series`, `altTitles`, `language`). List preferred sources first;
   equally good releases keep your order. Rate-limit and cache searches as your
   sources require.
+- `inspect`: Storyteller also calls it during a search for up to three packs per
+  format that came back with `files: null` and would otherwise be left out as
+  holding more than one book. It keeps the file list for a day, so the book
+  inside a pack can be offered on its own. Answer with the full file list.
 - `add`: save the download into `folder` under your download root; `folder` is
   `<source>/<infohash>`. Adding one that is already present answers its infohash
   with `alreadyPresent: true`. Never remove or pause anything. Storyteller calls
