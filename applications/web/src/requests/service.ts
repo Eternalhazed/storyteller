@@ -17,6 +17,7 @@ import { type UUID } from "@/uuid"
 import { repairReadaloud } from "@/work/readaloudRepair"
 
 import { type AcquisitionAdapter, type ReleaseRef } from "./adapter"
+import { kindleConverter } from "./convert"
 import { annotateRelease, isRecommendable } from "./ranking"
 import {
   type ChosenRelease,
@@ -223,7 +224,7 @@ export async function inspectChosen(
   }
   // The reader's app only offers what the search allowed; judge it again
   // with the fresh file list rather than trust the choice.
-  const judged = annotateRelease(fresh, work)
+  const judged = annotateRelease(fresh, work, kindleConverter() !== null)
   if (
     judged.excluded ||
     (automatic && (fresh.kind !== ref.kind || !isRecommendable(judged)))

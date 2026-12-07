@@ -161,6 +161,12 @@ export const documentedServerEnvVars = {
     .describe(
       "Where Storyteller sees the adapter's download folder. Mount it read-only; requested books are copied from it into the library.",
     ),
+  STORYTELLER_EBOOK_CONVERT_PATH: z
+    .string()
+    .optional()
+    .describe(
+      "Path to Calibre's `ebook-convert`. When set, requested ebooks shared only in a Kindle format (MOBI, AZW3, AZW, PRC) are converted to EPUB; without it they can't be requested. Set in the container image.",
+    ),
   STORYTELLER_PUSH_SERVICE_ACCOUNT_FILE: z
     .string()
     .optional()

@@ -3,6 +3,8 @@ import assert from "node:assert"
 import { describe, it } from "vitest"
 
 import {
+  EPUB_AVAILABLE,
+  NO_CONVERTER,
   type RankingContext,
   rankReleases,
   recommendPair,
@@ -15,6 +17,7 @@ const releases = recorded.releases as Release[]
 const context: RankingContext = {
   work: recorded.work,
   editionNarrators: recorded.editionNarrators,
+  canConvert: false,
 }
 
 describe("ranking recorded search results", () => {
@@ -59,9 +62,28 @@ describe("ranking recorded search results", () => {
       [
         ["e-epub", null, ["few-seeders"]],
         ["e-other-book", null, ["title-differs"]],
-        ["e-mobi", "No EPUB file", []],
+        ["e-mobi", NO_CONVERTER, ["converted"]],
       ],
     )
+  })
+
+  it("takes a Kindle file to convert only when no EPUB can be had", () => {
+    const convert = { ...context, canConvert: true }
+    const withEpub = rankReleases(releases, "ebook", convert)
+    assert.strictEqual(
+      withEpub.find((release) => release.id === "e-mobi")?.excluded,
+      EPUB_AVAILABLE,
+    )
+    assert.strictEqual(recommendPair(withEpub, [], convert).ebook?.id, "e-epub")
+
+    const kindleOnly = rankReleases(
+      releases.filter((release) => release.id === "e-mobi"),
+      "ebook",
+      convert,
+    )
+    const pair = recommendPair(kindleOnly, [], convert)
+    assert.strictEqual(pair.ebook?.id, "e-mobi")
+    assert.ok(pair.reasons.includes("Ebook converted from Kindle format"))
   })
 
   it("recommends a pair with the reasons that decided it", () => {
@@ -106,5 +128,92 @@ describe("ranking recorded search results", () => {
     assert.strictEqual(rank("Moby Dick (2003)", "Moby-Dick"), false)
     // a title inside another word is not a match
     assert.strictEqual(rank("Itinerary", "It"), true)
+  })
+})
+
+describe("ranking EPUBs and Kindle files", () => {
+  const author = ["George MacDonald Fraser"]
+  const work = { title: "Royal Flash", authors: author }
+  const convert: RankingContext = {
+    work,
+    editionNarrators: [],
+    canConvert: true,
+  }
+  /** The most shared go first in the list, so only the rules can order them. */
+  const ebook = (
+    id: string,
+    seeders: number,
+    title: string,
+    ...paths: string[]
+  ): Release => ({
+    source: "src",
+    id,
+    kind: "ebook",
+    title,
+    authors: author,
+    seeders,
+    size: 1,
+    infohash: null,
+    files: paths.map((path) => ({ path, size: 10 })),
+    facts: {
+      narrators: null,
+      abridged: null,
+      dramatized: null,
+      language: null,
+      fileTypes: null,
+      bitrateKbps: null,
+      durationSeconds: null,
+      pack: null,
+      series: null,
+      publishedYear: null,
+    },
+  })
+  const all = [
+    ebook(
+      "kindle-pack",
+      40,
+      "Flashman Books 1-3",
+      "01 Flashman.mobi",
+      "02 Royal Flash.mobi",
+    ),
+    ebook("kindle", 30, "Royal Flash", "Royal Flash.azw3"),
+    ebook(
+      "epub-pack",
+      20,
+      "Flashman Books 1-3",
+      "01 Flashman.epub",
+      "02 Royal Flash.epub",
+    ),
+    ebook("epub", 10, "Royal Flash", "Royal Flash.epub"),
+  ]
+
+  it("puts an EPUB of its own first, then one from a pack, then Kindle files the same way", () => {
+    assert.deepStrictEqual(
+      rankReleases(all, "ebook", convert).map((release) => [
+        release.id,
+        release.excluded,
+      ]),
+      [
+        ["epub", null],
+        ["epub-pack", null],
+        ["kindle", EPUB_AVAILABLE],
+        ["kindle-pack", EPUB_AVAILABLE],
+      ],
+    )
+  })
+
+  it("ranks Kindle files the same way once there is no EPUB", () => {
+    const kindle = rankReleases(
+      all.filter((release) => release.id.startsWith("kindle")),
+      "ebook",
+      convert,
+    )
+    assert.deepStrictEqual(
+      kindle.map((release) => [release.id, release.excluded]),
+      [
+        ["kindle", null],
+        ["kindle-pack", null],
+      ],
+    )
   })
 })

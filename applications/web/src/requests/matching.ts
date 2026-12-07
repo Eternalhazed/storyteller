@@ -20,7 +20,10 @@ export function normalize(text: string): string {
 }
 
 export const AUDIO_FILE = /\.(m4b|m4a|mp3|mp4|aac|ogg|opus|flac|wav)$/i
-const EPUB_FILE = /\.epub$/i
+export const EPUB_FILE = /\.epub$/i
+/** Kindle formats, used only when converted to EPUB. */
+export const KINDLE_TYPES = ["azw3", "mobi", "azw", "prc"]
+export const KINDLE_FILE = /\.(?:azw3|mobi|azw|prc)$/i
 
 /** Words that describe a file or a release, never the book in it. */
 const NOISE = new Set([
@@ -323,10 +326,24 @@ function places(name: string, leading: boolean): number[] {
 /** One book's worth of files inside a release, named by a file or folder. */
 type Unit = { label: string; files: ReleaseFile[]; folder?: string }
 
-function ebookUnits(files: ReleaseFile[]): Unit[] {
-  return files
-    .filter((file) => EPUB_FILE.test(file.path) && file.size > 0)
-    .map((file) => ({ label: stem(file.path), files: [file] }))
+/**
+ * A release's ebooks: each EPUB file, and each Kindle file of a book the
+ * release has no EPUB of. A book is its name without the noise and its
+ * place in a series.
+ */
+function ebookUnits(files: ReleaseFile[], drop: Set<string>): Unit[] {
+  const units = (pattern: RegExp) =>
+    files
+      .filter((file) => pattern.test(file.path) && file.size > 0)
+      .map((file) => ({ label: stem(file.path), files: [file] }))
+  const book = (unit: Unit) =>
+    `${core(unit.label, drop, true)}|${places(unit.label, true).join(",")}`
+  const epubs = units(EPUB_FILE)
+  const native = new Set(epubs.map(book))
+  return [
+    ...epubs,
+    ...units(KINDLE_FILE).filter((unit) => !native.has(book(unit))),
+  ]
 }
 
 function audioUnits(files: ReleaseFile[], context: MatchContext): Unit[] {
@@ -367,7 +384,7 @@ function sizeOf(files: ReleaseFile[]): number {
 
 /**
  * More than one book in the release: the source says so, the name says so,
- * or its EPUB files are named for different books.
+ * or its ebook files are named for different books.
  */
 export function isCollection(release: Release, work: ChosenWork): boolean {
   if (release.facts.pack?.value || COLLECTION_TITLE.test(release.title)) {
@@ -377,7 +394,7 @@ export function isCollection(release: Release, work: ChosenWork): boolean {
   const context = matchContext(release, work)
   const drop = new Set([...context.authors, ...context.series])
   const books = new Set(
-    ebookUnits(release.files).map((unit) => core(unit.label, drop, true)),
+    ebookUnits(release.files, drop).map((unit) => core(unit.label, drop, true)),
   )
   return books.size > 1
 }
@@ -428,7 +445,9 @@ function bookNumber(list: string[]): number | null {
 /**
  * The files of the confirmed work inside a collection, so only they are
  * downloaded: a file, a folder, or tracks named for the book. The surest
- * match wins; two different books matching as surely is no answer.
+ * match wins; two different books matching as surely is no answer. An
+ * ebook is its EPUB file, or its Kindle file when the release has no EPUB
+ * of it.
  */
 export function findBookInRelease(
   release: Release,
@@ -437,9 +456,11 @@ export function findBookInRelease(
   const files = release.files
   if (!files) return { files: null, reason: UNLISTED_PACK }
   const context = matchContext(release, work)
-  const units =
-    release.kind === "ebook" ? ebookUnits(files) : audioUnits(files, context)
   const drop = new Set([...context.authors, ...context.series])
+  const units =
+    release.kind === "ebook"
+      ? ebookUnits(files, drop)
+      : audioUnits(files, context)
   // A folder is one book only when its sub-folders are its discs ("CD1",
   // "Disc 2"): a series folder named like its first book holds the others,
   // and "Book 2" or "Dune 2" under it is another book.

@@ -21,6 +21,7 @@ import {
   type ReleaseRef,
   AdapterError,
 } from "./adapter"
+import { kindleConverter } from "./convert"
 import {
   findWorkInLibrary,
   getEditionNarrators,
@@ -28,6 +29,7 @@ import {
 } from "./library"
 import { searchReleases } from "./packs"
 import {
+  EPUB_AVAILABLE,
   type RankingContext,
   isRecommendable,
   narratorMatches,
@@ -71,12 +73,19 @@ async function pickRelease(
   }
   let candidates: Release[]
   try {
-    candidates = await searchReleases(adapter, context.work, format)
+    candidates = await searchReleases(adapter, context.work, format, {
+      canConvert: context.canConvert,
+    })
   } catch (error) {
     if (!(error instanceof AdapterError && error.permanent)) throw error
     return { release: null, error: error.message }
   }
-  for (const candidate of rankReleases(candidates, format, context)) {
+  const ranked = rankReleases(candidates, format, context)
+  // a Kindle file to convert, once no EPUB could be had after all
+  const converted = ranked
+    .filter((candidate) => candidate.excluded === EPUB_AVAILABLE)
+    .map((candidate) => ({ ...candidate, excluded: null }))
+  for (const candidate of [...ranked, ...converted]) {
     if (!isRecommendable(candidate) || (accept && !accept(candidate))) continue
     const release = await inspect(candidate)
     if (release) return { release }
@@ -120,6 +129,7 @@ export async function requestCatalogWork(
   const context = {
     work,
     editionNarrators: await getEditionNarrators(userId, series.uuid),
+    canConvert: kindleConverter() !== null,
   }
   const [
     { release: ebook, error: ebookError },
@@ -207,7 +217,7 @@ export async function replaceStalledRelease(
   const { release: replacement } = await pickRelease(
     adapter,
     format,
-    { work, editionNarrators },
+    { work, editionNarrators, canConvert: kindleConverter() !== null },
     (release) =>
       !(release.id === previous.id && release.source === previous.source) &&
       (!release.infohash || !retired.has(release.infohash)) &&

@@ -30,6 +30,8 @@ import {
   type ReleaseRef,
 } from "./adapter"
 import { replaceStalledRelease } from "./automatic"
+import { convertKindleBook, kindleConverter } from "./convert"
+import { EPUB_FILE, KINDLE_FILE, KINDLE_TYPES } from "./matching"
 import {
   type AlignStatus,
   type ChosenRelease,
@@ -60,6 +62,8 @@ export type EngineDeps = {
   now?: () => number
   /** Where a book's tracks are copied apart from a shared folder. */
   stagingDir?: string
+  /** Calibre's `ebook-convert`; by default the configured one. */
+  converter?: string | null
 }
 
 type FormatFields = {
@@ -199,13 +203,22 @@ export function selectionProgress(
 
 /** Where a finished download is imported from. */
 export type DeliveryPlan = {
-  /** The EPUB file, or the folder holding the audiobook's tracks. */
+  /** The ebook file, or the folder holding the audiobook's tracks. */
   path: string
   /**
    * The book's tracks, when other books' tracks share that folder: a folder
    * is imported whole, so these are copied apart first.
    */
   apart: string[] | null
+  /** The ebook is a Kindle file, converted to EPUB before it is imported. */
+  convert: boolean
+}
+
+/** The Kindle file Calibre converts best: AZW3, then MOBI, then the rest. */
+function kindlePreference(path: string): number {
+  return KINDLE_TYPES.indexOf(
+    path.slice(path.lastIndexOf(".") + 1).toLowerCase(),
+  )
 }
 
 /**
@@ -233,10 +246,22 @@ export function deliverySource(
 
   if (format === "ebook") {
     const [epub] = files
-      .filter((file) => /\.epub$/i.test(file.path))
+      .filter((file) => EPUB_FILE.test(file.path))
       .toSorted((a, b) => b.size - a.size)
-    if (!epub) throw new DeliveryError("The download has no EPUB file", false)
-    return { path: inSeedDir(root, epub.path), apart: null }
+    if (epub) {
+      return { path: inSeedDir(root, epub.path), apart: null, convert: false }
+    }
+    const [kindle] = files
+      .filter((file) => KINDLE_FILE.test(file.path))
+      .toSorted(
+        (a, b) =>
+          kindlePreference(a.path) - kindlePreference(b.path) ||
+          b.size - a.size,
+      )
+    if (!kindle) {
+      throw new DeliveryError("The download has no EPUB or Kindle file", false)
+    }
+    return { path: inSeedDir(root, kindle.path), apart: null, convert: true }
   }
 
   const tracks = files.filter((file) => isAudioFile(file.path))
@@ -269,6 +294,7 @@ export function deliverySource(
     apart: sharesFolder
       ? tracks.map((track) => inSeedDir(root, track.path))
       : null,
+    convert: false,
   }
 }
 
@@ -322,6 +348,21 @@ export class RequestEngine {
   constructor(private readonly deps: EngineDeps) {
     this.now = deps.now ?? Date.now
     this.stagingDir = deps.stagingDir ?? join(CACHE_DIR, "request-staging")
+  }
+
+  /** Convert a Kindle download to EPUB in the book's own staging folder. */
+  private async convert(source: string, staging: string): Promise<string> {
+    const converter =
+      this.deps.converter === undefined
+        ? kindleConverter()
+        : this.deps.converter
+    if (!converter) {
+      throw new DeliveryError(
+        "The download is in a Kindle format, and this server can't convert it",
+        false,
+      )
+    }
+    return await convertKindleBook(converter, source, staging)
   }
 
   private async update(
@@ -675,14 +716,16 @@ export class RequestEngine {
 
     const name = FORMAT_NAMES[format]
     const selection = fields.release?.selection ?? null
-    // where this book's tracks are copied apart, when they share a folder
-    const staging = selection
-      ? this.stagingFolder(fields.infohash, selection)
-      : null
+    // where this book's own copy is made: its tracks set apart from a shared
+    // folder, or its Kindle file converted to EPUB
+    const staging = this.stagingFolder(fields.infohash, selection ?? [])
     try {
       const plan = deliverySource(this.deps.seedDir, format, torrent, selection)
-      const source =
-        plan.apart && staging ? await setApart(plan, staging) : plan.path
+      const source = plan.apart
+        ? await setApart(plan, staging)
+        : plan.convert
+          ? await this.convert(plan.path, staging)
+          : plan.path
       const delivered = await deliverFormat({
         bookUuid: request.bookUuid,
         collectionUuid: request.collectionUuid,
@@ -690,7 +733,7 @@ export class RequestEngine {
         format: format === "ebook" ? "ebook" : "audiobook",
         source,
       })
-      if (staging) await dropStaging(staging)
+      await dropStaging(staging)
       request = await this.update(
         request,
         {
@@ -708,7 +751,7 @@ export class RequestEngine {
       return await this.reach(request, "readable")
     } catch (error) {
       if (error instanceof DeliveryError && !error.retryable) {
-        if (staging) await dropStaging(staging)
+        await dropStaging(staging)
         return await this.failFormat(
           request,
           format,
@@ -735,9 +778,13 @@ export class RequestEngine {
       requests.flatMap((request) =>
         (["ebook", "audio"] as const).flatMap((format) => {
           const fields = formatFields(request, format)
-          const selection = fields.release?.selection
-          return fields.status === "importing" && fields.infohash && selection
-            ? [this.stagingFolder(fields.infohash, selection)]
+          return fields.status === "importing" && fields.infohash
+            ? [
+                this.stagingFolder(
+                  fields.infohash,
+                  fields.release?.selection ?? [],
+                ),
+              ]
             : []
         }),
       ),
@@ -763,7 +810,7 @@ export class RequestEngine {
   /**
    * A folder named for the download and the book: the same book from the
    * same collection always lands in the same place, so a second reader's
-   * request finds the first import.
+   * request finds the first import. A whole download has no selection.
    */
   private stagingFolder(infohash: string, selection: ReleaseFile[]): string {
     const book = createHash("sha256")

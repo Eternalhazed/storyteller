@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withHasPermission } from "@/auth/auth"
+import { kindleConverter } from "@/requests/convert"
 import {
   UuidSchema,
   WorkSchema,
@@ -41,14 +42,15 @@ export const POST = withHasPermission("bookRead")(async (request) => {
   const { work, seriesUuid } = body.data
 
   try {
+    const canConvert = kindleConverter() !== null
     const [library, editionNarrators, ebookReleases, audioReleases] =
       await Promise.all([
         findLibraryCopies(work, userId),
         getEditionNarrators(userId, seriesUuid),
-        searchReleases(runtime.adapter, work, "ebook"),
-        searchReleases(runtime.adapter, work, "audio"),
+        searchReleases(runtime.adapter, work, "ebook", { canConvert }),
+        searchReleases(runtime.adapter, work, "audio", { canConvert }),
       ])
-    const context = { work, editionNarrators }
+    const context = { work, editionNarrators, canConvert }
     const ebooks = rankReleases(ebookReleases, "ebook", context)
     const audios = rankReleases(audioReleases, "audio", context)
     return NextResponse.json({

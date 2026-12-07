@@ -41,7 +41,7 @@ function release(
 const files = (...paths: string[]) => paths.map((path) => ({ path, size: 10 }))
 
 function judge(work: ChosenWork, candidate: Release) {
-  const { flags, excluded, selection } = annotateRelease(candidate, work)
+  const { flags, excluded, selection } = annotateRelease(candidate, work, true)
   return {
     flags: flags.filter((flag) => flag !== "narrator-unverified"),
     excluded,
@@ -761,6 +761,96 @@ describe("one book out of a collection", () => {
       judge({ title: "Downbelow Station", authors: ["C. J. Cherryh"] }, wars)
         .selection,
       downbelow,
+    )
+  })
+})
+
+describe("Kindle formats", () => {
+  const author = ["George MacDonald Fraser"]
+  const work = { title: "Royal Flash", authors: ["George MacDonald Fraser"] }
+  const pack = (...paths: string[]) =>
+    release("The Flashman Papers", author, {
+      facts: { ...NO_FACTS, pack: { value: true, source: "field" } },
+      files: files(...paths),
+    })
+
+  it("takes a Kindle-only book, to convert", () => {
+    assert.deepStrictEqual(
+      judge(
+        work,
+        release("Royal Flash", author, { files: files("Royal Flash.mobi") }),
+      ),
+      { flags: ["converted"], excluded: null, selection: null },
+    )
+  })
+
+  it("leaves a Kindle-only book out when the server can't convert it", () => {
+    const kindle = release("Royal Flash", author, {
+      files: files("Royal Flash.azw3"),
+    })
+    assert.strictEqual(
+      annotateRelease(kindle, work, false).excluded,
+      "Kindle format, and this server can't convert it",
+    )
+  })
+
+  it("never takes a PDF", () => {
+    assert.strictEqual(
+      judge(
+        work,
+        release("Royal Flash", author, { files: files("Royal Flash.pdf") }),
+      ).excluded,
+      "No EPUB file",
+    )
+  })
+
+  it("takes one book's Kindle file out of a Kindle pack", () => {
+    assert.deepStrictEqual(
+      judge(
+        work,
+        pack(
+          "Flashman/01 Flashman.mobi",
+          "Flashman/02 Royal Flash.mobi",
+          "Flashman/03 Flash for Freedom.mobi",
+        ),
+      ),
+      {
+        flags: ["from-collection", "converted"],
+        excluded: null,
+        selection: ["Flashman/02 Royal Flash.mobi"],
+      },
+    )
+  })
+
+  it("takes a pack's EPUB of the book over its Kindle file", () => {
+    assert.deepStrictEqual(
+      judge(
+        work,
+        pack(
+          "Flashman/01 Flashman.mobi",
+          "Flashman/02 Royal Flash.epub",
+          "Flashman/02 Royal Flash.mobi",
+        ),
+      ).selection,
+      ["Flashman/02 Royal Flash.epub"],
+    )
+  })
+
+  it("takes the Kindle file of a book a mixed pack has no EPUB of", () => {
+    assert.deepStrictEqual(
+      judge(
+        work,
+        pack(
+          "Flashman/01 Flashman.epub",
+          "Flashman/03 Flash for Freedom.epub",
+          "Flashman/02 Royal Flash.mobi",
+        ),
+      ),
+      {
+        flags: ["from-collection", "converted"],
+        excluded: null,
+        selection: ["Flashman/02 Royal Flash.mobi"],
+      },
     )
   })
 })

@@ -1,5 +1,8 @@
 import {
   AUDIO_FILE,
+  EPUB_FILE,
+  KINDLE_FILE,
+  KINDLE_TYPES,
   findBookInRelease,
   isCollection,
   isPartialRelease,
@@ -25,6 +28,8 @@ export type ReleaseFlag =
   | "narrator-unverified"
   | "title-differs"
   | "author-differs"
+  /** Only in a Kindle format: converted to EPUB when it arrives. */
+  | "converted"
 
 export type RankedRelease = Release & {
   flags: ReleaseFlag[]
@@ -41,7 +46,14 @@ export type RankingContext = {
   work: ChosenWork
   /** Narrators of the reader's other books in this series, if any. */
   editionNarrators: string[]
+  /** Whether this server can convert Kindle formats to EPUB. */
+  canConvert: boolean
 }
+
+/** Why a Kindle-only release is left out while it cannot be converted. */
+export const NO_CONVERTER = "Kindle format, and this server can't convert it"
+/** Why a Kindle-only release is left out while an EPUB can be had. */
+export const EPUB_AVAILABLE = "Kindle format; an EPUB is available"
 
 export type Recommendation = {
   ebook: RankedRelease | null
@@ -74,6 +86,29 @@ function hasFileType(release: Release, type: string): boolean | null {
   return null
 }
 
+/**
+ * The ebook would be converted: the files it takes hold a Kindle file and
+ * no EPUB. Without a file list, the file types the source gives decide.
+ */
+function needsConversion(
+  release: Release,
+  selection: ReleaseFile[] | null,
+): boolean {
+  const files = selection ?? release.files
+  if (files) {
+    return (
+      !files.some((file) => EPUB_FILE.test(file.path)) &&
+      files.some((file) => KINDLE_FILE.test(file.path))
+    )
+  }
+  const types = release.facts.fileTypes?.value.map((type) => type.toLowerCase())
+  return (
+    !!types &&
+    !types.includes("epub") &&
+    types.some((type) => KINDLE_TYPES.includes(type))
+  )
+}
+
 export function narratorMatches(
   release: Pick<Release, "facts">,
   narrators: string[],
@@ -96,6 +131,7 @@ function isSingleM4b(release: RankedRelease): boolean {
 export function annotateRelease(
   release: Release,
   work: ChosenWork,
+  canConvert: boolean,
 ): RankedRelease {
   const flags: ReleaseFlag[] = []
   let excluded: string | null = null
@@ -128,8 +164,13 @@ export function annotateRelease(
   if (releaseByAuthor(release, work) === false) flags.push("author-differs")
   if (isPartialRelease(release)) excluded = "Only part of the book"
 
-  if (release.kind === "ebook" && hasFileType(release, "epub") === false) {
-    excluded = "No EPUB file"
+  if (release.kind === "ebook") {
+    if (needsConversion(release, selection)) {
+      flags.push("converted")
+      if (!canConvert) excluded = NO_CONVERTER
+    } else if (hasFileType(release, "epub") === false) {
+      excluded = "No EPUB file"
+    }
   }
   if (
     release.kind === "audio" &&
@@ -153,10 +194,10 @@ export function annotateRelease(
 }
 
 /**
- * Comparison by the recommendation rules, most important first: the
- * reader's edition (narrator), unabridged, a single chaptered M4B over loose
- * files, more seeders. Equal releases keep the adapter's order, which puts
- * its preferred source first.
+ * Comparison by the recommendation rules, most important first: an EPUB
+ * over a Kindle file to convert, the reader's edition (narrator),
+ * unabridged, a single chaptered M4B over loose files, more seeders. Equal
+ * releases keep the adapter's order, which puts its preferred source first.
  */
 function compare(
   a: RankedRelease,
@@ -167,6 +208,7 @@ function compare(
     (release) => (release.excluded ? 0 : 1),
     (release) => (release.flags.includes("title-differs") ? 0 : 1),
     (release) => (release.flags.includes("author-differs") ? 0 : 1),
+    (release) => (release.flags.includes("converted") ? 0 : 1),
     (release) => (narratorMatches(release, context.editionNarrators) ? 1 : 0),
     // unabridged when known, then unknown, then abridged
     (release) =>
@@ -189,17 +231,32 @@ function compare(
 
 /**
  * The releases a reader may pick from, best first. Releases nobody shares
- * are dropped; excluded ones stay listed, flagged, at the end.
+ * are dropped; excluded ones stay listed, flagged, at the end. A Kindle
+ * file is only taken when no EPUB can be.
  */
 export function rankReleases(
   releases: Release[],
   kind: RequestFormat,
   context: RankingContext,
 ): RankedRelease[] {
-  return releases
+  const ranked = releases
     .filter((release) => release.kind === kind && release.seeders > 0)
-    .map((release) => annotateRelease(release, context.work))
-    .toSorted((a, b) => compare(a, b, context))
+    .map((release) =>
+      annotateRelease(release, context.work, context.canConvert),
+    )
+  const native = ranked.some(
+    (release) =>
+      isRecommendable(release) && !release.flags.includes("converted"),
+  )
+  return (
+    native
+      ? ranked.map((release) =>
+          release.flags.includes("converted") && !release.excluded
+            ? { ...release, excluded: EPUB_AVAILABLE }
+            : release,
+        )
+      : ranked
+  ).toSorted((a, b) => compare(a, b, context))
 }
 
 export function isRecommendable(release: RankedRelease): boolean {
@@ -232,6 +289,9 @@ export function recommendPair(
   }
   if (ebook && (!audio || ebook.flags.includes("few-seeders"))) {
     reasons.push(`Ebook: ${sharedBy(ebook)}`)
+  }
+  if (ebook?.flags.includes("converted")) {
+    reasons.push("Ebook converted from Kindle format")
   }
 
   return { ebook, audio, reasons }

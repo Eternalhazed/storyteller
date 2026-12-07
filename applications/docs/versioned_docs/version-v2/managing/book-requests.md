@@ -72,6 +72,13 @@ device only.
 - An audiobook copy counts as delivered only when it has as many tracks, and
   plays for as long, as the download. Tracks in disc sub-folders keep their
   folders.
+- An ebook shared only as a Kindle file (MOBI, AZW3, AZW or PRC) is converted to
+  EPUB with Calibre's `ebook-convert`, set by `STORYTELLER_EBOOK_CONVERT_PATH`
+  (the Docker image includes it). It is only offered when no EPUB can be had,
+  and is marked "Converted from Kindle format" in the app. The conversion is
+  written to the server's own scratch space, never next to the download, and
+  imported like any other EPUB. A DRM-protected file fails with a message saying
+  so, and PDFs are never offered.
 - If another reader already has the same files, the book is added to your shelf
   instead: no second download, import or sync. Reading progress, statuses and
   highlights stay per reader.

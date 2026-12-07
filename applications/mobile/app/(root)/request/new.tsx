@@ -69,6 +69,7 @@ const FLAG_LABEL: Record<ReleaseFlag, string> = {
   "narrator-unverified": "Narrator not verified",
   "title-differs": "Different title",
   "author-differs": "Different author",
+  converted: "Converted from Kindle format",
 }
 
 type Picks = Record<RequestFormat, RankedRelease | null>

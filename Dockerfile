@@ -118,6 +118,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg gosu lib
     && rm -rf /var/lib/apt/lists/* \
     && ln -s "/usr/lib/$(uname -m)-linux-gnu/libjemalloc.so.2" /usr/local/lib/libjemalloc.so.2
 
+# Calibre's ebook-convert turns requested ebooks only shared in a Kindle
+# format into EPUB; its Qt runs without a display
+RUN apt-get update && apt-get install -y --no-install-recommends calibre \
+    && rm -rf /var/lib/apt/lists/*
+ENV QT_QPA_PLATFORM=offscreen
+ENV STORYTELLER_EBOOK_CONVERT_PATH=/usr/bin/ebook-convert
+
 # i believe in jemalloc supremacy
 ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 ENV MALLOC_CONF=background_thread:true

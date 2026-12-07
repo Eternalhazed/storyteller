@@ -39,13 +39,14 @@ export class PackFileLists {
     releases: Release[],
     work: ChosenWork,
     adapter: AcquisitionAdapter,
+    canConvert: boolean,
   ): Promise<Release[]> {
     const unlisted = releases
       .filter(
         (release) =>
           !release.files &&
           release.seeders > 0 &&
-          annotateRelease(release, work).excluded === UNLISTED_PACK,
+          annotateRelease(release, work, canConvert).excluded === UNLISTED_PACK,
       )
       .toSorted((a, b) => b.seeders - a.seeders)
     let budget = MAX_PACK_INSPECTIONS
@@ -148,7 +149,10 @@ export async function searchReleases(
   adapter: AcquisitionAdapter,
   work: ChosenWork,
   kind: RequestFormat,
-  packs: PackFileLists = (globalThis.packFileLists ??= new PackFileLists()),
+  {
+    canConvert,
+    packs = (globalThis.packFileLists ??= new PackFileLists()),
+  }: { canConvert: boolean; packs?: PackFileLists },
 ): Promise<Release[]> {
-  return packs.open(await adapter.search(work, kind), work, adapter)
+  return packs.open(await adapter.search(work, kind), work, adapter, canConvert)
 }

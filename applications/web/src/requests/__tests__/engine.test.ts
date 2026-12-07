@@ -48,6 +48,7 @@ import {
   AdapterError,
   HttpAcquisitionAdapter,
 } from "@/requests/adapter"
+import type * as Convert from "@/requests/convert"
 import {
   RequestEngine,
   STALL_MS,
@@ -73,6 +74,13 @@ import { type UUID } from "@/uuid"
 
 vi.mock("@/work/seriesLookup", () => ({
   lookUpSeriesForNewBook: () => Promise.resolve(),
+}))
+
+// Kindle conversion is off unless a test turns it on.
+const converter = vi.hoisted(() => ({ path: null as string | null }))
+vi.mock("@/requests/convert", async (importOriginal) => ({
+  ...(await importOriginal<typeof Convert>()),
+  kindleConverter: () => converter.path,
 }))
 
 const SEED = resolve("/seed")
@@ -842,6 +850,71 @@ describe("automatic series requests", () => {
     ])
   })
 
+  it("takes a Kindle file to convert in a series batch only once no EPUB can be had", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const first = seedLibraryBook(ctx, {
+      shelf,
+      title: "First Watch",
+      author: seriesAuthor,
+      series: { name: seriesName, position: 1 },
+    })
+    const [series] = await getSeries(reader)
+    assert.ok(series)
+    const clock = { now: Date.now() }
+    await saveSeriesSummary({
+      uuid: series.uuid,
+      status: "found",
+      checkedAt: new Date(clock.now).toISOString(),
+      titleMatches: { [first]: 1 },
+      books: [
+        catalogBook(1, "First Watch"),
+        catalogBook(2, "Middle Watch"),
+        catalogBook(3, "Last Watch"),
+      ],
+    })
+    const kindle = (id: string, title: string): Release => ({
+      ...catalogRelease(id, "ebook", title, 30),
+      files: [{ path: `${title}.azw3`, size: 100 }],
+    })
+    const epub = {
+      ...catalogRelease("e2", "ebook", "Middle Watch", 20),
+      files: [{ path: "Middle Watch.epub", size: 100 }],
+    }
+    const adapter = new MemoryAdapter([
+      epub,
+      kindle("k2", "Middle Watch"),
+      kindle("k3", "Last Watch"),
+    ])
+    const inspect = adapter.inspect.bind(adapter)
+    // the EPUB's last sharer left before it could be added
+    const inspected = vi
+      .spyOn(adapter, "inspect")
+      .mockImplementation((ref) =>
+        ref.id === "e2"
+          ? Promise.resolve({ ...epub, seeders: 0 })
+          : inspect(ref),
+      )
+    converter.path = "ebook-convert"
+    try {
+      const { body } = await batch(ctx, reader, series.uuid, adapter, clock)
+      expect(
+        body.requests.map(({ ebook }) => [ebook.status, ebook.release?.id]),
+      ).toEqual([
+        ["downloading", "k2"],
+        ["downloading", "k3"],
+      ])
+      expect(inspected).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ id: "e2" }),
+      )
+    } finally {
+      converter.path = null
+    }
+  })
+
   it("starts both formats for more than ten missing books in one series batch", async () => {
     using ctx = setupTestDb()
     const reader = seedReader(ctx, "reader")
@@ -1580,13 +1653,21 @@ describe("deliverySource", () => {
       deliverySource(SEED, "ebook", status, [
         { path: "Pack/Book One.epub", size: 1 },
       ]),
-      { path: join(SEED, "src", "h", "Pack", "Book One.epub"), apart: null },
+      {
+        path: join(SEED, "src", "h", "Pack", "Book One.epub"),
+        apart: null,
+        convert: false,
+      },
     )
     assert.deepStrictEqual(
       deliverySource(SEED, "audio", status, [
         { path: "Pack/Two/01.mp3", size: 5 },
       ]),
-      { path: join(SEED, "src", "h", "Pack", "Two"), apart: null },
+      {
+        path: join(SEED, "src", "h", "Pack", "Two"),
+        apart: null,
+        convert: false,
+      },
     )
   })
 
@@ -1599,7 +1680,35 @@ describe("deliverySource", () => {
       {
         path: join(SEED, "src", "h", "Pack"),
         apart: [join(SEED, "src", "h", "Pack", "One.m4b")],
+        convert: false,
       },
+    )
+  })
+
+  it("converts a Kindle file only when the download has no EPUB, AZW3 first", () => {
+    const status = torrent("src/h", [])
+    status.files = [
+      { path: "Book/Book.mobi", size: 9 },
+      { path: "Book/Book.azw3", size: 5 },
+      { path: "Book/Book.pdf", size: 20 },
+    ]
+    assert.deepStrictEqual(deliverySource(SEED, "ebook", status), {
+      path: join(SEED, "src", "h", "Book", "Book.azw3"),
+      apart: null,
+      convert: true,
+    })
+    status.files.push({ path: "Book/Book.epub", size: 1 })
+    assert.deepStrictEqual(deliverySource(SEED, "ebook", status), {
+      path: join(SEED, "src", "h", "Book", "Book.epub"),
+      apart: null,
+      convert: false,
+    })
+  })
+
+  it("refuses an ebook download with only a PDF", () => {
+    assert.throws(
+      () => deliverySource(SEED, "ebook", torrent("src/h", ["Book.pdf"])),
+      (error) => error instanceof DeliveryError && !error.retryable,
     )
   })
 })

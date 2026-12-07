@@ -74,7 +74,7 @@ function adapter(fail = new Set<string>()) {
   return { fake, inspected }
 }
 
-const context = { work, editionNarrators: [] }
+const context = { work, editionNarrators: [], canConvert: false }
 
 describe("packs whose file list is unknown", () => {
   it("are opened, so the book inside is offered instead of the pack being ruled out", async () => {
@@ -82,7 +82,12 @@ describe("packs whose file list is unknown", () => {
     assert.strictEqual(before[0]?.excluded, "Contains more than one book")
 
     const { fake, inspected } = adapter()
-    const releases = await new PackFileLists().open([pack("p1", 9)], work, fake)
+    const releases = await new PackFileLists().open(
+      [pack("p1", 9)],
+      work,
+      fake,
+      false,
+    )
     const [ranked] = rankReleases(releases, "ebook", context)
     assert.deepStrictEqual(inspected, ["p1"])
     assert.ok(ranked)
@@ -99,7 +104,7 @@ describe("packs whose file list is unknown", () => {
   it("are opened a few per search, most shared first", async () => {
     const { fake, inspected } = adapter()
     const packs = [1, 5, 3, 8, 2].map((seeders) => pack(`p${seeders}`, seeders))
-    const releases = await new PackFileLists().open(packs, work, fake)
+    const releases = await new PackFileLists().open(packs, work, fake, false)
     assert.strictEqual(inspected.length, MAX_PACK_INSPECTIONS)
     assert.deepStrictEqual(inspected, ["p8", "p5", "p3"])
     assert.deepStrictEqual(
@@ -111,8 +116,8 @@ describe("packs whose file list is unknown", () => {
   it("are read once and remembered, so later searches cost nothing", async () => {
     const { fake, inspected } = adapter()
     const lists = new PackFileLists()
-    await lists.open([pack("p1", 4)], work, fake)
-    const [again] = await lists.open([pack("p1", 6)], work, fake)
+    await lists.open([pack("p1", 4)], work, fake, false)
+    const [again] = await lists.open([pack("p1", 6)], work, fake, false)
     assert.deepStrictEqual(inspected, ["p1"])
     assert.ok(again)
     assert.strictEqual(again.files?.length, PACK_FILES.length)
@@ -123,8 +128,8 @@ describe("packs whose file list is unknown", () => {
     const { fake, inspected } = adapter()
     const lists = new PackFileLists()
     const [first, second] = await Promise.all([
-      lists.open([pack("p1", 4)], work, fake),
-      lists.open([pack("p1", 4)], work, fake),
+      lists.open([pack("p1", 4)], work, fake, false),
+      lists.open([pack("p1", 4)], work, fake, false),
     ])
     assert.deepStrictEqual(inspected, ["p1"])
     assert.ok(first[0]?.files && second[0]?.files)
@@ -134,12 +139,12 @@ describe("packs whose file list is unknown", () => {
     let now = 0
     const { fake, inspected } = adapter(new Set(["p1"]))
     const lists = new PackFileLists(() => now)
-    const [kept] = await lists.open([pack("p1", 4)], work, fake)
+    const [kept] = await lists.open([pack("p1", 4)], work, fake, false)
     assert.deepStrictEqual(kept, pack("p1", 4))
-    await lists.open([pack("p1", 4)], work, fake)
+    await lists.open([pack("p1", 4)], work, fake, false)
     assert.deepStrictEqual(inspected, ["p1"])
     now += 11 * 60 * 1000
-    await lists.open([pack("p1", 4)], work, fake)
+    await lists.open([pack("p1", 4)], work, fake, false)
     assert.deepStrictEqual(inspected, ["p1", "p1"])
   })
 
@@ -161,6 +166,7 @@ describe("packs whose file list is unknown", () => {
       releases,
       { ...work, language: "en" },
       fake,
+      false,
     )
     assert.deepStrictEqual(inspected, [])
     assert.strictEqual(opened, releases)
