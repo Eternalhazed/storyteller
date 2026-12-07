@@ -26,6 +26,8 @@ import { startAppListening } from "./listenerMiddleware"
 import { getLocatorFromTrackPosition } from "./syncListeners"
 
 const { actions: passage } = passageSlice
+// The speed controls go up to 4x.
+const MAX_PLAYBACK_RATE = 4
 
 startAppListening({
   actionCreator: bookDoubleTapped,
@@ -111,15 +113,20 @@ startAppListening({
     }: NonNullable<Passage["audio"]>) {
       if (!isCurrent() || !ownsPlayer()) throw new Error("Player changed")
       await Storyteller.seekTo(relativeUri, seconds, true)
+      const sought = Date.now()
       for (
         let attempt = 0;
         isCurrent() && ownsPlayer() && attempt < 12;
         attempt++
       ) {
         const sample = await captureAudio()
+        // Narration that is playing keeps moving while the seek is
+        // confirmed, by up to the fastest playback speed.
+        const played = ((Date.now() - sought) / 1000) * MAX_PLAYBACK_RATE
         if (
           sample?.point.relativeUri === relativeUri &&
-          Math.abs(sample.point.seconds - seconds) < 0.5
+          sample.point.seconds > seconds - 0.5 &&
+          sample.point.seconds < seconds + 0.5 + played
         )
           return
         await api.delay(80)

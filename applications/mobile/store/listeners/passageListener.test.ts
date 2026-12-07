@@ -706,3 +706,43 @@ test("Contents seeks the chapter's measured sentence when the TOC target has no 
   expect(seconds).toBe(180)
   expect(playback.play).not.toHaveBeenCalled()
 })
+
+test("Contents during fast playback accepts narration that has already moved past the sought sentence", async () => {
+  const store = openBook("readaloud")
+  const reader: PassageContext = { ...context, format: "readaloud" }
+  const target = sentence(25, 1)
+  const relativeUri = "audio.m4b"
+  let soughtAt: number | null = null
+  playback.getCurrentTrack.mockResolvedValue({ bookUuid, relativeUri })
+  // The new track takes a moment to load, then plays on at 2x while the seek
+  // is being confirmed.
+  playback.getPosition.mockImplementation(async () => {
+    const elapsed = soughtAt === null ? 0 : (Date.now() - soughtAt) / 1000
+    return elapsed < 0.4 ? 25 : 180 + elapsed * 2
+  })
+  playback.getClip.mockResolvedValue({ relativeUrl: relativeUri, start: 180 })
+  playback.seekTo.mockImplementation(async () => {
+    soughtAt = Date.now()
+  })
+  const contents = actions.jump({
+    ...reader,
+    purpose: "chapter",
+    origin: chapter(19),
+    target: { locator: target },
+  })
+  store.dispatch(contents)
+  await vi.waitFor(() =>
+    expect(store.getState().passage.navigation?.move?.state).toBe("display"),
+  )
+  store.dispatch(
+    readerArrivalReported({ id: contents.payload.id, arrived: true }),
+  )
+  await vi.waitFor(
+    () =>
+      expect(db.updatePosition).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ bookUuid, locator: target }),
+      ),
+    { timeout: 3000 },
+  )
+  expect(store.getState().passage.navigation?.move ?? null).toBeNull()
+})
