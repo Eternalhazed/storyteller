@@ -303,6 +303,24 @@ displaying names, descriptions, facts, summaries, or mentions.
 
 ---
 
+## Recommendations
+
+The Reading helper and recommendations are configured in the same section as
+X-Ray and use its Anthropic key. See the
+[recommendations guide](managing/recommendations.md#setting-it-up) for every
+setting. Two optional search keys widen what the helper can find:
+
+- **Parallel API key** (`parallelApiKey`): web search for books readers
+  recommend.
+- **FetchLayer API key** (`fetchlayerApiKey`): Reddit threads where readers
+  answered a request like the reader's.
+
+Both are stored encrypted and can be provided through
+[declarative configuration](installation/self-hosting.md#declarative-configuration),
+including `parallelApiKey_file` and `fetchlayerApiKey_file`.
+
+---
+
 ## Authentication Providers
 
 If you’d like to set up an OAuth provider for Storyteller, you can do so here.

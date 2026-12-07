@@ -42,6 +42,7 @@ const AI = {
   fastModel: "claude-haiku-5-5",
   monthlyBudgetUsd: 5,
   webSearchKey: null as string | null,
+  redditKey: null as string | null,
 }
 /** One fake model call: 1,000 tokens in and 200 out on Sonnet. */
 const CALL_MICRO_USD = 4000
@@ -92,6 +93,8 @@ afterEach(async () => {
   setCatalogForTests(null)
   setWebSearchForTests(undefined)
   AI.webSearchKey = null
+  AI.redditKey = null
+  vi.unstubAllGlobals()
   ctx[Symbol.dispose]()
 })
 
@@ -845,6 +848,270 @@ describe("the librarian's tools", () => {
       AI.webSearchKey = null
       await send("Crew life on a spaceship")
       expect(model.requests[0]?.tools).not.toContain("web_search")
+    })
+  })
+
+  describe("Reddit threads", () => {
+    const CREDIT = 1990
+    const THREAD = "https://www.reddit.com/r/HistoricalFiction/comments/a1/"
+    const LONG = `Try Quarter Share by Nathan Lowell.\n\n${"Ships and ledgers and long watches. ".repeat(12)}`
+    /** Search results as FetchLayer returns them, best thread second. */
+    const POSTS = [
+      {
+        id: "a2",
+        subreddit: "suggestmeabook",
+        title: "Books like Sharpe",
+        permalink: "https://www.reddit.com/r/suggestmeabook/comments/a2/",
+        score: 30,
+        commentCount: 40,
+        nsfw: false,
+        removed: false,
+      },
+      {
+        id: "a1",
+        subreddit: "HistoricalFiction",
+        title: "Series like Sharpe?",
+        permalink: THREAD,
+        score: 120,
+        commentCount: 80,
+        nsfw: false,
+        removed: false,
+      },
+      {
+        id: "a3",
+        subreddit: "books",
+        title: "Napoleonic war series recommendations",
+        permalink: "https://www.reddit.com/r/books/comments/a3/",
+        score: 10,
+        commentCount: 12,
+        nsfw: false,
+        removed: false,
+      },
+      {
+        id: "a4",
+        subreddit: "booksuggestions",
+        title: "Sharpe on TV",
+        permalink: "https://www.reddit.com/r/booksuggestions/comments/a4/",
+        score: 500,
+        commentCount: 1,
+        nsfw: false,
+        removed: false,
+      },
+      {
+        id: "a5",
+        subreddit: "books",
+        title: "Not for here",
+        permalink: "https://www.reddit.com/r/books/comments/a5/",
+        score: 900,
+        commentCount: 300,
+        nsfw: true,
+        removed: false,
+      },
+    ]
+    const COMMENTS = [
+      {
+        author: "AutoModerator",
+        score: 1,
+        bodyText: "Please read the rules.",
+        stickied: true,
+      },
+      { author: "a", score: 12, bodyText: "The  Richard\nBolitho books." },
+      { author: "b", score: 50, bodyText: LONG },
+      { author: "c", score: -2, bodyText: "A bad take." },
+      { author: "d", score: 20, bodyText: "Gone.", removed: true },
+      { author: "e", score: 30, bodyText: "[deleted]" },
+    ]
+    let calls: { endpoint: string; body: Record<string, unknown> }[]
+    let auth: string[]
+
+    beforeEach(() => {
+      AI.redditKey = "reddit-key"
+      calls = []
+      auth = []
+      // The Reddit client always sends a JSON string body.
+      type JsonInit = RequestInit & { body: string }
+      vi.stubGlobal("fetch", (url: string, init: JsonInit) => {
+        const endpoint = url.split("/").at(-1) ?? ""
+        const body = JSON.parse(init.body) as Record<string, unknown>
+        calls.push({ endpoint, body })
+        auth.push(new Headers(init.headers).get("authorization") ?? "")
+        // Each query finds its own threads, so caps count real fetches.
+        const tag = String(body["query"]).split(" (")[0]?.replace(/\W+/g, "-")
+        if (endpoint === "search") {
+          return Promise.resolve(
+            Response.json({
+              pagesScraped: 1,
+              items: POSTS.map((post) => ({
+                ...post,
+                id: `${post.id}-${tag}`,
+                permalink: `${post.permalink}${tag}/`,
+              })),
+            }),
+          )
+        }
+        return Promise.resolve(
+          Response.json({
+            commentPagesScraped: 1,
+            comments: String(body["url"]).startsWith(THREAD) ? COMMENTS : [],
+          }),
+        )
+      })
+      const universe = fakeUniverse()
+      setCatalogForTests(
+        new FakeCatalog({
+          ...universe,
+          works: [
+            ...universe.works,
+            work("audible:QS1", "Quarter Share", "Nathan Lowell"),
+          ],
+        }),
+      )
+      seedHistory()
+      model.candidates = [
+        { title: "Quarter Share", author: "Nathan Lowell" },
+        { title: "An Invented Book", author: "Nobody Real" },
+      ]
+      model.reddit = { query: "series like Sharpe", subreddit: "printSF" }
+    })
+
+    /** The threads the tool showed the model. */
+    type SeenThread = {
+      fact: string
+      subreddit: string
+      title: string
+      score: number
+      comments: number
+      top: { score: number; text: string }[]
+    }
+    const threadsSeen = (text: string): SeenThread[] =>
+      [
+        ...text.matchAll(/<data name="reddit_threads">\n([\s\S]*?)\n<\/data>/g),
+      ].flatMap(([, json]) => JSON.parse(json ?? "[]") as SeenThread[])
+
+    it("picks only checked books a thread names, cites the thread and charges its credits", async () => {
+      const turn = await send("Series like Sharpe")
+      if (turn.result?.intent !== "wish") throw new Error("no picks")
+      // The invented book a thread could name never passes check_books.
+      expect(turn.result.picks?.map((pick) => pick.work.title)).toEqual([
+        "Quarter Share",
+      ])
+      const [pick] = turn.result.picks ?? []
+      expect(pick?.evidence.map((each) => each.text)).toContain(
+        "Recommended in an r/HistoricalFiction thread (“Series like Sharpe?”)",
+      )
+      expect(calls[0]?.endpoint).toBe("search")
+      expect(calls[0]?.body["query"]).toBe(
+        "series like Sharpe (subreddit:books OR subreddit:booksuggestions OR subreddit:HistoricalFiction OR subreddit:printSF OR subreddit:suggestmeabook)",
+      )
+      expect(auth.every((each) => each === "Bearer reddit-key")).toBe(true)
+      // One search page and three threads, a credit each.
+      expect(calls.map((each) => each.endpoint)).toEqual([
+        "search",
+        "post",
+        "post",
+        "post",
+      ])
+      expect(await spentMicroUsdSince("2000-01-01")).toBe(
+        2 * CALL_MICRO_USD + 4 * CREDIT,
+      )
+    })
+
+    it("reads the best-answered threads and keeps short excerpts of their top comments", async () => {
+      await send("Series like Sharpe")
+      const threads = threadsSeen(model.requests[1]?.text ?? "")
+      // Too few comments or NSFW: never read.
+      expect(threads.map((each) => each.title)).toEqual([
+        "Series like Sharpe?",
+        "Books like Sharpe",
+        "Napoleonic war series recommendations",
+      ])
+      const [best] = threads
+      expect(best).toMatchObject({
+        subreddit: "r/HistoricalFiction",
+        score: 120,
+        comments: 80,
+      })
+      expect(best?.fact).toMatch(/^e\d+$/)
+      // Removed, deleted, moderator and downvoted comments are left out.
+      expect(best?.top.map((comment) => comment.score)).toEqual([50, 12])
+      expect(best?.top[0]?.text).toHaveLength(300)
+      expect(best?.top[0]?.text).toMatch(
+        /^Try Quarter Share by Nathan Lowell\. Ships and ledgers.*…$/,
+      )
+      expect(best?.top[1]?.text).toBe("The Richard Bolitho books.")
+    })
+
+    it("searches at most twice and reads at most four threads a turn", async () => {
+      model.script = (step) =>
+        step === 0
+          ? ["series like Sharpe", "naval series", "napoleonic series"].map(
+              (query) => ({
+                name: "reddit_threads",
+                input: { query, subreddit: null },
+              }),
+            )
+          : [answer()]
+      await send("Series like Sharpe, naval or napoleonic")
+      expect(calls.filter((each) => each.endpoint === "search")).toHaveLength(2)
+      expect(calls.filter((each) => each.endpoint === "post")).toHaveLength(4)
+      expect(model.requests[1]?.text).toContain(
+        "No more Reddit searches this turn.",
+      )
+      expect(await spentMicroUsdSince("2000-01-01")).toBe(
+        2 * CALL_MICRO_USD + 6 * CREDIT,
+      )
+    })
+
+    it("caches searches and threads for a week, and charges nothing for cached ones", async () => {
+      await send("Series like Sharpe")
+      expect(calls).toHaveLength(4)
+      await send("Series like Sharpe")
+      expect(calls).toHaveLength(4)
+      expect(threadsSeen(model.requests[3]?.text ?? "")).toHaveLength(3)
+      expect(await spentMicroUsdSince("2000-01-01")).toBe(
+        4 * CALL_MICRO_USD + 4 * CREDIT,
+      )
+      ctx.sqlite
+        .prepare(
+          "UPDATE catalog_cache SET fetched_at = fetched_at - ? WHERE key LIKE 'reddit-%'",
+        )
+        .run(8 * 86_400_000)
+      await send("Series like Sharpe")
+      expect(calls).toHaveLength(8)
+    })
+
+    it("never sends a title or author from the reader's history the reader did not name", async () => {
+      model.reddit = { query: `series like ${LOVED_TITLE}`, subreddit: null }
+      await send("Something for a rainy weekend")
+      expect(calls).toEqual([])
+      expect(model.requests[1]?.text).toContain("Not searched")
+
+      model.requests = []
+      await send(`Something like ${LOVED_TITLE}`)
+      expect(calls[0]?.body["query"]).toMatch(
+        new RegExp(`^series like ${LOVED_TITLE} \\(`),
+      )
+    })
+
+    it("records the call in the audit trail", async () => {
+      await send("Series like Sharpe")
+      const [trace] = (await getAuditTrail(reader, 10)).helperTurns
+      const call = trace?.toolCalls.find(
+        (each) => each.name === "reddit_threads",
+      )
+      expect(call?.input).toEqual({
+        query: "series like Sharpe",
+        subreddit: "printSF",
+      })
+      expect(call?.result).toContain('<data name="reddit_threads">')
+      expect(call?.error).toBeNull()
+    })
+
+    it("is off without a key", async () => {
+      AI.redditKey = null
+      await send("Series like Sharpe")
+      expect(model.requests[0]?.tools).not.toContain("reddit_threads")
+      expect(calls).toEqual([])
     })
   })
 })

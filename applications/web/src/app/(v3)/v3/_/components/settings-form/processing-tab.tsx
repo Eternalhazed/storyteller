@@ -1299,6 +1299,22 @@ export function XraySection() {
           )}
         />
         <SettingsFormField
+          name="fetchlayerApiKey"
+          label={t("fetchlayerApiKey")}
+          description={t("fetchlayerApiKeyDescription")}
+          render={(field, fieldState, isLocked) => (
+            <Input
+              id="fetchlayerApiKey"
+              type="password"
+              autoComplete="off"
+              disabled={isLocked}
+              {...field}
+              value={field.value ?? ""}
+              aria-invalid={fieldState.invalid}
+            />
+          )}
+        />
+        <SettingsFormField
           name="openRouterApiKey"
           label={t("openRouterApiKey")}
           description={t("openRouterApiKeyDescription")}

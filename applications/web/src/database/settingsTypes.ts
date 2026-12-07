@@ -280,6 +280,7 @@ export const ENCRYPTED_SETTING_KEYS = [
   "xrayAnthropicApiKey",
   "openRouterApiKey",
   "parallelApiKey",
+  "fetchlayerApiKey",
   "ctcServerApiKey",
   "hardcoverApiToken",
 ] as const
@@ -359,6 +360,8 @@ export const SettingsSchema = z.object({
   recommendationMonthlyBudgetUsd: z.number().min(0),
   // Optional web search for recommendations
   parallelApiKey: z.string().nullable(),
+  // Optional Reddit thread search for the Reading helper
+  fetchlayerApiKey: z.string().nullable(),
   // Reading Helper dictation (independent of audiobook transcription)
   openRouterApiKey: z.string().nullable(),
   speechModel: z.string().trim().min(1),
@@ -493,6 +496,8 @@ export const SETTINGS_DEFAULTS = {
   recommendationMonthlyBudgetUsd: 5,
   // Matches the default seeded by migration 136_recommendation_web_search.sql.
   parallelApiKey: null,
+  // Matches the default seeded by migration 148_reddit_threads.sql.
+  fetchlayerApiKey: null,
   // Match the defaults seeded by migration 133_helper.sql.
   openRouterApiKey: null,
   speechModel: "microsoft/mai-transcribe-2.5",

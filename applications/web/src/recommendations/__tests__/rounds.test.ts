@@ -60,6 +60,7 @@ const AI = {
   fastModel: "claude-haiku-5-5",
   monthlyBudgetUsd: 5,
   webSearchKey: null as string | null,
+  redditKey: null as string | null,
 }
 
 vi.mock("@/recommendations/ai", () => ({
@@ -154,6 +155,7 @@ afterEach(() => {
   setModelClientForTests(undefined)
   setWebSearchForTests(undefined)
   AI.webSearchKey = null
+  AI.redditKey = null
   globalThis.bookRequestPush = undefined
   ctx[Symbol.dispose]()
 })
@@ -814,6 +816,8 @@ describe("web search in rounds", () => {
 
   beforeEach(() => {
     AI.webSearchKey = "search-key"
+    // Reddit threads are for the chat only; rounds never offer them.
+    AI.redditKey = "reddit-key"
     requests = []
     setWebSearchForTests((_key, request) => {
       requests.push(request)
@@ -862,6 +866,7 @@ describe("web search in rounds", () => {
     )
     // Two model calls at 4,000 µ$ each, plus one search.
     expect(done.costMicrousd).toBe(13_000)
+    expect(model.requests[0]?.tools).not.toContain("reddit_threads")
   })
 
   it("refuses a search that names the reader's history they did not ask about", async () => {

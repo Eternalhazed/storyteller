@@ -310,14 +310,16 @@ export function answer(fields: Record<string, unknown> = {}): ToolCall {
 /**
  * A stand-in for the model behind the librarian's tool loop. By default it
  * checks `candidates` (and looks at `authors`' books, and runs `search`
- * when web search is offered), then picks every book the tools called
- * available, citing a fact the tools gave. `script` replaces all of that.
+ * when web search is offered and `reddit` when Reddit threads are), then
+ * picks every book the tools called available, citing a fact the tools
+ * gave. `script` replaces all of that.
  */
 export class FakeLibrarian {
   requests: SeenRequest[] = []
   candidates: { title: string; author: string | null }[] = []
   authors: string[] = []
   search: { objective: string; queries: string[] } | null = null
+  reddit: { query: string; subreddit: string | null } | null = null
   stretch = new Set<string>()
   /** Titles picked with a basis that does not exist. */
   citeNothing = new Set<string>()
@@ -401,6 +403,9 @@ export class FakeLibrarian {
     if (this.search && seen.tools.includes("web_search")) {
       calls.push({ name: "web_search", input: this.search })
     }
+    if (this.reddit && seen.tools.includes("reddit_threads")) {
+      calls.push({ name: "reddit_threads", input: this.reddit })
+    }
     if (this.candidates.length) {
       calls.push({
         name: "check_books",
@@ -419,13 +424,28 @@ export class FakeLibrarian {
     return calls.length ? calls : [this.pick(seen)]
   }
 
-  /** Pick every available book, citing the page that names it if any. */
+  /** Pick every available book, citing the page or thread that names it if any. */
   private pick(seen: SeenRequest): ToolCall {
     const pages = [
       ...seen.text.matchAll(/<data name="web_search">\n([\s\S]*?)\n<\/data>/g),
     ].flatMap(
       ([, json]) =>
         JSON.parse(json ?? "[]") as { fact: string; excerpt: string }[],
+    )
+    const threads = [
+      ...seen.text.matchAll(
+        /<data name="reddit_threads">\n([\s\S]*?)\n<\/data>/g,
+      ),
+    ].flatMap(([, json]) =>
+      (
+        JSON.parse(json ?? "[]") as {
+          fact: string
+          top: { text: string }[]
+        }[]
+      ).map((thread) => ({
+        fact: thread.fact,
+        excerpt: thread.top.map((comment) => comment.text).join(" "),
+      })),
     )
     const picks = describedBooks(seen.text)
       .filter(
@@ -435,7 +455,8 @@ export class FakeLibrarian {
         const title = book.title ?? ""
         const id = this.citeNothing.has(title)
           ? "e999"
-          : (pages.find((page) => page.excerpt.includes(title))?.fact ??
+          : ([...pages, ...threads].find((page) => page.excerpt.includes(title))
+              ?.fact ??
             book.facts?.[0] ??
             "e1")
         return {

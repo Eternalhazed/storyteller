@@ -7,6 +7,8 @@ export const cacheTtl = {
   search: 7 * DAY,
   author: 7 * DAY,
   series: DAY,
+  /** Reddit threads readers answered; public data only. */
+  reddit: 7 * DAY,
 }
 
 // Stay below SQLite's parameter limit, including the three binds per write.

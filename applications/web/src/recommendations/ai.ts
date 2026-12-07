@@ -9,6 +9,8 @@ export type AiConfig = {
   monthlyBudgetUsd: number
   /** Parallel Search key; web search is off without one. */
   webSearchKey: string | null
+  /** FetchLayer key; the helper's Reddit thread search is off without one. */
+  redditKey: string | null
 }
 
 /**
@@ -25,5 +27,6 @@ export async function getAiConfig(): Promise<AiConfig | null> {
     fastModel: settings.recommendationFastModel,
     monthlyBudgetUsd: settings.recommendationMonthlyBudgetUsd,
     webSearchKey: settings.parallelApiKey?.trim() || null,
+    redditKey: settings.fetchlayerApiKey?.trim() || null,
   }
 }

@@ -944,6 +944,8 @@
             "recommendationMonthlyBudgetUsd": "Maandbudget voor aanbevelingen (USD)",
             "parallelApiKey": "Parallel API-sleutel (zoeken op het web voor aanbevelingen)",
             "parallelApiKeyDescription": "Optioneel. Als deze is ingesteld, zoeken vragen naar iets specifieks ook op het web naar boeken die lezers aanraden. Alleen de vraag en de boeken die erin worden genoemd worden verstuurd, nooit je leesgeschiedenis.",
+            "fetchlayerApiKey": "FetchLayer API-sleutel (Reddit zoeken voor de leeshulp)",
+            "fetchlayerApiKeyDescription": "Optioneel. Als deze is ingesteld, leest de leeshulp ook Reddit-draadjes waarin lezers vergelijkbare vragen beantwoordden. Alleen de vraag en de boeken die erin worden genoemd worden verstuurd, nooit je leesgeschiedenis.",
             "openRouterApiKey": "OpenRouter API-sleutel (dicteren in de leeshulp)",
             "openRouterApiKeyDescription": "Optioneel. Opnames worden alleen naar OpenRouter gestuurd als je de microfoon in de leeshulp gebruikt.",
             "speechModel": "Spraak-naar-tekstmodel voor de leeshulp",

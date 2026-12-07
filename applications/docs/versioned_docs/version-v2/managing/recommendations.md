@@ -15,15 +15,22 @@ is hidden.
 
 ## Setting it up
 
-| Setting                             | Meaning                                                                                                                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Anthropic API key                   | Shared with X-Ray.                                                                                                                                                                         |
-| Recommendation model                | Runs the reading helper and every set of picks: looks books up, checks them against the reader's library and writes the reasons. Default `claude-sonnet-5-5`.                              |
-| Fast recommendation model           | Helps match imported reading history to the catalog. Default `claude-haiku-5-5`.                                                                                                           |
-| Monthly recommendation budget (USD) | Weekly and automatic picks and the reading helper stop for the month once spent. Default 5.                                                                                                |
-| Parallel API key                    | Optional. Lets the reading helper search the web for books readers recommend for what was asked. Searches carry only the reader's own words and the books they named, never their history. |
-| OpenRouter API key                  | Optional. Turns on dictation (the microphone) in the reading helper.                                                                                                                       |
-| Speech model                        | The OpenRouter transcription model for dictation. Default `microsoft/mai-transcribe-2`.                                                                                                    |
+| Setting                             | Meaning                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic API key                   | Shared with X-Ray.                                                                                                                                                                                                                                                                                                   |
+| Recommendation model                | Runs the reading helper and every set of picks: looks books up, checks them against the reader's library and writes the reasons. Default `claude-sonnet-5-5`.                                                                                                                                                        |
+| Fast recommendation model           | Helps match imported reading history to the catalog. Default `claude-haiku-5-5`.                                                                                                                                                                                                                                     |
+| Monthly recommendation budget (USD) | Weekly and automatic picks and the reading helper stop for the month once spent. Default 5.                                                                                                                                                                                                                          |
+| Parallel API key                    | Optional. Lets the reading helper search the web for books readers recommend for what was asked. Searches carry only the reader's own words and the books they named, never their history.                                                                                                                           |
+| FetchLayer API key                  | Optional. Lets the reading helper read Reddit threads where readers answered a request like the reader's ("series like Sharpe"), in r/suggestmeabook, r/booksuggestions, r/HistoricalFiction and r/books plus one community the helper may add. Searches carry only the reader's own words and the books they named. |
+| OpenRouter API key                  | Optional. Turns on dictation (the microphone) in the reading helper.                                                                                                                                                                                                                                                 |
+| Speech model                        | The OpenRouter transcription model for dictation. Default `microsoft/mai-transcribe-2`.                                                                                                                                                                                                                              |
+
+The keys are stored encrypted. With
+[declarative configuration](../installation/self-hosting.md#declarative-configuration)
+they can come from `parallelApiKey` and `fetchlayerApiKey`, or from a secret
+file with `parallelApiKey_file` and `fetchlayerApiKey_file`; a key set there
+cannot be changed in the web UI. Without a key, its search is not offered.
 
 Book data comes from public catalogs (Audible's catalog for audiobooks, series
 and similar titles; Open Library for ISBNs and books without an audiobook). No
@@ -32,6 +39,13 @@ catalog key is needed. Answers are cached in the database.
 A typical full set of picks costs a few US cents. Readers can refresh by hand as
 often as they like until the monthly budget is spent; asking and steering always
 work, even once it is.
+
+The reading helper's searches count toward the monthly budget. A web search
+costs
+$0.005. A Reddit search, or reading one thread's top comments, costs one
+FetchLayer credit (about $0.002);
+a turn makes at most two Reddit searches and reads at most four threads, and
+searches and threads are cached for a week.
 
 ## What readers see
 
@@ -55,7 +69,11 @@ work, even once it is.
   could mean several books asks which one; a title the catalog does not know
   says so instead of guessing. Follow-ups such as "the second one" or "the next
   in that series" work from the books already shown, and every answer ends with
-  a few next steps to tap.
+  a few next steps to tap. For a theme, an era or "something like X", the helper
+  also reads Reddit threads where enthusiasts answered the same kind of request,
+  when a FetchLayer key is set. Books a thread names are checked like any other
+  before they can be picks, and a pick can cite the thread ("Recommended in an
+  r/HistoricalFiction thread on series like Sharpe").
 - **Dictation**: with an OpenRouter key set, the helper shows a microphone. The
   reader records up to a minute; the server converts it and sends it to the
   speech model, and the text lands in the message box to edit or send.
@@ -111,7 +129,9 @@ marked "Already read" from a pick are kept apart and survive re-imports.
 
 Each reader's history, profile and picks are theirs alone. Every model call is
 for one reader and holds only that reader's titles, authors, ratings and
-answers, never book text. A reader can turn off "Use my reading history" to base
+answers, never book text. Web and Reddit searches send only the reader's own
+words and the books they named, never their history; Reddit results are public
+posts, cached for a week. A reader can turn off "Use my reading history" to base
 picks only on their Storyteller library and answers.
 
 ## Audit trail
