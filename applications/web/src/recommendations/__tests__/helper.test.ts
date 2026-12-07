@@ -9,6 +9,10 @@ import {
   spentMicroUsdSince,
 } from "@/database/recommendations"
 import {
+  DirectorySchema,
+  setCommunitiesForTests,
+} from "@/recommendations/communities"
+import {
   answerHelper,
   askOnce,
   helperRequestSchema,
@@ -35,6 +39,7 @@ import {
   seedReader,
   work,
 } from "./fixtures"
+import directory from "./subreddits.fixture.json"
 
 const AI = {
   apiKey: "test",
@@ -92,6 +97,7 @@ afterEach(async () => {
   setModelClientForTests(undefined)
   setCatalogForTests(null)
   setWebSearchForTests(undefined)
+  setCommunitiesForTests(undefined)
   AI.webSearchKey = null
   AI.redditKey = null
   vi.unstubAllGlobals()
@@ -928,6 +934,7 @@ describe("the librarian's tools", () => {
 
     beforeEach(() => {
       AI.redditKey = "reddit-key"
+      setCommunitiesForTests(DirectorySchema.parse(directory).subreddits)
       calls = []
       auth = []
       answers = () => true
@@ -941,6 +948,31 @@ describe("the librarian's tools", () => {
         // Each query finds its own threads, so caps count real fetches.
         const query = String(body["query"]).split(" (")[0] ?? ""
         const tag = query.replace(/\W+/g, "-")
+        if (endpoint === "search-communities") {
+          const genre = String(body["query"]).split(" ")[0] ?? ""
+          return Promise.resolve(
+            Response.json({
+              pagesScraped: 1,
+              items: [
+                {
+                  subreddit: `${genre}Books`,
+                  title: genre,
+                  descriptionText: `Books about ${genre}`,
+                  nsfw: false,
+                },
+              ],
+            }),
+          )
+        }
+        if (endpoint === "community-details") {
+          return Promise.resolve(
+            Response.json({
+              subreddit: body["subreddit"],
+              nsfw: false,
+              weeklyContributions: 500,
+            }),
+          )
+        }
         if (endpoint === "search") {
           return Promise.resolve(
             Response.json({
@@ -978,6 +1010,7 @@ describe("the librarian's tools", () => {
       model.reddit = {
         query: "series like Sharpe",
         named: null,
+        genres: ["historical fiction"],
         subreddit: "printSF",
       }
     })
@@ -1009,7 +1042,7 @@ describe("the librarian's tools", () => {
       )
       expect(calls[0]?.endpoint).toBe("search")
       expect(calls[0]?.body["query"]).toBe(
-        "series like Sharpe (subreddit:books OR subreddit:booksuggestions OR subreddit:HistoricalFiction OR subreddit:printSF OR subreddit:suggestmeabook)",
+        "series like Sharpe (subreddit:books OR subreddit:HistoricalFiction OR subreddit:printSF OR subreddit:suggestmeabook)",
       )
       expect(auth.every((each) => each === "Bearer reddit-key")).toBe(true)
       // One search page and three threads, a credit each.
@@ -1055,7 +1088,7 @@ describe("the librarian's tools", () => {
           ? ["series like Sharpe", "naval series", "napoleonic series"].map(
               (query) => ({
                 name: "reddit_threads",
-                input: { query, named: null, subreddit: null },
+                input: { query, named: null, genres: null, subreddit: null },
               }),
             )
           : [answer()]
@@ -1082,6 +1115,7 @@ describe("the librarian's tools", () => {
                 input: {
                   query: request,
                   named: "Sharpe",
+                  genres: null,
                   subreddit: "HistoricalFiction",
                 },
               },
@@ -1093,6 +1127,7 @@ describe("the librarian's tools", () => {
                   input: {
                     query: "naval series",
                     named: null,
+                    genres: null,
                     subreddit: null,
                   },
                 },
@@ -1106,7 +1141,7 @@ describe("the librarian's tools", () => {
           .map((each) => String(each.body["query"]).split(" (")[0]),
       ).toEqual(["Victorian colonial military like Sharpe", "like Sharpe"])
       expect(model.requests[1]?.text).toContain(
-        'Searched Reddit for "like Sharpe".',
+        'Searched Reddit for "like Sharpe" in r/HistoricalFiction, r/books, r/suggestmeabook.',
       )
       expect(threadsSeen(model.requests[1]?.text ?? "")).toHaveLength(3)
       expect(model.requests[2]?.text).toContain(
@@ -1136,6 +1171,7 @@ describe("the librarian's tools", () => {
       model.reddit = {
         query: `series like ${LOVED_TITLE}`,
         named: null,
+        genres: null,
         subreddit: null,
       }
       await send("Something for a rainy weekend")
@@ -1159,10 +1195,49 @@ describe("the librarian's tools", () => {
       expect(call?.input).toEqual({
         query: "series like Sharpe",
         named: null,
+        genres: ["historical fiction"],
         subreddit: "printSF",
       })
       expect(call?.result).toContain('<data name="reddit_threads">')
       expect(call?.error).toBeNull()
+    })
+
+    it("searches topic communities only for posts about books", async () => {
+      model.reddit = {
+        query: "WWI military fiction series",
+        named: null,
+        genres: null,
+        subreddit: null,
+      }
+      await send("WWI military fiction series")
+      expect(calls[0]?.body["query"]).toBe(
+        "WWI military series ((subreddit:books OR subreddit:suggestmeabook) OR (books AND (subreddit:ww1)))",
+      )
+    })
+
+    it("looks for communities of an unlisted genre once a turn and searches the busy ones it finds", async () => {
+      model.script = (step) =>
+        step === 0
+          ? [
+              ["solarpunk series", "solarpunk"],
+              ["hopepunk series", "hopepunk"],
+            ].map(([query, genre]) => ({
+              name: "reddit_threads",
+              input: { query, named: null, genres: [genre], subreddit: null },
+            }))
+          : [answer()]
+      await send("Solarpunk or hopepunk series")
+      expect(
+        calls
+          .filter((each) => each.endpoint === "search-communities")
+          .map((each) => each.body["query"]),
+      ).toHaveLength(1)
+      const searches = calls
+        .filter((each) => each.endpoint === "search")
+        .map((each) => String(each.body["query"]))
+      expect(searches.filter((query) => /punkBooks/.test(query))).toHaveLength(
+        1,
+      )
     })
 
     it("is off without a key", async () => {

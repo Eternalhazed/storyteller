@@ -15,16 +15,16 @@ is hidden.
 
 ## Setting it up
 
-| Setting                             | Meaning                                                                                                                                                                                                                                                                                                              |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anthropic API key                   | Shared with X-Ray.                                                                                                                                                                                                                                                                                                   |
-| Recommendation model                | Runs the reading helper and every set of picks: looks books up, checks them against the reader's library and writes the reasons. Default `claude-sonnet-5-5`.                                                                                                                                                        |
-| Fast recommendation model           | Helps match imported reading history to the catalog. Default `claude-haiku-5-5`.                                                                                                                                                                                                                                     |
-| Monthly recommendation budget (USD) | Weekly and automatic picks and the reading helper stop for the month once spent. Default 5.                                                                                                                                                                                                                          |
-| Parallel API key                    | Optional. Lets the reading helper search the web for books readers recommend for what was asked. Searches carry only the reader's own words and the books they named, never their history.                                                                                                                           |
-| FetchLayer API key                  | Optional. Lets the reading helper read Reddit threads where readers answered a request like the reader's ("series like Sharpe"), in r/suggestmeabook, r/booksuggestions, r/HistoricalFiction and r/books plus one community the helper may add. Searches carry only the reader's own words and the books they named. |
-| OpenRouter API key                  | Optional. Turns on dictation (the microphone) in the reading helper.                                                                                                                                                                                                                                                 |
-| Speech model                        | The OpenRouter transcription model for dictation. Default `microsoft/mai-transcribe-2`.                                                                                                                                                                                                                              |
+| Setting                             | Meaning                                                                                                                                                                                                                                                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic API key                   | Shared with X-Ray.                                                                                                                                                                                                                                                                                   |
+| Recommendation model                | Runs the reading helper and every set of picks: looks books up, checks them against the reader's library and writes the reasons. Default `claude-sonnet-5-5`.                                                                                                                                        |
+| Fast recommendation model           | Helps match imported reading history to the catalog. Default `claude-haiku-5-5`.                                                                                                                                                                                                                     |
+| Monthly recommendation budget (USD) | Weekly and automatic picks and the reading helper stop for the month once spent. Default 5.                                                                                                                                                                                                          |
+| Parallel API key                    | Optional. Lets the reading helper search the web for books readers recommend for what was asked. Searches carry only the reader's own words and the books they named, never their history.                                                                                                           |
+| FetchLayer API key                  | Optional. Lets the reading helper read Reddit threads where readers answered a request like the reader's ("series like Sharpe"), in general book communities and the genre, author and series communities that fit the request. Searches carry only the reader's own words and the books they named. |
+| OpenRouter API key                  | Optional. Turns on dictation (the microphone) in the reading helper.                                                                                                                                                                                                                                 |
+| Speech model                        | The OpenRouter transcription model for dictation. Default `microsoft/mai-transcribe-2`.                                                                                                                                                                                                              |
 
 The keys are stored encrypted. With
 [declarative configuration](../installation/self-hosting.md#declarative-configuration)
@@ -53,6 +53,24 @@ finds nothing is retried once with the book or series the reader named ("like
 Sharpe"), which counts as one of the two searches. Threads whose titles share a
 word with the request come first; a thread that shares none is read only when
 its title is plainly a request ("similar to", "like", "series recommendations").
+
+Each Reddit search covers the two busiest general book communities plus up to
+three that fit the request, from a list of verified reading communities that
+ships with Storyteller (`applications/web/src/recommendations/subreddits.json`):
+the named author's or series' own community first, then genre communities by
+their sub-genre and genre tags, then history and other topic communities whose
+members answer reading requests. A topic community is searched only for posts
+that mention books, and its threads are read only when the title plainly asks
+for books. A thread from a genre, author or series community comes before a
+busier general one.
+
+For a genre the list does not cover, the helper looks for communities once per
+turn ("solarpunk books"), keeps only those whose description is about books and
+that have at least 100 posts and comments a week, and remembers the answer for
+30 days. Every listed community's activity is checked again once a month, a few
+at a time in the background (one FetchLayer credit each): one that went private,
+was banned or vanished is skipped, and a quiet one comes after the busy ones
+unless the reader names its author or series.
 
 ## What readers see
 

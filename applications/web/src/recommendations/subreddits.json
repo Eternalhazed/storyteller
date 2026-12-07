@@ -1,0 +1,4924 @@
+{
+  "subreddits": [
+    {
+      "name": "suggestmeabook",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 3433842,
+      "weeklyVisitors": 431319,
+      "weeklyContributions": 17431,
+      "verifiedAt": "2026-12-06",
+      "notes": "Top general recommendation hub"
+    },
+    {
+      "name": "books",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 27366583,
+      "weeklyVisitors": 1354256,
+      "weeklyContributions": 15766,
+      "verifiedAt": "2026-12-06",
+      "notes": "Largest book community, broad discussion and recommendations"
+    },
+    {
+      "name": "BookDiscussions",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 51479,
+      "weeklyVisitors": 67928,
+      "weeklyContributions": 7328,
+      "verifiedAt": "2026-12-06",
+      "notes": "Favorite reads, genres, recommendations"
+    },
+    {
+      "name": "Recommend_A_Book",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 134200,
+      "weeklyVisitors": 53123,
+      "weeklyContributions": 5176,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book request hub, includes self-promotion"
+    },
+    {
+      "name": "BooksThatFeelLikeThis",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 402754,
+      "weeklyVisitors": 126183,
+      "weeklyContributions": 3980,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mood-based book recommendations"
+    },
+    {
+      "name": "Booktokreddit",
+      "kind": "general",
+      "genres": [
+        "general",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 132309,
+      "weeklyVisitors": 59734,
+      "weeklyContributions": 3613,
+      "verifiedAt": "2026-12-06",
+      "notes": "BookTok readers share recs and reviews"
+    },
+    {
+      "name": "booksuggestions",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1397366,
+      "weeklyVisitors": 148241,
+      "weeklyContributions": 3591,
+      "verifiedAt": "2026-12-06",
+      "notes": "Top book suggestion request community"
+    },
+    {
+      "name": "Indianbooks",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 446117,
+      "weeklyVisitors": 92171,
+      "weeklyContributions": 3142,
+      "verifiedAt": "2026-12-06",
+      "notes": "Indian readers, broad book recommendations"
+    },
+    {
+      "name": "audiobooks",
+      "kind": "general",
+      "genres": [
+        "audiobooks",
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 358872,
+      "weeklyVisitors": 140320,
+      "weeklyContributions": 2836,
+      "verifiedAt": "2026-12-06",
+      "notes": "Main audiobook recommendation hub"
+    },
+    {
+      "name": "audible",
+      "kind": "general",
+      "genres": [
+        "audiobooks"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 184326,
+      "weeklyVisitors": 107302,
+      "weeklyContributions": 2519,
+      "verifiedAt": "2026-12-06",
+      "notes": "Audiobook recommendations plus deals chatter"
+    },
+    {
+      "name": "PHBookClub",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 157366,
+      "weeklyVisitors": 45506,
+      "weeklyContributions": 2409,
+      "verifiedAt": "2026-12-06",
+      "notes": "Filipino book community with recommendations"
+    },
+    {
+      "name": "buecher",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 191524,
+      "weeklyVisitors": 74704,
+      "weeklyContributions": 2333,
+      "verifiedAt": "2026-12-06",
+      "notes": "German-language general book community"
+    },
+    {
+      "name": "bookdiscussion",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 18351,
+      "weeklyVisitors": 6418,
+      "weeklyContributions": 1251,
+      "verifiedAt": "2026-12-06",
+      "notes": "General book discussion"
+    },
+    {
+      "name": "RSbookclub",
+      "kind": "general",
+      "genres": [
+        "general",
+        "literary fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 47081,
+      "weeklyVisitors": 50892,
+      "weeklyContributions": 1240,
+      "verifiedAt": "2026-12-06",
+      "notes": "Monthly book club plus reading suggestions"
+    },
+    {
+      "name": "bookclub",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 270785,
+      "weeklyVisitors": 21954,
+      "weeklyContributions": 1219,
+      "verifiedAt": "2026-12-06",
+      "notes": "Large all-genre book club with member-chosen reads"
+    },
+    {
+      "name": "ReadingSuggestions",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 59709,
+      "weeklyVisitors": 12314,
+      "weeklyContributions": 1058,
+      "verifiedAt": "2026-12-06",
+      "notes": "Reader-to-reader recommendation hub"
+    },
+    {
+      "name": "nonfictionbooks",
+      "kind": "general",
+      "genres": [
+        "nonfiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 66324,
+      "weeklyVisitors": 17825,
+      "weeklyContributions": 934,
+      "verifiedAt": "2026-12-06",
+      "notes": "Nonfiction book recommendations"
+    },
+    {
+      "name": "nonfictionbookclub",
+      "kind": "general",
+      "genres": [
+        "nonfiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 153054,
+      "weeklyVisitors": 42789,
+      "weeklyContributions": 735,
+      "verifiedAt": "2026-12-06",
+      "notes": "Nonfiction reading and discussion"
+    },
+    {
+      "name": "IReadABookAndAdoredIt",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 148720,
+      "weeklyVisitors": 48655,
+      "weeklyContributions": 379,
+      "verifiedAt": "2026-12-06",
+      "notes": "Loved-book recommendations"
+    },
+    {
+      "name": "TrueLit",
+      "kind": "general",
+      "genres": [
+        "classics",
+        "general",
+        "literary fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 100056,
+      "weeklyVisitors": 34444,
+      "weeklyContributions": 379,
+      "verifiedAt": "2026-12-06",
+      "notes": "Serious literature discussion and recommendations"
+    },
+    {
+      "name": "IamCurrentlyreading",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 20212,
+      "weeklyVisitors": 8639,
+      "weeklyContributions": 272,
+      "verifiedAt": "2026-12-06",
+      "notes": "Currently-reading posts across genres"
+    },
+    {
+      "name": "KindleUnlimited",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 46051,
+      "weeklyVisitors": 7214,
+      "weeklyContributions": 267,
+      "verifiedAt": "2026-12-06",
+      "notes": "Sharing Kindle Unlimited books readers love"
+    },
+    {
+      "name": "BlackReaders",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 11159,
+      "weeklyVisitors": 2545,
+      "weeklyContributions": 204,
+      "verifiedAt": "2026-12-06",
+      "notes": "Black readers discuss and recommend literature"
+    },
+    {
+      "name": "InfoNovels",
+      "kind": "general",
+      "genres": [
+        "general",
+        "romance"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1077,
+      "weeklyVisitors": 10759,
+      "weeklyContributions": 201,
+      "verifiedAt": "2026-12-06",
+      "notes": "Small novel recommendation and find-a-novel community"
+    },
+    {
+      "name": "BookRecommendations",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 45082,
+      "weeklyVisitors": 2095,
+      "weeklyContributions": 186,
+      "verifiedAt": "2026-12-06",
+      "notes": "Dedicated recommendation hub"
+    },
+    {
+      "name": "BlackGirlBookClub",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 17184,
+      "weeklyVisitors": 3001,
+      "weeklyContributions": 157,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book suggestions among Black women readers"
+    },
+    {
+      "name": "AudibleUK",
+      "kind": "general",
+      "genres": [
+        "audiobooks"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 5331,
+      "weeklyVisitors": 1899,
+      "weeklyContributions": 99,
+      "verifiedAt": "2026-12-06",
+      "notes": "UK audiobook suggestions and deals"
+    },
+    {
+      "name": "PieceOfShitBookClub",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 36881,
+      "weeklyVisitors": 1833,
+      "weeklyContributions": 6,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Book club about worst and weirdest books"
+    },
+    {
+      "name": "AudibleBookClub",
+      "kind": "general",
+      "genres": [
+        "audiobooks"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1657,
+      "weeklyVisitors": 99,
+      "weeklyContributions": 5,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Audiobook book club"
+    },
+    {
+      "name": "rvaBookClub",
+      "kind": "general",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1612,
+      "weeklyVisitors": 53,
+      "weeklyContributions": 1,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Local book club"
+    },
+    {
+      "name": "AudibleAudiobooks",
+      "kind": "general",
+      "genres": [
+        "audiobooks"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1006,
+      "weeklyVisitors": 16,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Audiobook listeners community"
+    },
+    {
+      "name": "GaybroReads",
+      "kind": "general",
+      "genres": [
+        "general",
+        "lgbtq"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 3092,
+      "weeklyVisitors": 71,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Queer readers sharing recommendations"
+    },
+    {
+      "name": "Fantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 3968806,
+      "weeklyVisitors": 403887,
+      "weeklyContributions": 8823,
+      "verifiedAt": "2026-12-06",
+      "notes": "Largest speculative fiction hub with recommendation threads"
+    },
+    {
+      "name": "classicliterature",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "literary fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 233480,
+      "weeklyVisitors": 227039,
+      "weeklyContributions": 7039,
+      "verifiedAt": "2026-12-06",
+      "notes": "Classic literature discussion and recommendations"
+    },
+    {
+      "name": "litrpg",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 165456,
+      "weeklyVisitors": 153050,
+      "weeklyContributions": 6984,
+      "verifiedAt": "2026-12-06",
+      "notes": "Large LitRPG reading and recommendation community"
+    },
+    {
+      "name": "Romantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 112077,
+      "weeklyVisitors": 105049,
+      "weeklyContributions": 6547,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "RomanceBooks",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [
+        "historical romance",
+        "romantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 549583,
+      "weeklyVisitors": 372546,
+      "weeklyContributions": 6467,
+      "verifiedAt": "2026-12-06",
+      "notes": "Largest romance reader recommendation community"
+    },
+    {
+      "name": "fantasybooks",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 108140,
+      "weeklyVisitors": 87967,
+      "weeklyContributions": 5701,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "horrorlit",
+      "kind": "genre",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [
+        "cosmic horror",
+        "gothic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 643206,
+      "weeklyVisitors": 193463,
+      "weeklyContributions": 4964,
+      "verifiedAt": "2026-12-06",
+      "notes": "Main horror literature community"
+    },
+    {
+      "name": "scifi",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 4512197,
+      "weeklyVisitors": 215967,
+      "weeklyContributions": 4389,
+      "verifiedAt": "2026-12-06",
+      "notes": "Large; mixed media with book threads"
+    },
+    {
+      "name": "fantasyromance",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 312319,
+      "weeklyVisitors": 207337,
+      "weeklyContributions": 4322,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "ProgressionFantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "cultivation",
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 128566,
+      "weeklyVisitors": 91531,
+      "weeklyContributions": 3926,
+      "verifiedAt": "2026-12-06",
+      "notes": "Core progression fantasy reading community"
+    },
+    {
+      "name": "MM_RomanceBooks",
+      "kind": "genre",
+      "genres": [
+        "lgbtq",
+        "romance"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 99364,
+      "weeklyVisitors": 73668,
+      "weeklyContributions": 3813,
+      "verifiedAt": "2026-12-06",
+      "notes": "M/M romance recommendations and requests"
+    },
+    {
+      "name": "weirdgirlliterature",
+      "kind": "genre",
+      "genres": [
+        "horror",
+        "literary fiction"
+      ],
+      "subgenres": [
+        "gothic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 110925,
+      "weeklyVisitors": 57399,
+      "weeklyContributions": 3672,
+      "verifiedAt": "2026-12-06",
+      "notes": "Recommendation-focused; some erotic themes"
+    },
+    {
+      "name": "DarkFantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "dark fantasy",
+        "grimdark"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 81722,
+      "weeklyVisitors": 122234,
+      "weeklyContributions": 2860,
+      "verifiedAt": "2026-12-06",
+      "notes": "Heavy on art, some literature"
+    },
+    {
+      "name": "fairyloot",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "young adult"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 32575,
+      "weeklyVisitors": 34434,
+      "weeklyContributions": 2788,
+      "verifiedAt": "2026-12-06",
+      "notes": "Fantasy book subscription box fans; some recommendations"
+    },
+    {
+      "name": "sciencefiction",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 322821,
+      "weeklyVisitors": 70312,
+      "weeklyContributions": 2577,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mixed media, includes book discussion"
+    },
+    {
+      "name": "DarkRomance",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [
+        "dark romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 142873,
+      "weeklyVisitors": 96413,
+      "weeklyContributions": 2529,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book recommendations; mature themes"
+    },
+    {
+      "name": "TeenReader",
+      "kind": "genre",
+      "genres": [
+        "young adult"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 4582,
+      "weeklyVisitors": 9451,
+      "weeklyContributions": 2461,
+      "verifiedAt": "2026-12-06",
+      "notes": "Teen book discussion; high activity"
+    },
+    {
+      "name": "Cyberpunk",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "cyberpunk"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 950641,
+      "weeklyVisitors": 115698,
+      "weeklyContributions": 2312,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mixed media; includes games and art"
+    },
+    {
+      "name": "HistoricalRomance",
+      "kind": "genre",
+      "genres": [
+        "historical fiction",
+        "romance"
+      ],
+      "subgenres": [
+        "historical romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 73287,
+      "weeklyVisitors": 36279,
+      "weeklyContributions": 2250,
+      "verifiedAt": "2026-12-06",
+      "notes": "Historical romance recommendations and discussion"
+    },
+    {
+      "name": "thrillerbooks",
+      "kind": "genre",
+      "genres": [
+        "mystery",
+        "thriller"
+      ],
+      "subgenres": [
+        "suspense"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 107023,
+      "weeklyVisitors": 72286,
+      "weeklyContributions": 2129,
+      "verifiedAt": "2026-12-06",
+      "notes": "Active thriller recommendation hub"
+    },
+    {
+      "name": "LesbianBookClub",
+      "kind": "genre",
+      "genres": [
+        "lgbtq",
+        "romance"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 92647,
+      "weeklyVisitors": 49339,
+      "weeklyContributions": 2068,
+      "verifiedAt": "2026-12-06",
+      "notes": "Lesbian book recommendations and reviews"
+    },
+    {
+      "name": "printSF",
+      "kind": "genre",
+      "genres": [
+        "alternate history",
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "hard sf",
+        "space opera"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 367019,
+      "weeklyVisitors": 77739,
+      "weeklyContributions": 1974,
+      "verifiedAt": "2026-12-06",
+      "notes": "Dedicated speculative fiction reading and recommendation community"
+    },
+    {
+      "name": "Poetry",
+      "kind": "genre",
+      "genres": [
+        "poetry"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 2221992,
+      "weeklyVisitors": 128165,
+      "weeklyContributions": 1945,
+      "verifiedAt": "2026-12-06",
+      "notes": "Published poetry shared and discussed"
+    },
+    {
+      "name": "Westerns",
+      "kind": "genre",
+      "genres": [
+        "western"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 98612,
+      "weeklyVisitors": 63474,
+      "weeklyContributions": 1727,
+      "verifiedAt": "2026-12-06",
+      "notes": "Covers all media including western novels"
+    },
+    {
+      "name": "AlternateHistory",
+      "kind": "genre",
+      "genres": [
+        "alternate history"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 278348,
+      "weeklyVisitors": 92487,
+      "weeklyContributions": 1662,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mostly maps and scenarios, some book recs"
+    },
+    {
+      "name": "YAlit",
+      "kind": "genre",
+      "genres": [
+        "young adult"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 408446,
+      "weeklyVisitors": 54826,
+      "weeklyContributions": 1366,
+      "verifiedAt": "2026-12-06",
+      "notes": "YA and new adult book discussion"
+    },
+    {
+      "name": "childrensbooks",
+      "kind": "genre",
+      "genres": [
+        "children"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 56973,
+      "weeklyVisitors": 48927,
+      "weeklyContributions": 1220,
+      "verifiedAt": "2026-12-06",
+      "notes": "Children's book discussion and recommendations"
+    },
+    {
+      "name": "LGBTBooks",
+      "kind": "genre",
+      "genres": [
+        "lgbtq"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 56664,
+      "weeklyVisitors": 23695,
+      "weeklyContributions": 1172,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book requests for LGBTQ+ themed reading"
+    },
+    {
+      "name": "literature",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "literary fiction",
+        "poetry"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 2241501,
+      "weeklyVisitors": 143295,
+      "weeklyContributions": 902,
+      "verifiedAt": "2026-12-06",
+      "notes": "Literary discussion; explicitly not a recommendation sub"
+    },
+    {
+      "name": "haremfantasynovels",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "harem",
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 33836,
+      "weeklyVisitors": 19285,
+      "weeklyContributions": 899,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "graphicnovels",
+      "kind": "genre",
+      "genres": [
+        "general"
+      ],
+      "subgenres": [
+        "graphic novels"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 389285,
+      "weeklyVisitors": 42217,
+      "weeklyContributions": 847,
+      "verifiedAt": "2026-12-06",
+      "notes": "Graphic novel reviews and recommendations"
+    },
+    {
+      "name": "ExtremeHorrorLit",
+      "kind": "genre",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [
+        "extreme horror",
+        "splatterpunk"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 104933,
+      "weeklyVisitors": 31511,
+      "weeklyContributions": 825,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book recommendations for extreme horror"
+    },
+    {
+      "name": "solarpunk",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "solarpunk"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 213397,
+      "weeklyVisitors": 23245,
+      "weeklyContributions": 806,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mostly aesthetic, some fiction recommendations"
+    },
+    {
+      "name": "HistoryBooks",
+      "kind": "genre",
+      "genres": [
+        "history",
+        "nonfiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 39578,
+      "weeklyVisitors": 18669,
+      "weeklyContributions": 746,
+      "verifiedAt": "2026-12-06",
+      "notes": "History book discussion and recommendations"
+    },
+    {
+      "name": "HardSciFi",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "hard sf"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 15214,
+      "weeklyVisitors": 22776,
+      "weeklyContributions": 680,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "WeirdLit",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "horror",
+        "literary fiction"
+      ],
+      "subgenres": [
+        "weird fiction"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 115018,
+      "weeklyVisitors": 26200,
+      "weeklyContributions": 645,
+      "verifiedAt": "2026-12-06",
+      "notes": "Weird fiction reviews and recommendations"
+    },
+    {
+      "name": "scifibooks",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 16355,
+      "weeklyVisitors": 5953,
+      "weeklyContributions": 565,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "romanceunfiltered",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 9381,
+      "weeklyVisitors": 15168,
+      "weeklyContributions": 537,
+      "verifiedAt": "2026-12-06",
+      "notes": "Romance recommendations and discussion"
+    },
+    {
+      "name": "ScienceFictionBooks",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 35376,
+      "weeklyVisitors": 5238,
+      "weeklyContributions": 392,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "SpicyRomanceBooks",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [
+        "spicy romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 47133,
+      "weeklyVisitors": 17998,
+      "weeklyContributions": 378,
+      "verifiedAt": "2026-12-06",
+      "notes": "Recommendations alongside author promotion"
+    },
+    {
+      "name": "CozyFantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "cozy fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 83155,
+      "weeklyVisitors": 14554,
+      "weeklyContributions": 373,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "HistoricalFiction",
+      "kind": "genre",
+      "genres": [
+        "historical fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 25143,
+      "weeklyVisitors": 8377,
+      "weeklyContributions": 367,
+      "verifiedAt": "2026-12-06",
+      "notes": "Historical fiction reading and recommendations"
+    },
+    {
+      "name": "Romance_for_men",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 20464,
+      "weeklyVisitors": 11826,
+      "weeklyContributions": 364,
+      "verifiedAt": "2026-12-06",
+      "notes": "Romance book discussion from male perspective"
+    },
+    {
+      "name": "ScienceFictionRomance",
+      "kind": "genre",
+      "genres": [
+        "romance",
+        "science fiction"
+      ],
+      "subgenres": [
+        "science fiction romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 24778,
+      "weeklyVisitors": 4403,
+      "weeklyContributions": 340,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "cosmichorror",
+      "kind": "genre",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [
+        "cosmic horror",
+        "gothic"
+      ],
+      "authors": [
+        "h.p. lovecraft"
+      ],
+      "series": [],
+      "members": 120004,
+      "weeklyVisitors": 11053,
+      "weeklyContributions": 336,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mixed media but literature-focused"
+    },
+    {
+      "name": "mysterybooks",
+      "kind": "genre",
+      "genres": [
+        "mystery",
+        "thriller"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 19363,
+      "weeklyVisitors": 10579,
+      "weeklyContributions": 324,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mystery and crime book discussion"
+    },
+    {
+      "name": "dystopianbooks",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "dystopian"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 16934,
+      "weeklyVisitors": 1554,
+      "weeklyContributions": 287,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "ClassicBookClub",
+      "kind": "genre",
+      "genres": [
+        "classics"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 62697,
+      "weeklyVisitors": 13133,
+      "weeklyContributions": 273,
+      "verifiedAt": "2026-12-06",
+      "notes": "Chapter by chapter classic literature club"
+    },
+    {
+      "name": "Fantasy_Bookclub",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 25397,
+      "weeklyVisitors": 2319,
+      "weeklyContributions": 271,
+      "verifiedAt": "2026-12-06",
+      "notes": "Monthly fantasy book club and recommendations"
+    },
+    {
+      "name": "CozyMystery",
+      "kind": "genre",
+      "genres": [
+        "mystery"
+      ],
+      "subgenres": [
+        "cozy mystery"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 21560,
+      "weeklyVisitors": 9323,
+      "weeklyContributions": 255,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "SciFiFantasyBooks",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 2532,
+      "weeklyVisitors": 2380,
+      "weeklyContributions": 242,
+      "verifiedAt": "2026-12-06",
+      "notes": "Classic 1950s-2000s SFF and tie-ins"
+    },
+    {
+      "name": "SwordandSorcery",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "sword and sorcery"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 64090,
+      "weeklyVisitors": 10955,
+      "weeklyContributions": 214,
+      "verifiedAt": "2026-12-06",
+      "notes": "Core sword and sorcery reading community"
+    },
+    {
+      "name": "urbanfantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "urban fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 25313,
+      "weeklyVisitors": 3907,
+      "weeklyContributions": 202,
+      "verifiedAt": "2026-12-06",
+      "notes": "Urban fantasy without romance focus"
+    },
+    {
+      "name": "gamebooks",
+      "kind": "genre",
+      "genres": [
+        "adventure",
+        "fantasy"
+      ],
+      "subgenres": [
+        "gamebooks",
+        "interactive fiction"
+      ],
+      "authors": [],
+      "series": [
+        "fighting fantasy",
+        "lone wolf"
+      ],
+      "members": 15855,
+      "weeklyVisitors": 3687,
+      "weeklyContributions": 188,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "englishliterature",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "literary fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 31767,
+      "weeklyVisitors": 3054,
+      "weeklyContributions": 177,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "sapphicbooks",
+      "kind": "genre",
+      "genres": [
+        "lgbtq",
+        "romance"
+      ],
+      "subgenres": [
+        "sapphic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 28114,
+      "weeklyVisitors": 9564,
+      "weeklyContributions": 162,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "RussianLiterature",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "literary fiction"
+      ],
+      "subgenres": [
+        "russian literature"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 48386,
+      "weeklyVisitors": 10257,
+      "weeklyContributions": 159,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "wlwbooks",
+      "kind": "genre",
+      "genres": [
+        "lgbtq",
+        "romance"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 48275,
+      "weeklyVisitors": 19148,
+      "weeklyContributions": 138,
+      "verifiedAt": "2026-12-06",
+      "notes": "Sapphic book recommendations"
+    },
+    {
+      "name": "DarkRomanceClub",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [
+        "dark romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 2714,
+      "weeklyVisitors": 2129,
+      "weeklyContributions": 136,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "postapocalyptic",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "post-apocalyptic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 36847,
+      "weeklyVisitors": 3261,
+      "weeklyContributions": 127,
+      "verifiedAt": "2026-12-06",
+      "notes": "Post-apocalyptic genre discussion"
+    },
+    {
+      "name": "ClassicWesterns",
+      "kind": "genre",
+      "genres": [
+        "western"
+      ],
+      "subgenres": [
+        "dime novels"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 5126,
+      "weeklyVisitors": 2476,
+      "weeklyContributions": 109,
+      "verifiedAt": "2026-12-06",
+      "notes": "Golden age westerns, includes novels"
+    },
+    {
+      "name": "GrimDarkEpicFantasy",
+      "kind": "genre",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "dark fantasy",
+        "epic fantasy",
+        "grimdark"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 8942,
+      "weeklyVisitors": 1449,
+      "weeklyContributions": 101,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "GothicLiterature",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "horror"
+      ],
+      "subgenres": [
+        "gothic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 24032,
+      "weeklyVisitors": 2259,
+      "weeklyContributions": 91,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "monsterromance",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "monster romance",
+        "paranormal romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 2518,
+      "weeklyVisitors": 1204,
+      "weeklyContributions": 76,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Haremlit",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "cultivation",
+        "harem",
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 6680,
+      "weeklyVisitors": 1735,
+      "weeklyContributions": 74,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "gaybrosbookclub",
+      "kind": "genre",
+      "genres": [
+        "lgbtq"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 8624,
+      "weeklyVisitors": 1910,
+      "weeklyContributions": 53,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book club with gay-themed picks"
+    },
+    {
+      "name": "althistory",
+      "kind": "genre",
+      "genres": [
+        "alternate history"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 25157,
+      "weeklyVisitors": 7791,
+      "weeklyContributions": 42,
+      "verifiedAt": "2026-12-06",
+      "notes": "Small, low activity"
+    },
+    {
+      "name": "paranormalromance",
+      "kind": "genre",
+      "genres": [
+        "romance"
+      ],
+      "subgenres": [
+        "paranormal romance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 21653,
+      "weeklyVisitors": 2747,
+      "weeklyContributions": 41,
+      "verifiedAt": "2026-12-06",
+      "notes": "Paranormal romance readers and book discovery"
+    },
+    {
+      "name": "readscifi",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1657,
+      "weeklyVisitors": 225,
+      "weeklyContributions": 39,
+      "verifiedAt": "2026-12-06",
+      "notes": "Small sci-fi reading community"
+    },
+    {
+      "name": "pulp",
+      "kind": "genre",
+      "genres": [
+        "adventure",
+        "mystery",
+        "science fiction"
+      ],
+      "subgenres": [
+        "noir",
+        "pulp"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 15300,
+      "weeklyVisitors": 606,
+      "weeklyContributions": 37,
+      "verifiedAt": "2026-12-06",
+      "notes": "Pulp fiction reading, low activity"
+    },
+    {
+      "name": "AYearOfMythology",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "mythology"
+      ],
+      "subgenres": [
+        "celtic",
+        "egyptian",
+        "greek mythology"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 4448,
+      "weeklyVisitors": 1514,
+      "weeklyContributions": 25,
+      "verifiedAt": "2026-12-06",
+      "notes": "Book club reading myth-based classic texts"
+    },
+    {
+      "name": "spaceopera",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 3097,
+      "weeklyVisitors": 268,
+      "weeklyContributions": 20,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "MiddleGrade",
+      "kind": "genre",
+      "genres": [
+        "children"
+      ],
+      "subgenres": [
+        "middle grade"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 2464,
+      "weeklyVisitors": 679,
+      "weeklyContributions": 18,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "scifi_bookclub",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 21389,
+      "weeklyVisitors": 761,
+      "weeklyContributions": 16,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity"
+    },
+    {
+      "name": "CozyMurders",
+      "kind": "genre",
+      "genres": [
+        "mystery"
+      ],
+      "subgenres": [
+        "cozy mystery"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1663,
+      "weeklyVisitors": 207,
+      "weeklyContributions": 13,
+      "verifiedAt": "2026-12-06",
+      "notes": "Small but recommendation-oriented"
+    },
+    {
+      "name": "ChristiansReadFantasy",
+      "kind": "genre",
+      "genres": [
+        "christian",
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1150,
+      "weeklyVisitors": 677,
+      "weeklyContributions": 10,
+      "verifiedAt": "2026-12-06",
+      "notes": "Small, low activity, Christian fantasy and SF readers"
+    },
+    {
+      "name": "GameLit",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 3593,
+      "weeklyVisitors": 232,
+      "weeklyContributions": 7,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "TrueCrimeBooks",
+      "kind": "genre",
+      "genres": [
+        "nonfiction",
+        "true crime"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 4192,
+      "weeklyVisitors": 254,
+      "weeklyContributions": 7,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "horrorbookclub",
+      "kind": "genre",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 15376,
+      "weeklyVisitors": 234,
+      "weeklyContributions": 6,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Monthly horror reading group"
+    },
+    {
+      "name": "SciFiLitRPG",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1950,
+      "weeklyVisitors": 121,
+      "weeklyContributions": 6,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "litfiction",
+      "kind": "genre",
+      "genres": [
+        "literary fiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1875,
+      "weeklyVisitors": 21,
+      "weeklyContributions": 3,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Literary fiction discussion, also includes writing"
+    },
+    {
+      "name": "CoreCyberpunk",
+      "kind": "genre",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "cyberpunk"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 19002,
+      "weeklyVisitors": 1998,
+      "weeklyContributions": 2,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Cyberpunk genre community, broader media"
+    },
+    {
+      "name": "YABooks",
+      "kind": "genre",
+      "genres": [
+        "young adult"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 7823,
+      "weeklyVisitors": 353,
+      "weeklyContributions": 2,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; YA book discussion and news"
+    },
+    {
+      "name": "youngadultbooks",
+      "kind": "genre",
+      "genres": [
+        "young adult"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 5441,
+      "weeklyVisitors": 61,
+      "weeklyContributions": 2,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; YA readers and writers; recommendation threads likely"
+    },
+    {
+      "name": "mysteryfiction",
+      "kind": "genre",
+      "genres": [
+        "mystery"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 3972,
+      "weeklyVisitors": 111,
+      "weeklyContributions": 1,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Low activity but relevant mystery and crime fiction"
+    },
+    {
+      "name": "wuxia",
+      "kind": "genre",
+      "genres": [
+        "adventure",
+        "fantasy"
+      ],
+      "subgenres": [
+        "wuxia"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1333,
+      "weeklyVisitors": 169,
+      "weeklyContributions": 1,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Wuxia fiction focus; excludes cultivation and xuanhuan; low activity"
+    },
+    {
+      "name": "ClassicsBookClub",
+      "kind": "genre",
+      "genres": [
+        "classics",
+        "philosophy"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 7328,
+      "weeklyVisitors": 160,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Classic literature book club"
+    },
+    {
+      "name": "crimefiction",
+      "kind": "genre",
+      "genres": [
+        "mystery",
+        "thriller"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1032,
+      "weeklyVisitors": 17,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Crime fiction fans, page or screen"
+    },
+    {
+      "name": "litrpgbooks",
+      "kind": "genre",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 2269,
+      "weeklyVisitors": 40,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "ThrillerNovels",
+      "kind": "genre",
+      "genres": [
+        "thriller"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 4787,
+      "weeklyVisitors": 15,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "travelwriting",
+      "kind": "genre",
+      "genres": [
+        "nonfiction",
+        "travel"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 1172,
+      "weeklyVisitors": 7,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Trip reports and travel writing"
+    },
+    {
+      "name": "TrueCrimeBookClub",
+      "kind": "genre",
+      "genres": [
+        "nonfiction",
+        "true crime"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 3364,
+      "weeklyVisitors": 10,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "DungeonCrawlerCarl",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg"
+      ],
+      "authors": [
+        "matt dinniman"
+      ],
+      "series": [
+        "dungeon crawler carl"
+      ],
+      "members": 322496,
+      "weeklyVisitors": 418241,
+      "weeklyContributions": 18269,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "lotr",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "j.r.r. tolkien"
+      ],
+      "series": [
+        "lord of the rings",
+        "the hobbit"
+      ],
+      "members": 1366320,
+      "weeklyVisitors": 842558,
+      "weeklyContributions": 15740,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mixed books and film fandom"
+    },
+    {
+      "name": "40kLore",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "military sf",
+        "space opera"
+      ],
+      "authors": [],
+      "series": [
+        "horus heresy",
+        "warhammer 40,000"
+      ],
+      "members": 427323,
+      "weeklyVisitors": 255637,
+      "weeklyContributions": 7919,
+      "verifiedAt": "2026-12-06",
+      "notes": "Lore and Black Library book recommendations"
+    },
+    {
+      "name": "redrising",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "dystopian",
+        "space opera"
+      ],
+      "authors": [
+        "pierce brown"
+      ],
+      "series": [
+        "red rising"
+      ],
+      "members": 160347,
+      "weeklyVisitors": 144103,
+      "weeklyContributions": 5171,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "lordoftherings",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "j.r.r. tolkien"
+      ],
+      "series": [
+        "lord of the rings"
+      ],
+      "members": 406867,
+      "weeklyVisitors": 318235,
+      "weeklyContributions": 4020,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "dune",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [
+        "frank herbert"
+      ],
+      "series": [
+        "dune"
+      ],
+      "members": 674227,
+      "weeklyVisitors": 280249,
+      "weeklyContributions": 3848,
+      "verifiedAt": "2026-12-06",
+      "notes": "Books plus film discussion"
+    },
+    {
+      "name": "Blacklibrary",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "military sf",
+        "warhammer 40k"
+      ],
+      "authors": [],
+      "series": [
+        "horus heresy",
+        "warhammer 40k",
+        "warhammer age of sigmar"
+      ],
+      "members": 42306,
+      "weeklyVisitors": 34786,
+      "weeklyContributions": 2838,
+      "verifiedAt": "2026-12-06",
+      "notes": "Black Library Warhammer fiction discussion"
+    },
+    {
+      "name": "discworld",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "comic fantasy"
+      ],
+      "authors": [
+        "terry pratchett"
+      ],
+      "series": [
+        "discworld"
+      ],
+      "members": 139008,
+      "weeklyVisitors": 54153,
+      "weeklyContributions": 2238,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "WoT",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "brandon sanderson",
+        "robert jordan"
+      ],
+      "series": [
+        "wheel of time"
+      ],
+      "members": 165802,
+      "weeklyVisitors": 55940,
+      "weeklyContributions": 2225,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "HarryPotterBooks",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "young adult"
+      ],
+      "subgenres": [],
+      "authors": [
+        "j.k. rowling"
+      ],
+      "series": [
+        "harry potter"
+      ],
+      "members": 166669,
+      "weeklyVisitors": 86829,
+      "weeklyContributions": 1577,
+      "verifiedAt": "2026-12-06",
+      "notes": "Books-only discussion"
+    },
+    {
+      "name": "TheExpanse",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [
+        "james s. a. corey"
+      ],
+      "series": [
+        "the expanse"
+      ],
+      "members": 264034,
+      "weeklyVisitors": 70789,
+      "weeklyContributions": 1512,
+      "verifiedAt": "2026-12-06",
+      "notes": "Mixed TV and book fandom"
+    },
+    {
+      "name": "Cosmere",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "brandon sanderson"
+      ],
+      "series": [
+        "cosmere"
+      ],
+      "members": 195496,
+      "weeklyVisitors": 59750,
+      "weeklyContributions": 1379,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "TheDarkTower",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "horror"
+      ],
+      "subgenres": [
+        "dark fantasy",
+        "western"
+      ],
+      "authors": [
+        "stephen king"
+      ],
+      "series": [
+        "the dark tower"
+      ],
+      "members": 81103,
+      "weeklyVisitors": 24206,
+      "weeklyContributions": 1197,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Malazan",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy",
+        "grimdark"
+      ],
+      "authors": [
+        "ian c. esslemont",
+        "steven erikson"
+      ],
+      "series": [
+        "malazan book of the fallen"
+      ],
+      "members": 77146,
+      "weeklyVisitors": 36213,
+      "weeklyContributions": 1107,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Stormlight_Archive",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "brandon sanderson"
+      ],
+      "series": [
+        "the stormlight archive"
+      ],
+      "members": 288039,
+      "weeklyVisitors": 53552,
+      "weeklyContributions": 852,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "crescentcitysjm",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [
+        "sarah j maas"
+      ],
+      "series": [
+        "crescent city"
+      ],
+      "members": 68761,
+      "weeklyVisitors": 38393,
+      "weeklyContributions": 746,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "KingkillerChronicle",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "patrick rothfuss"
+      ],
+      "series": [
+        "kingkiller chronicle"
+      ],
+      "members": 164223,
+      "weeklyVisitors": 30345,
+      "weeklyContributions": 721,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "RealmOfTheElderlings",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "megan lindholm",
+        "robin hobb"
+      ],
+      "series": [
+        "realm of the elderlings"
+      ],
+      "members": 7246,
+      "weeklyVisitors": 6980,
+      "weeklyContributions": 620,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "RegressorsTOC",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "cultivation",
+        "progression fantasy"
+      ],
+      "authors": [],
+      "series": [
+        "a regressor's tale of cultivation"
+      ],
+      "members": 5192,
+      "weeklyVisitors": 8270,
+      "weeklyContributions": 595,
+      "verifiedAt": "2026-12-06",
+      "notes": "Novel and manhwa fan community"
+    },
+    {
+      "name": "starwarsbooks",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [],
+      "series": [
+        "star wars"
+      ],
+      "members": 47054,
+      "weeklyVisitors": 12489,
+      "weeklyContributions": 592,
+      "verifiedAt": "2026-12-06",
+      "notes": "Star Wars novels and reading order"
+    },
+    {
+      "name": "Dune_Universe",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [
+        "frank herbert"
+      ],
+      "series": [
+        "dune"
+      ],
+      "members": 2459,
+      "weeklyVisitors": 4943,
+      "weeklyContributions": 366,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "TheSilmarillion",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "j.r.r. tolkien"
+      ],
+      "series": [
+        "middle-earth"
+      ],
+      "members": 44135,
+      "weeklyVisitors": 8903,
+      "weeklyContributions": 340,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "SherlockHolmes",
+      "kind": "series",
+      "genres": [
+        "classics",
+        "mystery"
+      ],
+      "subgenres": [
+        "detective"
+      ],
+      "authors": [
+        "arthur conan doyle"
+      ],
+      "series": [
+        "sherlock holmes"
+      ],
+      "members": 27355,
+      "weeklyVisitors": 15110,
+      "weeklyContributions": 328,
+      "verifiedAt": "2026-12-06",
+      "notes": "Focused on original works"
+    },
+    {
+      "name": "throneofglassseries",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "young adult"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [
+        "sarah j. maas"
+      ],
+      "series": [
+        "throne of glass"
+      ],
+      "members": 112411,
+      "weeklyVisitors": 47970,
+      "weeklyContributions": 249,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "wheeloftime",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "brandon sanderson",
+        "robert jordan"
+      ],
+      "series": [
+        "wheel of time"
+      ],
+      "members": 83815,
+      "weeklyVisitors": 17801,
+      "weeklyContributions": 236,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "TheSecretHistory",
+      "kind": "series",
+      "genres": [
+        "literary fiction"
+      ],
+      "subgenres": [
+        "dark academia"
+      ],
+      "authors": [
+        "donna tartt"
+      ],
+      "series": [],
+      "members": 22273,
+      "weeklyVisitors": 12128,
+      "weeklyContributions": 210,
+      "verifiedAt": "2026-12-06",
+      "notes": "Single novel; dark academia recommendations"
+    },
+    {
+      "name": "TheDailyTrolloc",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "robert jordan"
+      ],
+      "series": [
+        "wheel of time"
+      ],
+      "members": 5070,
+      "weeklyVisitors": 4821,
+      "weeklyContributions": 175,
+      "verifiedAt": "2026-12-06",
+      "notes": "Wheel of Time fan community, memes likely"
+    },
+    {
+      "name": "TheCaptivesWar",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [
+        "james s. a. corey"
+      ],
+      "series": [
+        "the captive's war"
+      ],
+      "members": 12980,
+      "weeklyVisitors": 4917,
+      "weeklyContributions": 157,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "AubreyMaturinSeries",
+      "kind": "series",
+      "genres": [
+        "adventure",
+        "historical fiction"
+      ],
+      "subgenres": [
+        "age of sail",
+        "napoleonic",
+        "naval"
+      ],
+      "authors": [
+        "patrick o'brian"
+      ],
+      "series": [
+        "aubrey-maturin"
+      ],
+      "members": 11377,
+      "weeklyVisitors": 5333,
+      "weeklyContributions": 128,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "trekbooks",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "media tie-in",
+        "space opera"
+      ],
+      "authors": [],
+      "series": [
+        "star trek"
+      ],
+      "members": 9981,
+      "weeklyVisitors": 3282,
+      "weeklyContributions": 94,
+      "verifiedAt": "2026-12-06",
+      "notes": "Star Trek novels"
+    },
+    {
+      "name": "theblackcompany",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "grimdark",
+        "military"
+      ],
+      "authors": [
+        "glen cook"
+      ],
+      "series": [
+        "the black company"
+      ],
+      "members": 9428,
+      "weeklyVisitors": 2634,
+      "weeklyContributions": 77,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "exfor",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "military sf",
+        "space opera"
+      ],
+      "authors": [
+        "craig alanson"
+      ],
+      "series": [
+        "expeditionary force"
+      ],
+      "members": 14601,
+      "weeklyVisitors": 2524,
+      "weeklyContributions": 73,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "ayearofwarandpeace",
+      "kind": "series",
+      "genres": [
+        "classics",
+        "historical fiction",
+        "war fiction"
+      ],
+      "subgenres": [
+        "napoleonic"
+      ],
+      "authors": [
+        "leo tolstoy"
+      ],
+      "series": [
+        "war and peace"
+      ],
+      "members": 11513,
+      "weeklyVisitors": 1770,
+      "weeklyContributions": 64,
+      "verifiedAt": "2026-12-06",
+      "notes": "Read-along of War and Peace"
+    },
+    {
+      "name": "temeraire",
+      "kind": "series",
+      "genres": [
+        "alternate history",
+        "fantasy"
+      ],
+      "subgenres": [
+        "dragons",
+        "napoleonic"
+      ],
+      "authors": [
+        "naomi novik"
+      ],
+      "series": [
+        "temeraire"
+      ],
+      "members": 2721,
+      "weeklyVisitors": 981,
+      "weeklyContributions": 46,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "ExpeditionaryForce",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "military sf",
+        "space opera"
+      ],
+      "authors": [
+        "craig alanson"
+      ],
+      "series": [
+        "expeditionary force"
+      ],
+      "members": 8859,
+      "weeklyVisitors": 2187,
+      "weeklyContributions": 45,
+      "verifiedAt": "2026-12-06",
+      "notes": "Chapter-by-chapter book discussion"
+    },
+    {
+      "name": "Honorverse",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "military sf",
+        "space opera"
+      ],
+      "authors": [
+        "david weber"
+      ],
+      "series": [
+        "honor harrington"
+      ],
+      "members": 3030,
+      "weeklyVisitors": 1225,
+      "weeklyContributions": 28,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity series community"
+    },
+    {
+      "name": "GuardiansofGaHoole",
+      "kind": "series",
+      "genres": [
+        "children",
+        "fantasy"
+      ],
+      "subgenres": [],
+      "authors": [
+        "kathryn lasky"
+      ],
+      "series": [
+        "guardians of ga'hoole",
+        "wolves of the beyond"
+      ],
+      "members": 3581,
+      "weeklyVisitors": 923,
+      "weeklyContributions": 22,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "SaxonStories",
+      "kind": "series",
+      "genres": [
+        "historical fiction"
+      ],
+      "subgenres": [
+        "anglo-saxon",
+        "vikings"
+      ],
+      "authors": [
+        "bernard cornwell"
+      ],
+      "series": [
+        "the saxon stories"
+      ],
+      "members": 3967,
+      "weeklyVisitors": 457,
+      "weeklyContributions": 22,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "hellocrawlers",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [
+        "matt dinniman"
+      ],
+      "series": [
+        "dungeon crawler carl"
+      ],
+      "members": 4954,
+      "weeklyVisitors": 693,
+      "weeklyContributions": 16,
+      "verifiedAt": "2026-12-06",
+      "notes": "Series and read-along podcast community"
+    },
+    {
+      "name": "Sharpe",
+      "kind": "series",
+      "genres": [
+        "historical fiction",
+        "war fiction"
+      ],
+      "subgenres": [
+        "napoleonic"
+      ],
+      "authors": [
+        "bernard cornwell"
+      ],
+      "series": [
+        "sharpe"
+      ],
+      "members": 12716,
+      "weeklyVisitors": 8058,
+      "weeklyContributions": 13,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity"
+    },
+    {
+      "name": "gentlemanbastards",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "heist fantasy"
+      ],
+      "authors": [
+        "scott lynch"
+      ],
+      "series": [
+        "gentleman bastard"
+      ],
+      "members": 21425,
+      "weeklyVisitors": 4956,
+      "weeklyContributions": 11,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "TheScholomance",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "young adult"
+      ],
+      "subgenres": [
+        "dark academia"
+      ],
+      "authors": [
+        "naomi novik"
+      ],
+      "series": [
+        "the scholomance"
+      ],
+      "members": 4713,
+      "weeklyVisitors": 885,
+      "weeklyContributions": 10,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity"
+    },
+    {
+      "name": "Midkemia",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "raymond e. feist"
+      ],
+      "series": [
+        "midkemia",
+        "riftwar"
+      ],
+      "members": 5598,
+      "weeklyVisitors": 1063,
+      "weeklyContributions": 9,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "TheStand",
+      "kind": "series",
+      "genres": [
+        "horror",
+        "science fiction"
+      ],
+      "subgenres": [
+        "post-apocalyptic"
+      ],
+      "authors": [
+        "stephen king"
+      ],
+      "series": [
+        "the stand"
+      ],
+      "members": 8966,
+      "weeklyVisitors": 610,
+      "weeklyContributions": 8,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "Holmes",
+      "kind": "series",
+      "genres": [
+        "classics",
+        "mystery"
+      ],
+      "subgenres": [
+        "historical mystery"
+      ],
+      "authors": [
+        "arthur conan doyle"
+      ],
+      "series": [
+        "sherlock holmes"
+      ],
+      "members": 7539,
+      "weeklyVisitors": 692,
+      "weeklyContributions": 5,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Includes pastiches and adaptations"
+    },
+    {
+      "name": "Hornblower",
+      "kind": "series",
+      "genres": [
+        "adventure",
+        "historical fiction"
+      ],
+      "subgenres": [
+        "age of sail",
+        "napoleonic",
+        "naval"
+      ],
+      "authors": [
+        "c. s. forester"
+      ],
+      "series": [
+        "hornblower"
+      ],
+      "members": 3068,
+      "weeklyVisitors": 470,
+      "weeklyContributions": 5,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "kkcwhiteboard",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "patrick rothfuss"
+      ],
+      "series": [
+        "kingkiller chronicle"
+      ],
+      "members": 2419,
+      "weeklyVisitors": 94,
+      "weeklyContributions": 4,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Theory crafting about the series"
+    },
+    {
+      "name": "thewheeloftime",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "robert jordan"
+      ],
+      "series": [
+        "wheel of time"
+      ],
+      "members": 3300,
+      "weeklyVisitors": 203,
+      "weeklyContributions": 3,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "CourtOfThornsAndRoses",
+      "kind": "series",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [
+        "sarah j maas"
+      ],
+      "series": [
+        "a court of thorns and roses"
+      ],
+      "members": 1912,
+      "weeklyVisitors": 72,
+      "weeklyContributions": 2,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "discworldbookclub",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "comic fantasy"
+      ],
+      "authors": [
+        "terry pratchett"
+      ],
+      "series": [
+        "discworld"
+      ],
+      "members": 2544,
+      "weeklyVisitors": 12,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "flashman",
+      "kind": "series",
+      "genres": [
+        "historical fiction"
+      ],
+      "subgenres": [
+        "military",
+        "victorian"
+      ],
+      "authors": [
+        "george macdonald fraser"
+      ],
+      "series": [
+        "flashman"
+      ],
+      "members": 2125,
+      "weeklyVisitors": 215,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "nameofthewind",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "patrick rothfuss"
+      ],
+      "series": [
+        "kingkiller chronicle"
+      ],
+      "members": 2306,
+      "weeklyVisitors": 8,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "TheExpanseBooks",
+      "kind": "series",
+      "genres": [
+        "science fiction"
+      ],
+      "subgenres": [
+        "space opera"
+      ],
+      "authors": [
+        "james s.a. corey"
+      ],
+      "series": [
+        "the expanse"
+      ],
+      "members": 5407,
+      "weeklyVisitors": 284,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "TheWheelOfTimeBooks",
+      "kind": "series",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "robert jordan"
+      ],
+      "series": [
+        "wheel of time"
+      ],
+      "members": 1343,
+      "weeklyVisitors": 10,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "stephenking",
+      "kind": "author",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [],
+      "authors": [
+        "stephen king"
+      ],
+      "series": [
+        "the dark tower"
+      ],
+      "members": 427638,
+      "weeklyVisitors": 209708,
+      "weeklyContributions": 5916,
+      "verifiedAt": "2026-12-06",
+      "notes": "Books and movies mixed"
+    },
+    {
+      "name": "Maasverse",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [
+        "sarah j. maas"
+      ],
+      "series": [
+        "a court of thorns and roses",
+        "crescent city",
+        "throne of glass"
+      ],
+      "members": 30820,
+      "weeklyVisitors": 50443,
+      "weeklyContributions": 2917,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "tolkienfans",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "j.r.r. tolkien"
+      ],
+      "series": [
+        "middle-earth"
+      ],
+      "members": 446461,
+      "weeklyVisitors": 198019,
+      "weeklyContributions": 2460,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Iteration110Cradle",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "cultivation",
+        "progression fantasy"
+      ],
+      "authors": [
+        "will wight"
+      ],
+      "series": [
+        "cradle"
+      ],
+      "members": 41974,
+      "weeklyVisitors": 12768,
+      "weeklyContributions": 859,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "brandonsanderson",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "brandon sanderson"
+      ],
+      "series": [
+        "cosmere",
+        "mistborn",
+        "stormlight archive"
+      ],
+      "members": 177003,
+      "weeklyVisitors": 36179,
+      "weeklyContributions": 818,
+      "verifiedAt": "2026-12-06",
+      "notes": "Sanderson fan community"
+    },
+    {
+      "name": "TheFirstLaw",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "grimdark"
+      ],
+      "authors": [
+        "joe abercrombie"
+      ],
+      "series": [
+        "shattered sea",
+        "the first law"
+      ],
+      "members": 54595,
+      "weeklyVisitors": 19380,
+      "weeklyContributions": 717,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "agathachristie",
+      "kind": "author",
+      "genres": [
+        "mystery"
+      ],
+      "subgenres": [
+        "cozy mystery",
+        "golden age"
+      ],
+      "authors": [
+        "agatha christie"
+      ],
+      "series": [
+        "hercule poirot",
+        "miss marple"
+      ],
+      "members": 34409,
+      "weeklyVisitors": 23795,
+      "weeklyContributions": 411,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "SarahJMaas",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy"
+      ],
+      "authors": [
+        "sarah j. maas"
+      ],
+      "series": [
+        "a court of thorns and roses",
+        "throne of glass"
+      ],
+      "members": 134019,
+      "weeklyVisitors": 56749,
+      "weeklyContributions": 409,
+      "verifiedAt": "2026-12-06",
+      "notes": "Fan community, heavy on fanart"
+    },
+    {
+      "name": "IlonaAndrews",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "romance"
+      ],
+      "subgenres": [
+        "romantasy",
+        "urban fantasy"
+      ],
+      "authors": [
+        "ilona andrews"
+      ],
+      "series": [
+        "kate daniels"
+      ],
+      "members": 7578,
+      "weeklyVisitors": 9724,
+      "weeklyContributions": 396,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "MattDinniman",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "litrpg"
+      ],
+      "authors": [
+        "matt dinniman"
+      ],
+      "series": [
+        "dungeon crawler carl"
+      ],
+      "members": 26020,
+      "weeklyVisitors": 27897,
+      "weeklyContributions": 349,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Lovecraft",
+      "kind": "author",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [
+        "cosmic horror",
+        "weird fiction"
+      ],
+      "authors": [
+        "h.p. lovecraft"
+      ],
+      "series": [],
+      "members": 286625,
+      "weeklyVisitors": 33116,
+      "weeklyContributions": 321,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "StephenKingBookClub",
+      "kind": "author",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [],
+      "authors": [
+        "stephen king"
+      ],
+      "series": [],
+      "members": 19765,
+      "weeklyVisitors": 2501,
+      "weeklyContributions": 190,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "TerryPratchett",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "comic fantasy"
+      ],
+      "authors": [
+        "terry pratchett"
+      ],
+      "series": [
+        "discworld"
+      ],
+      "members": 8208,
+      "weeklyVisitors": 4936,
+      "weeklyContributions": 186,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "robinhobb",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "robin hobb"
+      ],
+      "series": [
+        "realm of the elderlings"
+      ],
+      "members": 31576,
+      "weeklyVisitors": 13007,
+      "weeklyContributions": 179,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "TadWilliams",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "tad williams"
+      ],
+      "series": [
+        "memory, sorrow and thorn",
+        "otherland",
+        "shadowmarch"
+      ],
+      "members": 4274,
+      "weeklyVisitors": 2386,
+      "weeklyContributions": 77,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Shirtaloon",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "litrpg",
+        "progression fantasy"
+      ],
+      "authors": [
+        "shirtaloon"
+      ],
+      "series": [
+        "he who fights with monsters"
+      ],
+      "members": 12809,
+      "weeklyVisitors": 3915,
+      "weeklyContributions": 56,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "tomclancy",
+      "kind": "author",
+      "genres": [
+        "thriller"
+      ],
+      "subgenres": [
+        "spy",
+        "techno-thriller"
+      ],
+      "authors": [
+        "tom clancy"
+      ],
+      "series": [
+        "jack ryan"
+      ],
+      "members": 7106,
+      "weeklyVisitors": 3314,
+      "weeklyContributions": 56,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "SwordOfTruth",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "terry goodkind"
+      ],
+      "series": [
+        "sword of truth"
+      ],
+      "members": 4975,
+      "weeklyVisitors": 867,
+      "weeklyContributions": 55,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "JackReacher",
+      "kind": "author",
+      "genres": [
+        "thriller"
+      ],
+      "subgenres": [],
+      "authors": [
+        "lee child"
+      ],
+      "series": [
+        "jack reacher"
+      ],
+      "members": 17344,
+      "weeklyVisitors": 7673,
+      "weeklyContributions": 54,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "UrsulaKLeGuin",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "science fiction"
+      ],
+      "subgenres": [],
+      "authors": [
+        "ursula k. le guin"
+      ],
+      "series": [
+        "earthsea",
+        "hainish cycle"
+      ],
+      "members": 17750,
+      "weeklyVisitors": 5989,
+      "weeklyContributions": 48,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "guygavrielkay",
+      "kind": "author",
+      "genres": [
+        "fantasy",
+        "historical fiction"
+      ],
+      "subgenres": [],
+      "authors": [
+        "guy gavriel kay"
+      ],
+      "series": [],
+      "members": 1493,
+      "weeklyVisitors": 280,
+      "weeklyContributions": 36,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "JoeAbercrombie",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "grimdark"
+      ],
+      "authors": [
+        "joe abercrombie"
+      ],
+      "series": [
+        "the first law"
+      ],
+      "members": 4934,
+      "weeklyVisitors": 800,
+      "weeklyContributions": 32,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "CSLewis",
+      "kind": "author",
+      "genres": [
+        "christian",
+        "fantasy"
+      ],
+      "subgenres": [],
+      "authors": [
+        "c.s. lewis"
+      ],
+      "series": [
+        "chronicles of narnia"
+      ],
+      "members": 7827,
+      "weeklyVisitors": 1723,
+      "weeklyContributions": 25,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "LouisLAmour",
+      "kind": "author",
+      "genres": [
+        "adventure",
+        "historical fiction",
+        "western"
+      ],
+      "subgenres": [
+        "frontier"
+      ],
+      "authors": [
+        "louis l'amour"
+      ],
+      "series": [
+        "sackett"
+      ],
+      "members": 3047,
+      "weeklyVisitors": 339,
+      "weeklyContributions": 13,
+      "verifiedAt": "2026-12-06",
+      "notes": "Author community for Louis L'Amour westerns"
+    },
+    {
+      "name": "KenFollett",
+      "kind": "author",
+      "genres": [
+        "historical fiction"
+      ],
+      "subgenres": [
+        "medieval"
+      ],
+      "authors": [
+        "ken follett"
+      ],
+      "series": [
+        "kingsbridge"
+      ],
+      "members": 2680,
+      "weeklyVisitors": 779,
+      "weeklyContributions": 12,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity"
+    },
+    {
+      "name": "michaelconnellybooks",
+      "kind": "author",
+      "genres": [
+        "mystery",
+        "thriller"
+      ],
+      "subgenres": [],
+      "authors": [
+        "michael connelly"
+      ],
+      "series": [
+        "harry bosch",
+        "lincoln lawyer"
+      ],
+      "members": 1880,
+      "weeklyVisitors": 1112,
+      "weeklyContributions": 12,
+      "verifiedAt": "2026-12-06",
+      "notes": "Small but on-topic"
+    },
+    {
+      "name": "bernardcornwell",
+      "kind": "author",
+      "genres": [
+        "historical fiction"
+      ],
+      "subgenres": [
+        "anglo-saxon",
+        "arthurian",
+        "napoleonic"
+      ],
+      "authors": [
+        "bernard cornwell"
+      ],
+      "series": [
+        "saxon tales",
+        "sharpe",
+        "warlord chronicles"
+      ],
+      "members": 1202,
+      "weeklyVisitors": 84,
+      "weeklyContributions": 2,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "DavidGemmell",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "heroic fantasy"
+      ],
+      "authors": [
+        "david gemmell"
+      ],
+      "series": [
+        "drenai"
+      ],
+      "members": 2968,
+      "weeklyVisitors": 282,
+      "weeklyContributions": 1,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "ConstantReader",
+      "kind": "author",
+      "genres": [
+        "horror"
+      ],
+      "subgenres": [],
+      "authors": [
+        "stephen king"
+      ],
+      "series": [],
+      "members": 1824,
+      "weeklyVisitors": 24,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "MarkLawrence",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "grimdark"
+      ],
+      "authors": [
+        "mark lawrence"
+      ],
+      "series": [
+        "book of the ancestor",
+        "broken empire",
+        "red queen's war"
+      ],
+      "members": 1164,
+      "weeklyVisitors": 31,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "Sanderson",
+      "kind": "author",
+      "genres": [
+        "fantasy"
+      ],
+      "subgenres": [
+        "epic fantasy"
+      ],
+      "authors": [
+        "brandon sanderson"
+      ],
+      "series": [
+        "cosmere",
+        "mistborn",
+        "stormlight archive"
+      ],
+      "members": 12161,
+      "weeklyVisitors": 251,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "investingforbeginners",
+      "kind": "topic",
+      "genres": [
+        "business",
+        "economics"
+      ],
+      "subgenres": [
+        "investing"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 283080,
+      "weeklyVisitors": 89803,
+      "weeklyContributions": 2527,
+      "verifiedAt": "2026-12-06",
+      "notes": "Beginners often ask for investing book recommendations"
+    },
+    {
+      "name": "preppers",
+      "kind": "topic",
+      "genres": [
+        "nonfiction"
+      ],
+      "subgenres": [
+        "post-apocalyptic",
+        "survival"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 644777,
+      "weeklyVisitors": 276278,
+      "weeklyContributions": 2476,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members sometimes recommend survival and prepping books"
+    },
+    {
+      "name": "Napoleon",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "napoleonic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 71874,
+      "weeklyVisitors": 362005,
+      "weeklyContributions": 2261,
+      "verifiedAt": "2026-12-06",
+      "notes": "Napoleonic history; frequent book recommendation questions"
+    },
+    {
+      "name": "CIVILWAR",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "american civil war"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 103074,
+      "weeklyVisitors": 85315,
+      "weeklyContributions": 1987,
+      "verifiedAt": "2026-12-06",
+      "notes": "Civil War history, book recommendations common"
+    },
+    {
+      "name": "ancientrome",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient rome"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 352435,
+      "weeklyVisitors": 257340,
+      "weeklyContributions": 1942,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "quantfinance",
+      "kind": "topic",
+      "genres": [
+        "business",
+        "economics",
+        "nonfiction"
+      ],
+      "subgenres": [
+        "investing",
+        "quantitative finance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 97483,
+      "weeklyVisitors": 80170,
+      "weeklyContributions": 1692,
+      "verifiedAt": "2026-12-06",
+      "notes": "Frequent book recommendation threads for quant study"
+    },
+    {
+      "name": "GreekMythology",
+      "kind": "topic",
+      "genres": [
+        "mythology"
+      ],
+      "subgenres": [
+        "ancient greece"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 260140,
+      "weeklyVisitors": 83277,
+      "weeklyContributions": 1516,
+      "verifiedAt": "2026-12-06",
+      "notes": "Myth discussion; members recommend retellings and sources"
+    },
+    {
+      "name": "ww1",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "ww1"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 133102,
+      "weeklyVisitors": 144999,
+      "weeklyContributions": 1289,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members discuss WW1 history and books"
+    },
+    {
+      "name": "Tudorhistory",
+      "kind": "topic",
+      "genres": [
+        "historical fiction",
+        "history"
+      ],
+      "subgenres": [
+        "medieval",
+        "tudor"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 91228,
+      "weeklyVisitors": 49507,
+      "weeklyContributions": 1131,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members ask for Tudor book recommendations"
+    },
+    {
+      "name": "WarCollege",
+      "kind": "topic",
+      "genres": [
+        "military history"
+      ],
+      "subgenres": [
+        "military"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 127508,
+      "weeklyVisitors": 111371,
+      "weeklyContributions": 928,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members often give military history reading lists"
+    },
+    {
+      "name": "PsychologyTalk",
+      "kind": "topic",
+      "genres": [
+        "nonfiction",
+        "psychology"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 109577,
+      "weeklyVisitors": 66280,
+      "weeklyContributions": 757,
+      "verifiedAt": "2026-12-06",
+      "notes": "General psychology discussion; occasional book requests"
+    },
+    {
+      "name": "quant",
+      "kind": "topic",
+      "genres": [
+        "business",
+        "economics",
+        "nonfiction"
+      ],
+      "subgenres": [
+        "quantitative finance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 212854,
+      "weeklyVisitors": 88042,
+      "weeklyContributions": 690,
+      "verifiedAt": "2026-12-06",
+      "notes": "Quant finance members often recommend books"
+    },
+    {
+      "name": "romanempire",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient rome"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 68279,
+      "weeklyVisitors": 53295,
+      "weeklyContributions": 684,
+      "verifiedAt": "2026-12-06",
+      "notes": "Ancient Rome history; members recommend books"
+    },
+    {
+      "name": "byzantium",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "byzantine",
+        "medieval"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 67738,
+      "weeklyVisitors": 41598,
+      "weeklyContributions": 599,
+      "verifiedAt": "2026-12-06",
+      "notes": "Byzantine history, members recommend books"
+    },
+    {
+      "name": "ancientegypt",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient egypt"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 179461,
+      "weeklyVisitors": 125371,
+      "weeklyContributions": 526,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "IrishHistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 138900,
+      "weeklyVisitors": 33401,
+      "weeklyContributions": 499,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members share and ask for Irish history books"
+    },
+    {
+      "name": "mythology",
+      "kind": "topic",
+      "genres": [
+        "mythology",
+        "nonfiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 236953,
+      "weeklyVisitors": 52351,
+      "weeklyContributions": 402,
+      "verifiedAt": "2026-12-06",
+      "notes": "Myth discussion; members sometimes recommend books"
+    },
+    {
+      "name": "PhilosophyBookClub",
+      "kind": "topic",
+      "genres": [
+        "nonfiction",
+        "philosophy"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 44541,
+      "weeklyVisitors": 4304,
+      "weeklyContributions": 370,
+      "verifiedAt": "2026-12-06",
+      "notes": "Reading and discussing philosophy works"
+    },
+    {
+      "name": "ww2",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "ww2"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 181214,
+      "weeklyVisitors": 27758,
+      "weeklyContributions": 355,
+      "verifiedAt": "2026-12-06",
+      "notes": "Serious WW2 history; book questions common"
+    },
+    {
+      "name": "MilitaryHistory",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 88095,
+      "weeklyVisitors": 16446,
+      "weeklyContributions": 254,
+      "verifiedAt": "2026-12-06",
+      "notes": "Military history; book recommendations occur"
+    },
+    {
+      "name": "ancientgreece",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient greece"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 101895,
+      "weeklyVisitors": 14676,
+      "weeklyContributions": 241,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "anglosaxon",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "anglo-saxon",
+        "medieval"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 32166,
+      "weeklyVisitors": 9984,
+      "weeklyContributions": 238,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "ancienthistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient greece",
+        "ancient history",
+        "ancient rome"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 133124,
+      "weeklyVisitors": 46033,
+      "weeklyContributions": 236,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "AviationHistory",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "aviation",
+        "ww2"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 71515,
+      "weeklyVisitors": 20664,
+      "weeklyContributions": 232,
+      "verifiedAt": "2026-12-06",
+      "notes": "Aviation history fans ask for book recommendations"
+    },
+    {
+      "name": "AmericanHistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "american civil war",
+        "american revolution"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 50322,
+      "weeklyVisitors": 7396,
+      "weeklyContributions": 219,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Growthmindsetbookclub",
+      "kind": "topic",
+      "genres": [
+        "nonfiction",
+        "psychology"
+      ],
+      "subgenres": [
+        "self-improvement"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 124948,
+      "weeklyVisitors": 47620,
+      "weeklyContributions": 194,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "Norse",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "mythology"
+      ],
+      "subgenres": [
+        "vikings"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 166022,
+      "weeklyVisitors": 34889,
+      "weeklyContributions": 173,
+      "verifiedAt": "2026-12-06",
+      "notes": "Academic Norse topics; reading list questions common"
+    },
+    {
+      "name": "FolkloreAndMythology",
+      "kind": "topic",
+      "genres": [
+        "mythology"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 105111,
+      "weeklyVisitors": 10960,
+      "weeklyContributions": 165,
+      "verifiedAt": "2026-12-06",
+      "notes": "Folklore discussion; members sometimes recommend books"
+    },
+    {
+      "name": "MedievalHistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "medieval"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 167262,
+      "weeklyVisitors": 30852,
+      "weeklyContributions": 156,
+      "verifiedAt": "2026-12-06",
+      "notes": "Medieval history; members sometimes recommend books"
+    },
+    {
+      "name": "egyptology",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient egypt"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 76175,
+      "weeklyVisitors": 4245,
+      "weeklyContributions": 141,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members recommend Egyptology books"
+    },
+    {
+      "name": "EgyptianMythology",
+      "kind": "topic",
+      "genres": [
+        "mythology"
+      ],
+      "subgenres": [
+        "ancient egypt"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 61744,
+      "weeklyVisitors": 4881,
+      "weeklyContributions": 139,
+      "verifiedAt": "2026-12-06",
+      "notes": "Members share book recommendations"
+    },
+    {
+      "name": "AgeofExploration",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "age of sail",
+        "exploration"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 11610,
+      "weeklyVisitors": 4259,
+      "weeklyContributions": 131,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "espionage",
+      "kind": "topic",
+      "genres": [
+        "nonfiction",
+        "thriller"
+      ],
+      "subgenres": [
+        "spy"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 74244,
+      "weeklyVisitors": 254612,
+      "weeklyContributions": 124,
+      "verifiedAt": "2026-12-06",
+      "notes": "Spy topic; members recommend books"
+    },
+    {
+      "name": "JapaneseHistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "samurai"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 20815,
+      "weeklyVisitors": 16254,
+      "weeklyContributions": 119,
+      "verifiedAt": "2026-12-06",
+      "notes": "Japanese history, sometimes book recommendations"
+    },
+    {
+      "name": "UKhistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "british history"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 119161,
+      "weeklyVisitors": 19063,
+      "weeklyContributions": 111,
+      "verifiedAt": "2026-12-06",
+      "notes": "Some book recommendation threads"
+    },
+    {
+      "name": "AncientWorld",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient history"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 120183,
+      "weeklyVisitors": 22472,
+      "weeklyContributions": 99,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "norsemythology",
+      "kind": "topic",
+      "genres": [
+        "mythology"
+      ],
+      "subgenres": [
+        "vikings"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 74006,
+      "weeklyVisitors": 8433,
+      "weeklyContributions": 96,
+      "verifiedAt": "2026-12-06",
+      "notes": "Norse myth discussion; book recommendations appear"
+    },
+    {
+      "name": "OutoftheTombs",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient egypt"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 107667,
+      "weeklyVisitors": 7346,
+      "weeklyContributions": 86,
+      "verifiedAt": "2026-12-06",
+      "notes": "Ancient Egypt; occasional book recommendations"
+    },
+    {
+      "name": "Arthurian",
+      "kind": "topic",
+      "genres": [
+        "fantasy",
+        "mythology"
+      ],
+      "subgenres": [
+        "arthurian"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 14770,
+      "weeklyVisitors": 7173,
+      "weeklyContributions": 65,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "revolutionarywar",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "american revolution"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 23663,
+      "weeklyVisitors": 27694,
+      "weeklyContributions": 44,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity; occasional book questions"
+    },
+    {
+      "name": "ScottishHistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "scottish history"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 7683,
+      "weeklyVisitors": 347,
+      "weeklyContributions": 30,
+      "verifiedAt": "2026-12-06",
+      "notes": null
+    },
+    {
+      "name": "ClassicalEducation",
+      "kind": "topic",
+      "genres": [
+        "classics",
+        "philosophy"
+      ],
+      "subgenres": [
+        "great books"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 38329,
+      "weeklyVisitors": 4074,
+      "weeklyContributions": 26,
+      "verifiedAt": "2026-12-06",
+      "notes": "Great Books reading lists and discussion"
+    },
+    {
+      "name": "wildwest",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "western"
+      ],
+      "subgenres": [
+        "american frontier",
+        "old west"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 12129,
+      "weeklyVisitors": 1078,
+      "weeklyContributions": 25,
+      "verifiedAt": "2026-12-06",
+      "notes": "Frontier history; low activity, occasional book talk"
+    },
+    {
+      "name": "AngloSaxonPeriod",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "anglo-saxon",
+        "medieval"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1537,
+      "weeklyVisitors": 317,
+      "weeklyContributions": 24,
+      "verifiedAt": "2026-12-06",
+      "notes": "Academic tone, small"
+    },
+    {
+      "name": "tudorology",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "tudor"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 5468,
+      "weeklyVisitors": 1579,
+      "weeklyContributions": 16,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity Tudor history"
+    },
+    {
+      "name": "slavic_mythology",
+      "kind": "topic",
+      "genres": [
+        "mythology"
+      ],
+      "subgenres": [
+        "folklore",
+        "slavic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 10755,
+      "weeklyVisitors": 1195,
+      "weeklyContributions": 13,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity; occasional book questions"
+    },
+    {
+      "name": "Samurai",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "feudal japan",
+        "samurai"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 40757,
+      "weeklyVisitors": 7048,
+      "weeklyContributions": 12,
+      "verifiedAt": "2026-12-06",
+      "notes": "Low activity history community"
+    },
+    {
+      "name": "FrenchMilitary",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "napoleonic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1516,
+      "weeklyVisitors": 143,
+      "weeklyContributions": 8,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; French armed forces history"
+    },
+    {
+      "name": "TheCivilWarForum",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "american civil war"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 2789,
+      "weeklyVisitors": 87,
+      "weeklyContributions": 7,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable"
+    },
+    {
+      "name": "worldwar1",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "ww1"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 6938,
+      "weeklyVisitors": 529,
+      "weeklyContributions": 6,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; WW1 history; members likely recommend books"
+    },
+    {
+      "name": "QuantitativeFinance",
+      "kind": "topic",
+      "genres": [
+        "business",
+        "economics"
+      ],
+      "subgenres": [
+        "quantitative finance"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 5756,
+      "weeklyVisitors": 104,
+      "weeklyContributions": 4,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Members often recommend quant finance books"
+    },
+    {
+      "name": "RomanHistory",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient rome"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 15194,
+      "weeklyVisitors": 185,
+      "weeklyContributions": 3,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Includes book discussions"
+    },
+    {
+      "name": "bushido",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "samurai"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 3089,
+      "weeklyVisitors": 75,
+      "weeklyContributions": 2,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Samurai history and culture discussion"
+    },
+    {
+      "name": "BusinessBooks",
+      "kind": "topic",
+      "genres": [
+        "business",
+        "nonfiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 4266,
+      "weeklyVisitors": 603,
+      "weeklyContributions": 1,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Business book reviews and discussion"
+    },
+    {
+      "name": "ancientroma",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "ancient rome"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 9412,
+      "weeklyVisitors": 39,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Roman Empire community, members may recommend books"
+    },
+    {
+      "name": "celts",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "mythology"
+      ],
+      "subgenres": [
+        "celtic"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 3359,
+      "weeklyVisitors": 92,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Celtic history and myth"
+    },
+    {
+      "name": "History_Bookclub",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "nonfiction"
+      ],
+      "subgenres": [],
+      "authors": [],
+      "series": [],
+      "members": 2540,
+      "weeklyVisitors": 4,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; History book club"
+    },
+    {
+      "name": "TudorEngland",
+      "kind": "topic",
+      "genres": [
+        "history"
+      ],
+      "subgenres": [
+        "tudor",
+        "wars of the roses"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1422,
+      "weeklyVisitors": 9,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Tudor history; members may recommend books"
+    },
+    {
+      "name": "USHistoryBookClub",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "nonfiction"
+      ],
+      "subgenres": [
+        "american history"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 1978,
+      "weeklyVisitors": 71,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Nonfiction American history book club"
+    },
+    {
+      "name": "wwi",
+      "kind": "topic",
+      "genres": [
+        "history",
+        "military history"
+      ],
+      "subgenres": [
+        "ww1"
+      ],
+      "authors": [],
+      "series": [],
+      "members": 27959,
+      "weeklyVisitors": 1098,
+      "weeklyContributions": null,
+      "verifiedAt": "2026-12-06",
+      "notes": "quiet now; older threads still searchable; Large WW1 history community; members likely recommend books"
+    }
+  ]
+}

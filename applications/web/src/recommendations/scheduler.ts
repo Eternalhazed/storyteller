@@ -16,6 +16,7 @@ import { type UUID } from "@/uuid"
 import { getAiConfig } from "./ai"
 import { EvidenceBook, filterCandidates, seriesCandidates } from "./candidates"
 import { sqlTime as sqlTimeAt } from "./clock"
+import { refreshCommunities } from "./communities"
 import { toPickWork } from "./lookup"
 import { buildProfile, loadReaderData } from "./reader"
 import { recoverInterruptedRounds, startRound } from "./rounds"
@@ -128,7 +129,10 @@ export async function checkNewInSeries(
   return added.length
 }
 
-/** One pass: due finish windows, weekly rounds and the daily series check. */
+/**
+ * One pass: due finish windows, weekly rounds, the daily series check and
+ * a few of the Reddit communities due their monthly activity check.
+ */
 export async function tick(now = new Date()): Promise<void> {
   const ai = await getAiConfig()
   if (!ai) return
@@ -173,6 +177,20 @@ export async function tick(now = new Date()): Promise<void> {
     } catch (error) {
       logger.warn({
         msg: "Recommendation scheduling failed for a reader",
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  if (ai.redditKey) {
+    try {
+      const credits = await refreshCommunities(ai.redditKey)
+      if (credits) {
+        logger.info({ msg: "Checked Reddit communities' activity", credits })
+      }
+    } catch (error) {
+      logger.warn({
+        msg: "Reddit community check failed",
         error: error instanceof Error ? error.message : String(error),
       })
     }

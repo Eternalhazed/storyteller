@@ -9,6 +9,8 @@ export const cacheTtl = {
   series: DAY,
   /** Reddit threads readers answered; public data only. */
   reddit: 7 * DAY,
+  /** Reddit communities found for a genre, and each listed one's activity. */
+  communities: 30 * DAY,
 }
 
 // Stay below SQLite's parameter limit, including the three binds per write.
@@ -16,13 +18,16 @@ const SQL_BATCH = 250
 
 type CacheValue<T> = { data: T | null }
 
-export async function cachedMany<T>(
+/**
+ * What the cache holds for `ids` within `ttl`, and the ids to load again:
+ * never cached, expired, or remembered as missing for over a day.
+ */
+export async function readCached<T>(
   ids: string[],
   prefix: string,
   ttl: number,
-  load: (missing: string[]) => Promise<Map<string, T>>,
-): Promise<Map<string, T>> {
-  const result = new Map<string, T>()
+): Promise<{ found: Map<string, T>; missing: string[] }> {
+  const found = new Map<string, T>()
   const missing: string[] = []
   const unique = [...new Set(ids)]
   const now = Date.now()
@@ -47,24 +52,26 @@ export async function cachedMany<T>(
         continue
       }
       const { data } = row.value as CacheValue<T>
-      if (data !== null) result.set(id, data)
+      if (data !== null) found.set(id, data)
       else if (row.fetchedAt <= now - DAY) missing.push(id)
     }
   }
+  return { found, missing }
+}
 
-  if (!missing.length) return result
-  const loaded = await load(missing)
+/** Remember `loaded` for `ids`; an id it lacks is remembered as missing. */
+export async function storeCached<T>(
+  ids: string[],
+  prefix: string,
+  loaded: Map<string, T>,
+): Promise<void> {
   const fetchedAt = Date.now()
-  for (let offset = 0; offset < missing.length; offset += SQL_BATCH) {
-    const rows = missing.slice(offset, offset + SQL_BATCH).map((id) => {
-      const data = loaded.get(id) ?? null
-      if (data !== null) result.set(id, data)
-      return {
-        key: prefix + id,
-        value: JSON.stringify({ data }),
-        fetchedAt,
-      }
-    })
+  for (let offset = 0; offset < ids.length; offset += SQL_BATCH) {
+    const rows = ids.slice(offset, offset + SQL_BATCH).map((id) => ({
+      key: prefix + id,
+      value: JSON.stringify({ data: loaded.get(id) ?? null }),
+      fetchedAt,
+    }))
     await db
       .insertInto("catalogCache")
       .values(rows)
@@ -76,7 +83,23 @@ export async function cachedMany<T>(
       )
       .execute()
   }
-  return result
+}
+
+export async function cachedMany<T>(
+  ids: string[],
+  prefix: string,
+  ttl: number,
+  load: (missing: string[]) => Promise<Map<string, T>>,
+): Promise<Map<string, T>> {
+  const { found, missing } = await readCached<T>(ids, prefix, ttl)
+  if (!missing.length) return found
+  const loaded = await load(missing)
+  await storeCached(missing, prefix, loaded)
+  for (const id of missing) {
+    const data = loaded.get(id)
+    if (data !== undefined && data !== null) found.set(id, data)
+  }
+  return found
 }
 
 export async function cachedList<T>(

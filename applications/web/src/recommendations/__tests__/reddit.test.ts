@@ -41,14 +41,20 @@ describe("Reddit search words", () => {
 })
 
 describe("Reddit thread ranking", () => {
-  const post = (title: string, comments: number, score = 10): RedditPost => ({
-    id: title,
-    url: `https://www.reddit.com/r/books/comments/${title.length}/`,
-    subreddit: "books",
+  const post = (
+    title: string,
+    comments: number,
+    score = 10,
+    subreddit = "books",
+  ): RedditPost => ({
+    id: `${subreddit}:${title}`,
+    url: `https://www.reddit.com/r/${subreddit}/comments/${title.length}/`,
+    subreddit,
     title,
     score,
     comments,
   })
+  const GENERAL_ONLY = { niche: [], topics: [] }
 
   it("ranks titles that share the request's words first, keeps only plain requests besides, and drops the rest", () => {
     const ranked = bestThreads(
@@ -63,6 +69,7 @@ describe("Reddit thread ranking", () => {
       ],
       LONG,
       "Sharpe",
+      GENERAL_ONLY,
     )
     expect(ranked.map((each) => each.title)).toEqual([
       "Sharpe and Victorian soldiers",
@@ -77,7 +84,41 @@ describe("Reddit thread ranking", () => {
       [post("Big fantasy epics", 90), post("Hornblower read-alikes", 6)],
       "Napoleonic naval series",
       "Hornblower",
+      GENERAL_ONLY,
     )
     expect(ranked.map((each) => each.title)).toEqual(["Hornblower read-alikes"])
+  })
+
+  it("puts a niche community's thread ahead of a general one with more comments, and topic communities between", () => {
+    const ranked = bestThreads(
+      [
+        post("Books like Hornblower?", 400, 900, "books"),
+        post("Best WW1 novels like Hornblower?", 30, 40, "ww1"),
+        post("Hornblower read-alikes", 8, 12, "AubreyMaturinSeries"),
+      ],
+      "naval series like Hornblower",
+      "Hornblower",
+      { niche: ["AubreyMaturinSeries"], topics: ["ww1"] },
+    )
+    expect(ranked.map((each) => each.subreddit)).toEqual([
+      "AubreyMaturinSeries",
+      "ww1",
+      "books",
+    ])
+  })
+
+  it("reads a topic community's thread only when its title plainly asks for books", () => {
+    const ranked = bestThreads(
+      [
+        post("Hornblower's real battles, explained", 300, 900, "Napoleon"),
+        post("Any good Napoleonic novels like Hornblower?", 12, 30, "Napoleon"),
+      ],
+      "Napoleonic naval series",
+      "Hornblower",
+      { niche: [], topics: ["Napoleon"] },
+    )
+    expect(ranked.map((each) => each.title)).toEqual([
+      "Any good Napoleonic novels like Hornblower?",
+    ])
   })
 })

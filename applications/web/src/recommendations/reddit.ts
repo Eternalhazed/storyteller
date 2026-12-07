@@ -4,15 +4,10 @@ import { cacheTtl, cachedList, cachedMany } from "@/catalog/cache"
 import { normalizeText } from "@/catalog/normalize"
 
 /**
- * Book communities where readers answer specific requests ("series like
- * Sharpe"). The librarian may add one more per search.
+ * Book communities searched when the community directory lists no general
+ * ones.
  */
-export const DEFAULT_SUBREDDITS = [
-  "suggestmeabook",
-  "booksuggestions",
-  "HistoricalFiction",
-  "books",
-]
+export const FALLBACK_GENERAL = ["suggestmeabook", "booksuggestions"]
 /** A subreddit name as Reddit allows it. */
 export const SUBREDDIT_NAME = /^[A-Za-z0-9_]{2,21}$/
 /**
@@ -51,6 +46,10 @@ const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu
 /** A title that is plainly a request for books like something. */
 const CLEAR_REQUEST =
   /\b(like|similar to)\b|\bseries\b.*\brecommend|\brecommend\w*\b.*\bseries\b/i
+/** Together, a title that plainly asks for books ("Any good WW1 novels?"). */
+const BOOK_WORDS = /\b(books?|novels?|fiction|reads?|reading)\b/i
+const ASKING =
+  /\?|\b(recommend\w*|suggest\w*|looking for|any|best|like|similar)\b/i
 
 export type RedditPost = {
   id: string
@@ -93,9 +92,38 @@ const PostSchema = z.object({
   ),
 })
 
+const CommunitiesSchema = z.object({
+  pagesScraped: z.number().nullish(),
+  items: z.array(
+    z.object({
+      subreddit: z.string().nullish(),
+      title: z.string().nullish(),
+      descriptionText: z.string().nullish(),
+      nsfw: z.boolean().nullish(),
+    }),
+  ),
+})
+
+const DetailsSchema = z.object({
+  subreddit: z.string().nullish(),
+  nsfw: z.boolean().nullish(),
+  weeklyContributions: z.number().nullish(),
+  weeklyVisitors: z.number().nullish(),
+})
+
+/** FetchLayer answered with an error status. */
+export class RedditApiError extends Error {
+  constructor(
+    endpoint: string,
+    readonly status: number,
+  ) {
+    super(`Reddit ${endpoint} returned HTTP ${String(status)}`)
+  }
+}
+
 async function call(
   apiKey: string,
-  endpoint: "search" | "post",
+  endpoint: "search" | "post" | "search-communities" | "community-details",
   body: Record<string, unknown>,
 ): Promise<unknown> {
   const response = await fetch(`${API}/${endpoint}`, {
@@ -110,34 +138,49 @@ async function call(
   })
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined)
-    throw new Error(`Reddit ${endpoint} returned HTTP ${response.status}`)
+    throw new RedditApiError(endpoint, response.status)
   }
   return response.json()
 }
 
+/** Where one search looks. */
+export type SearchCommunities = {
+  /** General, genre, author and series communities, searched as asked. */
+  subreddits: string[]
+  /**
+   * Topic communities that are not about books, searched for posts that
+   * mention books.
+   */
+  topics: string[]
+}
+
 /**
- * Posts matching `query` in `subreddits`, cached for a week. `credits` is
- * what this call cost: none when it came from the cache.
+ * Posts matching `query` in the communities, cached for a week. `credits`
+ * is what this call cost: none when it came from the cache.
  */
 export async function searchThreads(
   apiKey: string,
   query: string,
-  subreddits: string[],
+  where: SearchCommunities,
 ): Promise<{ posts: RedditPost[]; credits: number }> {
-  const communities = [...subreddits].sort((a, b) =>
-    a.toLowerCase().localeCompare(b.toLowerCase()),
-  )
+  // Reddit's own search operators reach several communities in one page.
+  const any = (names: string[]) =>
+    [...names]
+      .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+      .map((name) => `subreddit:${name}`)
+      .join(" OR ")
+  const filter = where.topics.length
+    ? `((${any(where.subreddits)}) OR (books AND (${any(where.topics)})))`
+    : `(${any(where.subreddits)})`
   let credits = 0
   const posts = await cachedList(
-    `${communities.join("+").toLowerCase()}:${normalizeText(query)}`,
+    `${filter.toLowerCase()}:${normalizeText(query)}`,
     "reddit-search:",
     cacheTtl.reddit,
     async () => {
-      // Reddit's own search operators reach several communities in one page.
-      const filter = communities.map((name) => `subreddit:${name}`).join(" OR ")
       const { pagesScraped, items } = SearchSchema.parse(
         await call(apiKey, "search", {
-          query: `${query} (${filter})`,
+          query: `${query} ${filter}`,
           sort: "relevance",
           time: "all",
           limit: 25,
@@ -167,6 +210,76 @@ export async function searchThreads(
     },
   )
   return { posts, credits }
+}
+
+export type FoundCommunity = {
+  name: string
+  title: string
+  description: string
+  nsfw: boolean
+}
+
+/** Communities Reddit finds for `query`: one page, one credit. */
+export async function searchCommunities(
+  apiKey: string,
+  query: string,
+): Promise<{ communities: FoundCommunity[]; credits: number }> {
+  const { pagesScraped, items } = CommunitiesSchema.parse(
+    await call(apiKey, "search-communities", { query, limit: 10, pages: 1 }),
+  )
+  return {
+    communities: items.flatMap((item) =>
+      item.subreddit
+        ? [
+            {
+              name: item.subreddit,
+              title: item.title ?? "",
+              description: item.descriptionText ?? "",
+              nsfw: item.nsfw ?? false,
+            },
+          ]
+        : [],
+    ),
+    credits: Math.max(1, pagesScraped ?? 1),
+  }
+}
+
+export type CommunityDetails =
+  | {
+      state: "found"
+      name: string
+      nsfw: boolean
+      weeklyContributions: number | null
+      weeklyVisitors: number | null
+    }
+  /** Gone or banned (404), or private or quarantined (403); both free. */
+  | { state: "missing" | "private" }
+
+/** One community's activity; a found one costs a credit. */
+export async function communityDetails(
+  apiKey: string,
+  name: string,
+): Promise<CommunityDetails> {
+  try {
+    const details = DetailsSchema.parse(
+      await call(apiKey, "community-details", { subreddit: name }),
+    )
+    return {
+      state: "found",
+      name: details.subreddit ?? name,
+      nsfw: details.nsfw ?? false,
+      weeklyContributions: details.weeklyContributions ?? null,
+      weeklyVisitors: details.weeklyVisitors ?? null,
+    }
+  } catch (error) {
+    if (error instanceof RedditApiError && error.status === 404) {
+      return { state: "missing" }
+    }
+    if (error instanceof RedditApiError && error.status === 403) {
+      return { state: "private" }
+    }
+    throw error
+  }
 }
 
 /** A word as titles and queries are compared: lower case, no plural. */
@@ -239,33 +352,56 @@ export function retryQuery(query: string, named: string | null): string {
 
 /**
  * The threads worth reading, best first. A thread whose title shares a
- * word with the request or the book it names comes first, the more words
- * the better; one that shares none is kept only when its title is plainly
- * a request ("similar to", "like", "series recommendations"). Then many
- * comments and a high score.
+ * word with the request or the book it names comes first; one that shares
+ * none is kept only when its title is plainly a request ("similar to",
+ * "like", "series recommendations"). Among those, a genre, author or series
+ * community (`niche`) beats a topic community, which beats a general one,
+ * then more shared words, then many comments and a high score. A topic
+ * community's thread is read only when its title plainly asks for books.
  */
 export function bestThreads(
   posts: RedditPost[],
   query: string,
   named: string | null,
+  communities: { niche: string[]; topics: string[] },
 ): RedditPost[] {
   const terms = new Set(
     contentWords(`${query} ${named ?? ""}`)
       .filter((word) => !WEAK.has(word.toLowerCase()))
       .map(termOf),
   )
+  const niche = new Set(communities.niche.map((name) => name.toLowerCase()))
+  const topics = new Set(communities.topics.map((name) => name.toLowerCase()))
   const ranked = posts.flatMap((post) => {
     if (post.comments < MIN_COMMENTS) return []
+    const community = post.subreddit.toLowerCase()
+    const topic = topics.has(community)
+    if (topic && !(BOOK_WORDS.test(post.title) && ASKING.test(post.title))) {
+      return []
+    }
     const overlap = contentWords(post.title).filter((word) =>
       terms.has(termOf(word)),
     ).length
     if (!overlap && !CLEAR_REQUEST.test(post.title)) return []
-    const weight =
-      2 * Math.log1p(post.comments) + Math.log1p(Math.max(post.score, 0))
-    return [{ post, overlap, weight }]
+    return [
+      {
+        post,
+        relevant: overlap ? 1 : 0,
+        tier: niche.has(community) ? 2 : topic ? 1 : 0,
+        overlap,
+        weight:
+          2 * Math.log1p(post.comments) + Math.log1p(Math.max(post.score, 0)),
+      },
+    ]
   })
   return ranked
-    .sort((a, b) => b.overlap - a.overlap || b.weight - a.weight)
+    .sort(
+      (a, b) =>
+        b.relevant - a.relevant ||
+        b.tier - a.tier ||
+        b.overlap - a.overlap ||
+        b.weight - a.weight,
+    )
     .map(({ post }) => post)
 }
 
