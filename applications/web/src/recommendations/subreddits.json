@@ -3,9 +3,7 @@
     {
       "name": "suggestmeabook",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -18,9 +16,7 @@
     {
       "name": "books",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -33,9 +29,7 @@
     {
       "name": "BookDiscussions",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -48,9 +42,7 @@
     {
       "name": "Recommend_A_Book",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -63,9 +55,7 @@
     {
       "name": "BooksThatFeelLikeThis",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -78,13 +68,8 @@
     {
       "name": "Booktokreddit",
       "kind": "general",
-      "genres": [
-        "general",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
+      "genres": ["general", "romance"],
+      "subgenres": ["romantasy"],
       "authors": [],
       "series": [],
       "members": 132309,
@@ -96,9 +81,7 @@
     {
       "name": "booksuggestions",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -111,9 +94,7 @@
     {
       "name": "Indianbooks",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -126,10 +107,7 @@
     {
       "name": "audiobooks",
       "kind": "general",
-      "genres": [
-        "audiobooks",
-        "general"
-      ],
+      "genres": ["audiobooks", "general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -142,9 +120,7 @@
     {
       "name": "audible",
       "kind": "general",
-      "genres": [
-        "audiobooks"
-      ],
+      "genres": ["audiobooks"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -157,9 +133,7 @@
     {
       "name": "PHBookClub",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -172,9 +146,7 @@
     {
       "name": "buecher",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -187,9 +159,7 @@
     {
       "name": "bookdiscussion",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -202,10 +172,7 @@
     {
       "name": "RSbookclub",
       "kind": "general",
-      "genres": [
-        "general",
-        "literary fiction"
-      ],
+      "genres": ["general", "literary fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -218,9 +185,7 @@
     {
       "name": "bookclub",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -233,9 +198,7 @@
     {
       "name": "ReadingSuggestions",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -248,9 +211,7 @@
     {
       "name": "nonfictionbooks",
       "kind": "general",
-      "genres": [
-        "nonfiction"
-      ],
+      "genres": ["nonfiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -263,9 +224,7 @@
     {
       "name": "nonfictionbookclub",
       "kind": "general",
-      "genres": [
-        "nonfiction"
-      ],
+      "genres": ["nonfiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -278,9 +237,7 @@
     {
       "name": "IReadABookAndAdoredIt",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -293,11 +250,7 @@
     {
       "name": "TrueLit",
       "kind": "general",
-      "genres": [
-        "classics",
-        "general",
-        "literary fiction"
-      ],
+      "genres": ["classics", "general", "literary fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -310,9 +263,7 @@
     {
       "name": "IamCurrentlyreading",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -325,9 +276,7 @@
     {
       "name": "KindleUnlimited",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -340,9 +289,7 @@
     {
       "name": "BlackReaders",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -355,10 +302,7 @@
     {
       "name": "InfoNovels",
       "kind": "general",
-      "genres": [
-        "general",
-        "romance"
-      ],
+      "genres": ["general", "romance"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -371,9 +315,7 @@
     {
       "name": "BookRecommendations",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -386,9 +328,7 @@
     {
       "name": "BlackGirlBookClub",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -401,9 +341,7 @@
     {
       "name": "AudibleUK",
       "kind": "general",
-      "genres": [
-        "audiobooks"
-      ],
+      "genres": ["audiobooks"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -416,9 +354,7 @@
     {
       "name": "PieceOfShitBookClub",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -431,9 +367,7 @@
     {
       "name": "AudibleBookClub",
       "kind": "general",
-      "genres": [
-        "audiobooks"
-      ],
+      "genres": ["audiobooks"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -446,9 +380,7 @@
     {
       "name": "rvaBookClub",
       "kind": "general",
-      "genres": [
-        "general"
-      ],
+      "genres": ["general"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -461,9 +393,7 @@
     {
       "name": "AudibleAudiobooks",
       "kind": "general",
-      "genres": [
-        "audiobooks"
-      ],
+      "genres": ["audiobooks"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -476,10 +406,7 @@
     {
       "name": "GaybroReads",
       "kind": "general",
-      "genres": [
-        "general",
-        "lgbtq"
-      ],
+      "genres": ["general", "lgbtq"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -492,13 +419,8 @@
     {
       "name": "Fantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["epic fantasy"],
       "authors": [],
       "series": [],
       "members": 3968806,
@@ -510,10 +432,7 @@
     {
       "name": "classicliterature",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "literary fiction"
-      ],
+      "genres": ["classics", "literary fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -526,14 +445,8 @@
     {
       "name": "litrpg",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg",
-        "progression fantasy"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["litrpg", "progression fantasy"],
       "authors": [],
       "series": [],
       "members": 165456,
@@ -545,13 +458,8 @@
     {
       "name": "Romantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy"],
       "authors": [],
       "series": [],
       "members": 112077,
@@ -563,13 +471,8 @@
     {
       "name": "RomanceBooks",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
-      "subgenres": [
-        "historical romance",
-        "romantasy"
-      ],
+      "genres": ["romance"],
+      "subgenres": ["historical romance", "romantasy"],
       "authors": [],
       "series": [],
       "members": 549583,
@@ -581,12 +484,8 @@
     {
       "name": "fantasybooks",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
       "authors": [],
       "series": [],
       "members": 108140,
@@ -598,13 +497,8 @@
     {
       "name": "horrorlit",
       "kind": "genre",
-      "genres": [
-        "horror"
-      ],
-      "subgenres": [
-        "cosmic horror",
-        "gothic"
-      ],
+      "genres": ["horror"],
+      "subgenres": ["cosmic horror", "gothic"],
       "authors": [],
       "series": [],
       "members": 643206,
@@ -616,9 +510,7 @@
     {
       "name": "scifi",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
+      "genres": ["science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -631,13 +523,8 @@
     {
       "name": "fantasyromance",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy"],
       "authors": [],
       "series": [],
       "members": 312319,
@@ -649,14 +536,8 @@
     {
       "name": "ProgressionFantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "cultivation",
-        "litrpg",
-        "progression fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["cultivation", "litrpg", "progression fantasy"],
       "authors": [],
       "series": [],
       "members": 128566,
@@ -668,10 +549,7 @@
     {
       "name": "MM_RomanceBooks",
       "kind": "genre",
-      "genres": [
-        "lgbtq",
-        "romance"
-      ],
+      "genres": ["lgbtq", "romance"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -684,13 +562,8 @@
     {
       "name": "weirdgirlliterature",
       "kind": "genre",
-      "genres": [
-        "horror",
-        "literary fiction"
-      ],
-      "subgenres": [
-        "gothic"
-      ],
+      "genres": ["horror", "literary fiction"],
+      "subgenres": ["gothic"],
       "authors": [],
       "series": [],
       "members": 110925,
@@ -702,13 +575,8 @@
     {
       "name": "DarkFantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "dark fantasy",
-        "grimdark"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["dark fantasy", "grimdark"],
       "authors": [],
       "series": [],
       "members": 81722,
@@ -720,10 +588,7 @@
     {
       "name": "fairyloot",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "young adult"
-      ],
+      "genres": ["fantasy", "young adult"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -736,9 +601,7 @@
     {
       "name": "sciencefiction",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
+      "genres": ["science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -751,12 +614,8 @@
     {
       "name": "DarkRomance",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
-      "subgenres": [
-        "dark romance"
-      ],
+      "genres": ["romance"],
+      "subgenres": ["dark romance"],
       "authors": [],
       "series": [],
       "members": 142873,
@@ -768,9 +627,7 @@
     {
       "name": "TeenReader",
       "kind": "genre",
-      "genres": [
-        "young adult"
-      ],
+      "genres": ["young adult"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -783,12 +640,8 @@
     {
       "name": "Cyberpunk",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "cyberpunk"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["cyberpunk"],
       "authors": [],
       "series": [],
       "members": 950641,
@@ -800,13 +653,8 @@
     {
       "name": "HistoricalRomance",
       "kind": "genre",
-      "genres": [
-        "historical fiction",
-        "romance"
-      ],
-      "subgenres": [
-        "historical romance"
-      ],
+      "genres": ["historical fiction", "romance"],
+      "subgenres": ["historical romance"],
       "authors": [],
       "series": [],
       "members": 73287,
@@ -818,13 +666,8 @@
     {
       "name": "thrillerbooks",
       "kind": "genre",
-      "genres": [
-        "mystery",
-        "thriller"
-      ],
-      "subgenres": [
-        "suspense"
-      ],
+      "genres": ["mystery", "thriller"],
+      "subgenres": ["suspense"],
       "authors": [],
       "series": [],
       "members": 107023,
@@ -836,10 +679,7 @@
     {
       "name": "LesbianBookClub",
       "kind": "genre",
-      "genres": [
-        "lgbtq",
-        "romance"
-      ],
+      "genres": ["lgbtq", "romance"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -852,15 +692,8 @@
     {
       "name": "printSF",
       "kind": "genre",
-      "genres": [
-        "alternate history",
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "hard sf",
-        "space opera"
-      ],
+      "genres": ["alternate history", "fantasy", "science fiction"],
+      "subgenres": ["hard sf", "space opera"],
       "authors": [],
       "series": [],
       "members": 367019,
@@ -872,9 +705,7 @@
     {
       "name": "Poetry",
       "kind": "genre",
-      "genres": [
-        "poetry"
-      ],
+      "genres": ["poetry"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -887,9 +718,7 @@
     {
       "name": "Westerns",
       "kind": "genre",
-      "genres": [
-        "western"
-      ],
+      "genres": ["western"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -902,9 +731,7 @@
     {
       "name": "AlternateHistory",
       "kind": "genre",
-      "genres": [
-        "alternate history"
-      ],
+      "genres": ["alternate history"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -917,9 +744,7 @@
     {
       "name": "YAlit",
       "kind": "genre",
-      "genres": [
-        "young adult"
-      ],
+      "genres": ["young adult"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -932,9 +757,7 @@
     {
       "name": "childrensbooks",
       "kind": "genre",
-      "genres": [
-        "children"
-      ],
+      "genres": ["children"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -947,9 +770,7 @@
     {
       "name": "LGBTBooks",
       "kind": "genre",
-      "genres": [
-        "lgbtq"
-      ],
+      "genres": ["lgbtq"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -962,11 +783,7 @@
     {
       "name": "literature",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "literary fiction",
-        "poetry"
-      ],
+      "genres": ["classics", "literary fiction", "poetry"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -979,14 +796,8 @@
     {
       "name": "haremfantasynovels",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "harem",
-        "litrpg",
-        "progression fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["harem", "litrpg", "progression fantasy"],
       "authors": [],
       "series": [],
       "members": 33836,
@@ -998,12 +809,8 @@
     {
       "name": "graphicnovels",
       "kind": "genre",
-      "genres": [
-        "general"
-      ],
-      "subgenres": [
-        "graphic novels"
-      ],
+      "genres": ["general"],
+      "subgenres": ["graphic novels"],
       "authors": [],
       "series": [],
       "members": 389285,
@@ -1015,13 +822,8 @@
     {
       "name": "ExtremeHorrorLit",
       "kind": "genre",
-      "genres": [
-        "horror"
-      ],
-      "subgenres": [
-        "extreme horror",
-        "splatterpunk"
-      ],
+      "genres": ["horror"],
+      "subgenres": ["extreme horror", "splatterpunk"],
       "authors": [],
       "series": [],
       "members": 104933,
@@ -1033,12 +835,8 @@
     {
       "name": "solarpunk",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "solarpunk"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["solarpunk"],
       "authors": [],
       "series": [],
       "members": 213397,
@@ -1050,10 +848,7 @@
     {
       "name": "HistoryBooks",
       "kind": "genre",
-      "genres": [
-        "history",
-        "nonfiction"
-      ],
+      "genres": ["history", "nonfiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1066,12 +861,8 @@
     {
       "name": "HardSciFi",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "hard sf"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["hard sf"],
       "authors": [],
       "series": [],
       "members": 15214,
@@ -1083,14 +874,8 @@
     {
       "name": "WeirdLit",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "horror",
-        "literary fiction"
-      ],
-      "subgenres": [
-        "weird fiction"
-      ],
+      "genres": ["fantasy", "horror", "literary fiction"],
+      "subgenres": ["weird fiction"],
       "authors": [],
       "series": [],
       "members": 115018,
@@ -1102,9 +887,7 @@
     {
       "name": "scifibooks",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
+      "genres": ["science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1117,9 +900,7 @@
     {
       "name": "romanceunfiltered",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
+      "genres": ["romance"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1132,9 +913,7 @@
     {
       "name": "ScienceFictionBooks",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
+      "genres": ["science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1147,12 +926,8 @@
     {
       "name": "SpicyRomanceBooks",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
-      "subgenres": [
-        "spicy romance"
-      ],
+      "genres": ["romance"],
+      "subgenres": ["spicy romance"],
       "authors": [],
       "series": [],
       "members": 47133,
@@ -1164,12 +939,8 @@
     {
       "name": "CozyFantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "cozy fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["cozy fantasy"],
       "authors": [],
       "series": [],
       "members": 83155,
@@ -1181,9 +952,7 @@
     {
       "name": "HistoricalFiction",
       "kind": "genre",
-      "genres": [
-        "historical fiction"
-      ],
+      "genres": ["historical fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1196,9 +965,7 @@
     {
       "name": "Romance_for_men",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
+      "genres": ["romance"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1211,13 +978,8 @@
     {
       "name": "ScienceFictionRomance",
       "kind": "genre",
-      "genres": [
-        "romance",
-        "science fiction"
-      ],
-      "subgenres": [
-        "science fiction romance"
-      ],
+      "genres": ["romance", "science fiction"],
+      "subgenres": ["science fiction romance"],
       "authors": [],
       "series": [],
       "members": 24778,
@@ -1229,16 +991,9 @@
     {
       "name": "cosmichorror",
       "kind": "genre",
-      "genres": [
-        "horror"
-      ],
-      "subgenres": [
-        "cosmic horror",
-        "gothic"
-      ],
-      "authors": [
-        "h.p. lovecraft"
-      ],
+      "genres": ["horror"],
+      "subgenres": ["cosmic horror", "gothic"],
+      "authors": ["h.p. lovecraft"],
       "series": [],
       "members": 120004,
       "weeklyVisitors": 11053,
@@ -1249,10 +1004,7 @@
     {
       "name": "mysterybooks",
       "kind": "genre",
-      "genres": [
-        "mystery",
-        "thriller"
-      ],
+      "genres": ["mystery", "thriller"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1265,12 +1017,8 @@
     {
       "name": "dystopianbooks",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "dystopian"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["dystopian"],
       "authors": [],
       "series": [],
       "members": 16934,
@@ -1282,9 +1030,7 @@
     {
       "name": "ClassicBookClub",
       "kind": "genre",
-      "genres": [
-        "classics"
-      ],
+      "genres": ["classics"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1297,12 +1043,8 @@
     {
       "name": "Fantasy_Bookclub",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
       "authors": [],
       "series": [],
       "members": 25397,
@@ -1314,12 +1056,8 @@
     {
       "name": "CozyMystery",
       "kind": "genre",
-      "genres": [
-        "mystery"
-      ],
-      "subgenres": [
-        "cozy mystery"
-      ],
+      "genres": ["mystery"],
+      "subgenres": ["cozy mystery"],
       "authors": [],
       "series": [],
       "members": 21560,
@@ -1331,10 +1069,7 @@
     {
       "name": "SciFiFantasyBooks",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
+      "genres": ["fantasy", "science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1347,12 +1082,8 @@
     {
       "name": "SwordandSorcery",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "sword and sorcery"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["sword and sorcery"],
       "authors": [],
       "series": [],
       "members": 64090,
@@ -1364,12 +1095,8 @@
     {
       "name": "urbanfantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "urban fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["urban fantasy"],
       "authors": [],
       "series": [],
       "members": 25313,
@@ -1381,19 +1108,10 @@
     {
       "name": "gamebooks",
       "kind": "genre",
-      "genres": [
-        "adventure",
-        "fantasy"
-      ],
-      "subgenres": [
-        "gamebooks",
-        "interactive fiction"
-      ],
+      "genres": ["adventure", "fantasy"],
+      "subgenres": ["gamebooks", "interactive fiction"],
       "authors": [],
-      "series": [
-        "fighting fantasy",
-        "lone wolf"
-      ],
+      "series": ["fighting fantasy", "lone wolf"],
       "members": 15855,
       "weeklyVisitors": 3687,
       "weeklyContributions": 188,
@@ -1403,10 +1121,7 @@
     {
       "name": "englishliterature",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "literary fiction"
-      ],
+      "genres": ["classics", "literary fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1419,13 +1134,8 @@
     {
       "name": "sapphicbooks",
       "kind": "genre",
-      "genres": [
-        "lgbtq",
-        "romance"
-      ],
-      "subgenres": [
-        "sapphic"
-      ],
+      "genres": ["lgbtq", "romance"],
+      "subgenres": ["sapphic"],
       "authors": [],
       "series": [],
       "members": 28114,
@@ -1437,13 +1147,8 @@
     {
       "name": "RussianLiterature",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "literary fiction"
-      ],
-      "subgenres": [
-        "russian literature"
-      ],
+      "genres": ["classics", "literary fiction"],
+      "subgenres": ["russian literature"],
       "authors": [],
       "series": [],
       "members": 48386,
@@ -1455,10 +1160,7 @@
     {
       "name": "wlwbooks",
       "kind": "genre",
-      "genres": [
-        "lgbtq",
-        "romance"
-      ],
+      "genres": ["lgbtq", "romance"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1471,12 +1173,8 @@
     {
       "name": "DarkRomanceClub",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
-      "subgenres": [
-        "dark romance"
-      ],
+      "genres": ["romance"],
+      "subgenres": ["dark romance"],
       "authors": [],
       "series": [],
       "members": 2714,
@@ -1488,12 +1186,8 @@
     {
       "name": "postapocalyptic",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "post-apocalyptic"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["post-apocalyptic"],
       "authors": [],
       "series": [],
       "members": 36847,
@@ -1505,12 +1199,8 @@
     {
       "name": "ClassicWesterns",
       "kind": "genre",
-      "genres": [
-        "western"
-      ],
-      "subgenres": [
-        "dime novels"
-      ],
+      "genres": ["western"],
+      "subgenres": ["dime novels"],
       "authors": [],
       "series": [],
       "members": 5126,
@@ -1522,14 +1212,8 @@
     {
       "name": "GrimDarkEpicFantasy",
       "kind": "genre",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "dark fantasy",
-        "epic fantasy",
-        "grimdark"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["dark fantasy", "epic fantasy", "grimdark"],
       "authors": [],
       "series": [],
       "members": 8942,
@@ -1541,13 +1225,8 @@
     {
       "name": "GothicLiterature",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "horror"
-      ],
-      "subgenres": [
-        "gothic"
-      ],
+      "genres": ["classics", "horror"],
+      "subgenres": ["gothic"],
       "authors": [],
       "series": [],
       "members": 24032,
@@ -1559,14 +1238,8 @@
     {
       "name": "monsterromance",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "monster romance",
-        "paranormal romance"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["monster romance", "paranormal romance"],
       "authors": [],
       "series": [],
       "members": 2518,
@@ -1578,16 +1251,8 @@
     {
       "name": "Haremlit",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "cultivation",
-        "harem",
-        "litrpg",
-        "progression fantasy"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["cultivation", "harem", "litrpg", "progression fantasy"],
       "authors": [],
       "series": [],
       "members": 6680,
@@ -1599,9 +1264,7 @@
     {
       "name": "gaybrosbookclub",
       "kind": "genre",
-      "genres": [
-        "lgbtq"
-      ],
+      "genres": ["lgbtq"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1614,9 +1277,7 @@
     {
       "name": "althistory",
       "kind": "genre",
-      "genres": [
-        "alternate history"
-      ],
+      "genres": ["alternate history"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1629,12 +1290,8 @@
     {
       "name": "paranormalromance",
       "kind": "genre",
-      "genres": [
-        "romance"
-      ],
-      "subgenres": [
-        "paranormal romance"
-      ],
+      "genres": ["romance"],
+      "subgenres": ["paranormal romance"],
       "authors": [],
       "series": [],
       "members": 21653,
@@ -1646,9 +1303,7 @@
     {
       "name": "readscifi",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
+      "genres": ["science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1661,15 +1316,8 @@
     {
       "name": "pulp",
       "kind": "genre",
-      "genres": [
-        "adventure",
-        "mystery",
-        "science fiction"
-      ],
-      "subgenres": [
-        "noir",
-        "pulp"
-      ],
+      "genres": ["adventure", "mystery", "science fiction"],
+      "subgenres": ["noir", "pulp"],
       "authors": [],
       "series": [],
       "members": 15300,
@@ -1681,15 +1329,8 @@
     {
       "name": "AYearOfMythology",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "mythology"
-      ],
-      "subgenres": [
-        "celtic",
-        "egyptian",
-        "greek mythology"
-      ],
+      "genres": ["classics", "mythology"],
+      "subgenres": ["celtic", "egyptian", "greek mythology"],
       "authors": [],
       "series": [],
       "members": 4448,
@@ -1701,12 +1342,8 @@
     {
       "name": "spaceopera",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
       "authors": [],
       "series": [],
       "members": 3097,
@@ -1718,12 +1355,8 @@
     {
       "name": "MiddleGrade",
       "kind": "genre",
-      "genres": [
-        "children"
-      ],
-      "subgenres": [
-        "middle grade"
-      ],
+      "genres": ["children"],
+      "subgenres": ["middle grade"],
       "authors": [],
       "series": [],
       "members": 2464,
@@ -1735,9 +1368,7 @@
     {
       "name": "scifi_bookclub",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
+      "genres": ["science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1750,12 +1381,8 @@
     {
       "name": "CozyMurders",
       "kind": "genre",
-      "genres": [
-        "mystery"
-      ],
-      "subgenres": [
-        "cozy mystery"
-      ],
+      "genres": ["mystery"],
+      "subgenres": ["cozy mystery"],
       "authors": [],
       "series": [],
       "members": 1663,
@@ -1767,11 +1394,7 @@
     {
       "name": "ChristiansReadFantasy",
       "kind": "genre",
-      "genres": [
-        "christian",
-        "fantasy",
-        "science fiction"
-      ],
+      "genres": ["christian", "fantasy", "science fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1784,14 +1407,8 @@
     {
       "name": "GameLit",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg",
-        "progression fantasy"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["litrpg", "progression fantasy"],
       "authors": [],
       "series": [],
       "members": 3593,
@@ -1803,10 +1420,7 @@
     {
       "name": "TrueCrimeBooks",
       "kind": "genre",
-      "genres": [
-        "nonfiction",
-        "true crime"
-      ],
+      "genres": ["nonfiction", "true crime"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1819,9 +1433,7 @@
     {
       "name": "horrorbookclub",
       "kind": "genre",
-      "genres": [
-        "horror"
-      ],
+      "genres": ["horror"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1834,12 +1446,8 @@
     {
       "name": "SciFiLitRPG",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["litrpg"],
       "authors": [],
       "series": [],
       "members": 1950,
@@ -1851,9 +1459,7 @@
     {
       "name": "litfiction",
       "kind": "genre",
-      "genres": [
-        "literary fiction"
-      ],
+      "genres": ["literary fiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1866,12 +1472,8 @@
     {
       "name": "CoreCyberpunk",
       "kind": "genre",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "cyberpunk"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["cyberpunk"],
       "authors": [],
       "series": [],
       "members": 19002,
@@ -1883,9 +1485,7 @@
     {
       "name": "YABooks",
       "kind": "genre",
-      "genres": [
-        "young adult"
-      ],
+      "genres": ["young adult"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1898,9 +1498,7 @@
     {
       "name": "youngadultbooks",
       "kind": "genre",
-      "genres": [
-        "young adult"
-      ],
+      "genres": ["young adult"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1913,9 +1511,7 @@
     {
       "name": "mysteryfiction",
       "kind": "genre",
-      "genres": [
-        "mystery"
-      ],
+      "genres": ["mystery"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1928,13 +1524,8 @@
     {
       "name": "wuxia",
       "kind": "genre",
-      "genres": [
-        "adventure",
-        "fantasy"
-      ],
-      "subgenres": [
-        "wuxia"
-      ],
+      "genres": ["adventure", "fantasy"],
+      "subgenres": ["wuxia"],
       "authors": [],
       "series": [],
       "members": 1333,
@@ -1946,10 +1537,7 @@
     {
       "name": "ClassicsBookClub",
       "kind": "genre",
-      "genres": [
-        "classics",
-        "philosophy"
-      ],
+      "genres": ["classics", "philosophy"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1962,10 +1550,7 @@
     {
       "name": "crimefiction",
       "kind": "genre",
-      "genres": [
-        "mystery",
-        "thriller"
-      ],
+      "genres": ["mystery", "thriller"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -1978,13 +1563,8 @@
     {
       "name": "litrpgbooks",
       "kind": "genre",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["litrpg"],
       "authors": [],
       "series": [],
       "members": 2269,
@@ -1996,9 +1576,7 @@
     {
       "name": "ThrillerNovels",
       "kind": "genre",
-      "genres": [
-        "thriller"
-      ],
+      "genres": ["thriller"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -2011,10 +1589,7 @@
     {
       "name": "travelwriting",
       "kind": "genre",
-      "genres": [
-        "nonfiction",
-        "travel"
-      ],
+      "genres": ["nonfiction", "travel"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -2027,10 +1602,7 @@
     {
       "name": "TrueCrimeBookClub",
       "kind": "genre",
-      "genres": [
-        "nonfiction",
-        "true crime"
-      ],
+      "genres": ["nonfiction", "true crime"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -2043,19 +1615,10 @@
     {
       "name": "DungeonCrawlerCarl",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg"
-      ],
-      "authors": [
-        "matt dinniman"
-      ],
-      "series": [
-        "dungeon crawler carl"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["litrpg"],
+      "authors": ["matt dinniman"],
+      "series": ["dungeon crawler carl"],
       "members": 322496,
       "weeklyVisitors": 418241,
       "weeklyContributions": 18269,
@@ -2065,19 +1628,10 @@
     {
       "name": "lotr",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "j.r.r. tolkien"
-      ],
-      "series": [
-        "lord of the rings",
-        "the hobbit"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["j.r.r. tolkien"],
+      "series": ["lord of the rings", "the hobbit"],
       "members": 1366320,
       "weeklyVisitors": 842558,
       "weeklyContributions": 15740,
@@ -2087,18 +1641,10 @@
     {
       "name": "40kLore",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "military sf",
-        "space opera"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["military sf", "space opera"],
       "authors": [],
-      "series": [
-        "horus heresy",
-        "warhammer 40,000"
-      ],
+      "series": ["horus heresy", "warhammer 40,000"],
       "members": 427323,
       "weeklyVisitors": 255637,
       "weeklyContributions": 7919,
@@ -2108,19 +1654,10 @@
     {
       "name": "redrising",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "dystopian",
-        "space opera"
-      ],
-      "authors": [
-        "pierce brown"
-      ],
-      "series": [
-        "red rising"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["dystopian", "space opera"],
+      "authors": ["pierce brown"],
+      "series": ["red rising"],
       "members": 160347,
       "weeklyVisitors": 144103,
       "weeklyContributions": 5171,
@@ -2130,18 +1667,10 @@
     {
       "name": "lordoftherings",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "j.r.r. tolkien"
-      ],
-      "series": [
-        "lord of the rings"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["j.r.r. tolkien"],
+      "series": ["lord of the rings"],
       "members": 406867,
       "weeklyVisitors": 318235,
       "weeklyContributions": 4020,
@@ -2151,18 +1680,10 @@
     {
       "name": "dune",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
-      "authors": [
-        "frank herbert"
-      ],
-      "series": [
-        "dune"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
+      "authors": ["frank herbert"],
+      "series": ["dune"],
       "members": 674227,
       "weeklyVisitors": 280249,
       "weeklyContributions": 3848,
@@ -2172,20 +1693,10 @@
     {
       "name": "Blacklibrary",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "military sf",
-        "warhammer 40k"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["military sf", "warhammer 40k"],
       "authors": [],
-      "series": [
-        "horus heresy",
-        "warhammer 40k",
-        "warhammer age of sigmar"
-      ],
+      "series": ["horus heresy", "warhammer 40k", "warhammer age of sigmar"],
       "members": 42306,
       "weeklyVisitors": 34786,
       "weeklyContributions": 2838,
@@ -2195,18 +1706,10 @@
     {
       "name": "discworld",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "comic fantasy"
-      ],
-      "authors": [
-        "terry pratchett"
-      ],
-      "series": [
-        "discworld"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["comic fantasy"],
+      "authors": ["terry pratchett"],
+      "series": ["discworld"],
       "members": 139008,
       "weeklyVisitors": 54153,
       "weeklyContributions": 2238,
@@ -2216,19 +1719,10 @@
     {
       "name": "WoT",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "brandon sanderson",
-        "robert jordan"
-      ],
-      "series": [
-        "wheel of time"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["brandon sanderson", "robert jordan"],
+      "series": ["wheel of time"],
       "members": 165802,
       "weeklyVisitors": 55940,
       "weeklyContributions": 2225,
@@ -2238,17 +1732,10 @@
     {
       "name": "HarryPotterBooks",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "young adult"
-      ],
+      "genres": ["fantasy", "young adult"],
       "subgenres": [],
-      "authors": [
-        "j.k. rowling"
-      ],
-      "series": [
-        "harry potter"
-      ],
+      "authors": ["j.k. rowling"],
+      "series": ["harry potter"],
       "members": 166669,
       "weeklyVisitors": 86829,
       "weeklyContributions": 1577,
@@ -2258,18 +1745,10 @@
     {
       "name": "TheExpanse",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
-      "authors": [
-        "james s. a. corey"
-      ],
-      "series": [
-        "the expanse"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
+      "authors": ["james s. a. corey"],
+      "series": ["the expanse"],
       "members": 264034,
       "weeklyVisitors": 70789,
       "weeklyContributions": 1512,
@@ -2279,18 +1758,10 @@
     {
       "name": "Cosmere",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "brandon sanderson"
-      ],
-      "series": [
-        "cosmere"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["brandon sanderson"],
+      "series": ["cosmere"],
       "members": 195496,
       "weeklyVisitors": 59750,
       "weeklyContributions": 1379,
@@ -2300,20 +1771,10 @@
     {
       "name": "TheDarkTower",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "horror"
-      ],
-      "subgenres": [
-        "dark fantasy",
-        "western"
-      ],
-      "authors": [
-        "stephen king"
-      ],
-      "series": [
-        "the dark tower"
-      ],
+      "genres": ["fantasy", "horror"],
+      "subgenres": ["dark fantasy", "western"],
+      "authors": ["stephen king"],
+      "series": ["the dark tower"],
       "members": 81103,
       "weeklyVisitors": 24206,
       "weeklyContributions": 1197,
@@ -2323,20 +1784,10 @@
     {
       "name": "Malazan",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy",
-        "grimdark"
-      ],
-      "authors": [
-        "ian c. esslemont",
-        "steven erikson"
-      ],
-      "series": [
-        "malazan book of the fallen"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy", "grimdark"],
+      "authors": ["ian c. esslemont", "steven erikson"],
+      "series": ["malazan book of the fallen"],
       "members": 77146,
       "weeklyVisitors": 36213,
       "weeklyContributions": 1107,
@@ -2346,18 +1797,10 @@
     {
       "name": "Stormlight_Archive",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "brandon sanderson"
-      ],
-      "series": [
-        "the stormlight archive"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["brandon sanderson"],
+      "series": ["the stormlight archive"],
       "members": 288039,
       "weeklyVisitors": 53552,
       "weeklyContributions": 852,
@@ -2367,19 +1810,10 @@
     {
       "name": "crescentcitysjm",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
-      "authors": [
-        "sarah j maas"
-      ],
-      "series": [
-        "crescent city"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy"],
+      "authors": ["sarah j maas"],
+      "series": ["crescent city"],
       "members": 68761,
       "weeklyVisitors": 38393,
       "weeklyContributions": 746,
@@ -2389,18 +1823,10 @@
     {
       "name": "KingkillerChronicle",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "patrick rothfuss"
-      ],
-      "series": [
-        "kingkiller chronicle"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["patrick rothfuss"],
+      "series": ["kingkiller chronicle"],
       "members": 164223,
       "weeklyVisitors": 30345,
       "weeklyContributions": 721,
@@ -2410,19 +1836,10 @@
     {
       "name": "RealmOfTheElderlings",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "megan lindholm",
-        "robin hobb"
-      ],
-      "series": [
-        "realm of the elderlings"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["megan lindholm", "robin hobb"],
+      "series": ["realm of the elderlings"],
       "members": 7246,
       "weeklyVisitors": 6980,
       "weeklyContributions": 620,
@@ -2432,17 +1849,10 @@
     {
       "name": "RegressorsTOC",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "cultivation",
-        "progression fantasy"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["cultivation", "progression fantasy"],
       "authors": [],
-      "series": [
-        "a regressor's tale of cultivation"
-      ],
+      "series": ["a regressor's tale of cultivation"],
       "members": 5192,
       "weeklyVisitors": 8270,
       "weeklyContributions": 595,
@@ -2452,16 +1862,10 @@
     {
       "name": "starwarsbooks",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
       "authors": [],
-      "series": [
-        "star wars"
-      ],
+      "series": ["star wars"],
       "members": 47054,
       "weeklyVisitors": 12489,
       "weeklyContributions": 592,
@@ -2471,18 +1875,10 @@
     {
       "name": "Dune_Universe",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
-      "authors": [
-        "frank herbert"
-      ],
-      "series": [
-        "dune"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
+      "authors": ["frank herbert"],
+      "series": ["dune"],
       "members": 2459,
       "weeklyVisitors": 4943,
       "weeklyContributions": 366,
@@ -2492,18 +1888,10 @@
     {
       "name": "TheSilmarillion",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "j.r.r. tolkien"
-      ],
-      "series": [
-        "middle-earth"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["j.r.r. tolkien"],
+      "series": ["middle-earth"],
       "members": 44135,
       "weeklyVisitors": 8903,
       "weeklyContributions": 340,
@@ -2513,19 +1901,10 @@
     {
       "name": "SherlockHolmes",
       "kind": "series",
-      "genres": [
-        "classics",
-        "mystery"
-      ],
-      "subgenres": [
-        "detective"
-      ],
-      "authors": [
-        "arthur conan doyle"
-      ],
-      "series": [
-        "sherlock holmes"
-      ],
+      "genres": ["classics", "mystery"],
+      "subgenres": ["detective"],
+      "authors": ["arthur conan doyle"],
+      "series": ["sherlock holmes"],
       "members": 27355,
       "weeklyVisitors": 15110,
       "weeklyContributions": 328,
@@ -2535,19 +1914,10 @@
     {
       "name": "throneofglassseries",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "young adult"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
-      "authors": [
-        "sarah j. maas"
-      ],
-      "series": [
-        "throne of glass"
-      ],
+      "genres": ["fantasy", "young adult"],
+      "subgenres": ["romantasy"],
+      "authors": ["sarah j. maas"],
+      "series": ["throne of glass"],
       "members": 112411,
       "weeklyVisitors": 47970,
       "weeklyContributions": 249,
@@ -2557,19 +1927,10 @@
     {
       "name": "wheeloftime",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "brandon sanderson",
-        "robert jordan"
-      ],
-      "series": [
-        "wheel of time"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["brandon sanderson", "robert jordan"],
+      "series": ["wheel of time"],
       "members": 83815,
       "weeklyVisitors": 17801,
       "weeklyContributions": 236,
@@ -2579,15 +1940,9 @@
     {
       "name": "TheSecretHistory",
       "kind": "series",
-      "genres": [
-        "literary fiction"
-      ],
-      "subgenres": [
-        "dark academia"
-      ],
-      "authors": [
-        "donna tartt"
-      ],
+      "genres": ["literary fiction"],
+      "subgenres": ["dark academia"],
+      "authors": ["donna tartt"],
       "series": [],
       "members": 22273,
       "weeklyVisitors": 12128,
@@ -2598,18 +1953,10 @@
     {
       "name": "TheDailyTrolloc",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "robert jordan"
-      ],
-      "series": [
-        "wheel of time"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["robert jordan"],
+      "series": ["wheel of time"],
       "members": 5070,
       "weeklyVisitors": 4821,
       "weeklyContributions": 175,
@@ -2619,18 +1966,10 @@
     {
       "name": "TheCaptivesWar",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
-      "authors": [
-        "james s. a. corey"
-      ],
-      "series": [
-        "the captive's war"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
+      "authors": ["james s. a. corey"],
+      "series": ["the captive's war"],
       "members": 12980,
       "weeklyVisitors": 4917,
       "weeklyContributions": 157,
@@ -2640,21 +1979,10 @@
     {
       "name": "AubreyMaturinSeries",
       "kind": "series",
-      "genres": [
-        "adventure",
-        "historical fiction"
-      ],
-      "subgenres": [
-        "age of sail",
-        "napoleonic",
-        "naval"
-      ],
-      "authors": [
-        "patrick o'brian"
-      ],
-      "series": [
-        "aubrey-maturin"
-      ],
+      "genres": ["adventure", "historical fiction"],
+      "subgenres": ["age of sail", "napoleonic", "naval"],
+      "authors": ["patrick o'brian"],
+      "series": ["aubrey-maturin"],
       "members": 11377,
       "weeklyVisitors": 5333,
       "weeklyContributions": 128,
@@ -2664,17 +1992,10 @@
     {
       "name": "trekbooks",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "media tie-in",
-        "space opera"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["media tie-in", "space opera"],
       "authors": [],
-      "series": [
-        "star trek"
-      ],
+      "series": ["star trek"],
       "members": 9981,
       "weeklyVisitors": 3282,
       "weeklyContributions": 94,
@@ -2684,19 +2005,10 @@
     {
       "name": "theblackcompany",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "grimdark",
-        "military"
-      ],
-      "authors": [
-        "glen cook"
-      ],
-      "series": [
-        "the black company"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["grimdark", "military"],
+      "authors": ["glen cook"],
+      "series": ["the black company"],
       "members": 9428,
       "weeklyVisitors": 2634,
       "weeklyContributions": 77,
@@ -2706,19 +2018,10 @@
     {
       "name": "exfor",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "military sf",
-        "space opera"
-      ],
-      "authors": [
-        "craig alanson"
-      ],
-      "series": [
-        "expeditionary force"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["military sf", "space opera"],
+      "authors": ["craig alanson"],
+      "series": ["expeditionary force"],
       "members": 14601,
       "weeklyVisitors": 2524,
       "weeklyContributions": 73,
@@ -2728,20 +2031,10 @@
     {
       "name": "ayearofwarandpeace",
       "kind": "series",
-      "genres": [
-        "classics",
-        "historical fiction",
-        "war fiction"
-      ],
-      "subgenres": [
-        "napoleonic"
-      ],
-      "authors": [
-        "leo tolstoy"
-      ],
-      "series": [
-        "war and peace"
-      ],
+      "genres": ["classics", "historical fiction", "war fiction"],
+      "subgenres": ["napoleonic"],
+      "authors": ["leo tolstoy"],
+      "series": ["war and peace"],
       "members": 11513,
       "weeklyVisitors": 1770,
       "weeklyContributions": 64,
@@ -2751,20 +2044,10 @@
     {
       "name": "temeraire",
       "kind": "series",
-      "genres": [
-        "alternate history",
-        "fantasy"
-      ],
-      "subgenres": [
-        "dragons",
-        "napoleonic"
-      ],
-      "authors": [
-        "naomi novik"
-      ],
-      "series": [
-        "temeraire"
-      ],
+      "genres": ["alternate history", "fantasy"],
+      "subgenres": ["dragons", "napoleonic"],
+      "authors": ["naomi novik"],
+      "series": ["temeraire"],
       "members": 2721,
       "weeklyVisitors": 981,
       "weeklyContributions": 46,
@@ -2774,19 +2057,10 @@
     {
       "name": "ExpeditionaryForce",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "military sf",
-        "space opera"
-      ],
-      "authors": [
-        "craig alanson"
-      ],
-      "series": [
-        "expeditionary force"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["military sf", "space opera"],
+      "authors": ["craig alanson"],
+      "series": ["expeditionary force"],
       "members": 8859,
       "weeklyVisitors": 2187,
       "weeklyContributions": 45,
@@ -2796,19 +2070,10 @@
     {
       "name": "Honorverse",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "military sf",
-        "space opera"
-      ],
-      "authors": [
-        "david weber"
-      ],
-      "series": [
-        "honor harrington"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["military sf", "space opera"],
+      "authors": ["david weber"],
+      "series": ["honor harrington"],
       "members": 3030,
       "weeklyVisitors": 1225,
       "weeklyContributions": 28,
@@ -2818,18 +2083,10 @@
     {
       "name": "GuardiansofGaHoole",
       "kind": "series",
-      "genres": [
-        "children",
-        "fantasy"
-      ],
+      "genres": ["children", "fantasy"],
       "subgenres": [],
-      "authors": [
-        "kathryn lasky"
-      ],
-      "series": [
-        "guardians of ga'hoole",
-        "wolves of the beyond"
-      ],
+      "authors": ["kathryn lasky"],
+      "series": ["guardians of ga'hoole", "wolves of the beyond"],
       "members": 3581,
       "weeklyVisitors": 923,
       "weeklyContributions": 22,
@@ -2839,19 +2096,10 @@
     {
       "name": "SaxonStories",
       "kind": "series",
-      "genres": [
-        "historical fiction"
-      ],
-      "subgenres": [
-        "anglo-saxon",
-        "vikings"
-      ],
-      "authors": [
-        "bernard cornwell"
-      ],
-      "series": [
-        "the saxon stories"
-      ],
+      "genres": ["historical fiction"],
+      "subgenres": ["anglo-saxon", "vikings"],
+      "authors": ["bernard cornwell"],
+      "series": ["the saxon stories"],
       "members": 3967,
       "weeklyVisitors": 457,
       "weeklyContributions": 22,
@@ -2861,20 +2109,10 @@
     {
       "name": "hellocrawlers",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg",
-        "progression fantasy"
-      ],
-      "authors": [
-        "matt dinniman"
-      ],
-      "series": [
-        "dungeon crawler carl"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["litrpg", "progression fantasy"],
+      "authors": ["matt dinniman"],
+      "series": ["dungeon crawler carl"],
       "members": 4954,
       "weeklyVisitors": 693,
       "weeklyContributions": 16,
@@ -2884,19 +2122,10 @@
     {
       "name": "Sharpe",
       "kind": "series",
-      "genres": [
-        "historical fiction",
-        "war fiction"
-      ],
-      "subgenres": [
-        "napoleonic"
-      ],
-      "authors": [
-        "bernard cornwell"
-      ],
-      "series": [
-        "sharpe"
-      ],
+      "genres": ["historical fiction", "war fiction"],
+      "subgenres": ["napoleonic"],
+      "authors": ["bernard cornwell"],
+      "series": ["sharpe"],
       "members": 12716,
       "weeklyVisitors": 8058,
       "weeklyContributions": 13,
@@ -2906,18 +2135,10 @@
     {
       "name": "gentlemanbastards",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "heist fantasy"
-      ],
-      "authors": [
-        "scott lynch"
-      ],
-      "series": [
-        "gentleman bastard"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["heist fantasy"],
+      "authors": ["scott lynch"],
+      "series": ["gentleman bastard"],
       "members": 21425,
       "weeklyVisitors": 4956,
       "weeklyContributions": 11,
@@ -2927,19 +2148,10 @@
     {
       "name": "TheScholomance",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "young adult"
-      ],
-      "subgenres": [
-        "dark academia"
-      ],
-      "authors": [
-        "naomi novik"
-      ],
-      "series": [
-        "the scholomance"
-      ],
+      "genres": ["fantasy", "young adult"],
+      "subgenres": ["dark academia"],
+      "authors": ["naomi novik"],
+      "series": ["the scholomance"],
       "members": 4713,
       "weeklyVisitors": 885,
       "weeklyContributions": 10,
@@ -2949,19 +2161,10 @@
     {
       "name": "Midkemia",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "raymond e. feist"
-      ],
-      "series": [
-        "midkemia",
-        "riftwar"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["raymond e. feist"],
+      "series": ["midkemia", "riftwar"],
       "members": 5598,
       "weeklyVisitors": 1063,
       "weeklyContributions": 9,
@@ -2971,19 +2174,10 @@
     {
       "name": "TheStand",
       "kind": "series",
-      "genres": [
-        "horror",
-        "science fiction"
-      ],
-      "subgenres": [
-        "post-apocalyptic"
-      ],
-      "authors": [
-        "stephen king"
-      ],
-      "series": [
-        "the stand"
-      ],
+      "genres": ["horror", "science fiction"],
+      "subgenres": ["post-apocalyptic"],
+      "authors": ["stephen king"],
+      "series": ["the stand"],
       "members": 8966,
       "weeklyVisitors": 610,
       "weeklyContributions": 8,
@@ -2993,19 +2187,10 @@
     {
       "name": "Holmes",
       "kind": "series",
-      "genres": [
-        "classics",
-        "mystery"
-      ],
-      "subgenres": [
-        "historical mystery"
-      ],
-      "authors": [
-        "arthur conan doyle"
-      ],
-      "series": [
-        "sherlock holmes"
-      ],
+      "genres": ["classics", "mystery"],
+      "subgenres": ["historical mystery"],
+      "authors": ["arthur conan doyle"],
+      "series": ["sherlock holmes"],
       "members": 7539,
       "weeklyVisitors": 692,
       "weeklyContributions": 5,
@@ -3015,21 +2200,10 @@
     {
       "name": "Hornblower",
       "kind": "series",
-      "genres": [
-        "adventure",
-        "historical fiction"
-      ],
-      "subgenres": [
-        "age of sail",
-        "napoleonic",
-        "naval"
-      ],
-      "authors": [
-        "c. s. forester"
-      ],
-      "series": [
-        "hornblower"
-      ],
+      "genres": ["adventure", "historical fiction"],
+      "subgenres": ["age of sail", "napoleonic", "naval"],
+      "authors": ["c. s. forester"],
+      "series": ["hornblower"],
       "members": 3068,
       "weeklyVisitors": 470,
       "weeklyContributions": 5,
@@ -3039,18 +2213,10 @@
     {
       "name": "kkcwhiteboard",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "patrick rothfuss"
-      ],
-      "series": [
-        "kingkiller chronicle"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["patrick rothfuss"],
+      "series": ["kingkiller chronicle"],
       "members": 2419,
       "weeklyVisitors": 94,
       "weeklyContributions": 4,
@@ -3060,18 +2226,10 @@
     {
       "name": "thewheeloftime",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "robert jordan"
-      ],
-      "series": [
-        "wheel of time"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["robert jordan"],
+      "series": ["wheel of time"],
       "members": 3300,
       "weeklyVisitors": 203,
       "weeklyContributions": 3,
@@ -3081,19 +2239,10 @@
     {
       "name": "CourtOfThornsAndRoses",
       "kind": "series",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
-      "authors": [
-        "sarah j maas"
-      ],
-      "series": [
-        "a court of thorns and roses"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy"],
+      "authors": ["sarah j maas"],
+      "series": ["a court of thorns and roses"],
       "members": 1912,
       "weeklyVisitors": 72,
       "weeklyContributions": 2,
@@ -3103,18 +2252,10 @@
     {
       "name": "discworldbookclub",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "comic fantasy"
-      ],
-      "authors": [
-        "terry pratchett"
-      ],
-      "series": [
-        "discworld"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["comic fantasy"],
+      "authors": ["terry pratchett"],
+      "series": ["discworld"],
       "members": 2544,
       "weeklyVisitors": 12,
       "weeklyContributions": null,
@@ -3124,19 +2265,10 @@
     {
       "name": "flashman",
       "kind": "series",
-      "genres": [
-        "historical fiction"
-      ],
-      "subgenres": [
-        "military",
-        "victorian"
-      ],
-      "authors": [
-        "george macdonald fraser"
-      ],
-      "series": [
-        "flashman"
-      ],
+      "genres": ["historical fiction"],
+      "subgenres": ["military", "victorian"],
+      "authors": ["george macdonald fraser"],
+      "series": ["flashman"],
       "members": 2125,
       "weeklyVisitors": 215,
       "weeklyContributions": null,
@@ -3146,18 +2278,10 @@
     {
       "name": "nameofthewind",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "patrick rothfuss"
-      ],
-      "series": [
-        "kingkiller chronicle"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["patrick rothfuss"],
+      "series": ["kingkiller chronicle"],
       "members": 2306,
       "weeklyVisitors": 8,
       "weeklyContributions": null,
@@ -3167,18 +2291,10 @@
     {
       "name": "TheExpanseBooks",
       "kind": "series",
-      "genres": [
-        "science fiction"
-      ],
-      "subgenres": [
-        "space opera"
-      ],
-      "authors": [
-        "james s.a. corey"
-      ],
-      "series": [
-        "the expanse"
-      ],
+      "genres": ["science fiction"],
+      "subgenres": ["space opera"],
+      "authors": ["james s.a. corey"],
+      "series": ["the expanse"],
       "members": 5407,
       "weeklyVisitors": 284,
       "weeklyContributions": null,
@@ -3188,18 +2304,10 @@
     {
       "name": "TheWheelOfTimeBooks",
       "kind": "series",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "robert jordan"
-      ],
-      "series": [
-        "wheel of time"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["robert jordan"],
+      "series": ["wheel of time"],
       "members": 1343,
       "weeklyVisitors": 10,
       "weeklyContributions": null,
@@ -3209,16 +2317,10 @@
     {
       "name": "stephenking",
       "kind": "author",
-      "genres": [
-        "horror"
-      ],
+      "genres": ["horror"],
       "subgenres": [],
-      "authors": [
-        "stephen king"
-      ],
-      "series": [
-        "the dark tower"
-      ],
+      "authors": ["stephen king"],
+      "series": ["the dark tower"],
       "members": 427638,
       "weeklyVisitors": 209708,
       "weeklyContributions": 5916,
@@ -3228,16 +2330,9 @@
     {
       "name": "Maasverse",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
-      "authors": [
-        "sarah j. maas"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy"],
+      "authors": ["sarah j. maas"],
       "series": [
         "a court of thorns and roses",
         "crescent city",
@@ -3252,18 +2347,10 @@
     {
       "name": "tolkienfans",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "j.r.r. tolkien"
-      ],
-      "series": [
-        "middle-earth"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["j.r.r. tolkien"],
+      "series": ["middle-earth"],
       "members": 446461,
       "weeklyVisitors": 198019,
       "weeklyContributions": 2460,
@@ -3273,19 +2360,10 @@
     {
       "name": "Iteration110Cradle",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "cultivation",
-        "progression fantasy"
-      ],
-      "authors": [
-        "will wight"
-      ],
-      "series": [
-        "cradle"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["cultivation", "progression fantasy"],
+      "authors": ["will wight"],
+      "series": ["cradle"],
       "members": 41974,
       "weeklyVisitors": 12768,
       "weeklyContributions": 859,
@@ -3295,20 +2373,10 @@
     {
       "name": "brandonsanderson",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "brandon sanderson"
-      ],
-      "series": [
-        "cosmere",
-        "mistborn",
-        "stormlight archive"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["brandon sanderson"],
+      "series": ["cosmere", "mistborn", "stormlight archive"],
       "members": 177003,
       "weeklyVisitors": 36179,
       "weeklyContributions": 818,
@@ -3318,19 +2386,10 @@
     {
       "name": "TheFirstLaw",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "grimdark"
-      ],
-      "authors": [
-        "joe abercrombie"
-      ],
-      "series": [
-        "shattered sea",
-        "the first law"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["grimdark"],
+      "authors": ["joe abercrombie"],
+      "series": ["shattered sea", "the first law"],
       "members": 54595,
       "weeklyVisitors": 19380,
       "weeklyContributions": 717,
@@ -3340,20 +2399,10 @@
     {
       "name": "agathachristie",
       "kind": "author",
-      "genres": [
-        "mystery"
-      ],
-      "subgenres": [
-        "cozy mystery",
-        "golden age"
-      ],
-      "authors": [
-        "agatha christie"
-      ],
-      "series": [
-        "hercule poirot",
-        "miss marple"
-      ],
+      "genres": ["mystery"],
+      "subgenres": ["cozy mystery", "golden age"],
+      "authors": ["agatha christie"],
+      "series": ["hercule poirot", "miss marple"],
       "members": 34409,
       "weeklyVisitors": 23795,
       "weeklyContributions": 411,
@@ -3363,20 +2412,10 @@
     {
       "name": "SarahJMaas",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy"
-      ],
-      "authors": [
-        "sarah j. maas"
-      ],
-      "series": [
-        "a court of thorns and roses",
-        "throne of glass"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy"],
+      "authors": ["sarah j. maas"],
+      "series": ["a court of thorns and roses", "throne of glass"],
       "members": 134019,
       "weeklyVisitors": 56749,
       "weeklyContributions": 409,
@@ -3386,20 +2425,10 @@
     {
       "name": "IlonaAndrews",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "romance"
-      ],
-      "subgenres": [
-        "romantasy",
-        "urban fantasy"
-      ],
-      "authors": [
-        "ilona andrews"
-      ],
-      "series": [
-        "kate daniels"
-      ],
+      "genres": ["fantasy", "romance"],
+      "subgenres": ["romantasy", "urban fantasy"],
+      "authors": ["ilona andrews"],
+      "series": ["kate daniels"],
       "members": 7578,
       "weeklyVisitors": 9724,
       "weeklyContributions": 396,
@@ -3409,19 +2438,10 @@
     {
       "name": "MattDinniman",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "litrpg"
-      ],
-      "authors": [
-        "matt dinniman"
-      ],
-      "series": [
-        "dungeon crawler carl"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["litrpg"],
+      "authors": ["matt dinniman"],
+      "series": ["dungeon crawler carl"],
       "members": 26020,
       "weeklyVisitors": 27897,
       "weeklyContributions": 349,
@@ -3431,16 +2451,9 @@
     {
       "name": "Lovecraft",
       "kind": "author",
-      "genres": [
-        "horror"
-      ],
-      "subgenres": [
-        "cosmic horror",
-        "weird fiction"
-      ],
-      "authors": [
-        "h.p. lovecraft"
-      ],
+      "genres": ["horror"],
+      "subgenres": ["cosmic horror", "weird fiction"],
+      "authors": ["h.p. lovecraft"],
       "series": [],
       "members": 286625,
       "weeklyVisitors": 33116,
@@ -3451,13 +2464,9 @@
     {
       "name": "StephenKingBookClub",
       "kind": "author",
-      "genres": [
-        "horror"
-      ],
+      "genres": ["horror"],
       "subgenres": [],
-      "authors": [
-        "stephen king"
-      ],
+      "authors": ["stephen king"],
       "series": [],
       "members": 19765,
       "weeklyVisitors": 2501,
@@ -3468,18 +2477,10 @@
     {
       "name": "TerryPratchett",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "comic fantasy"
-      ],
-      "authors": [
-        "terry pratchett"
-      ],
-      "series": [
-        "discworld"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["comic fantasy"],
+      "authors": ["terry pratchett"],
+      "series": ["discworld"],
       "members": 8208,
       "weeklyVisitors": 4936,
       "weeklyContributions": 186,
@@ -3489,18 +2490,10 @@
     {
       "name": "robinhobb",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "robin hobb"
-      ],
-      "series": [
-        "realm of the elderlings"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["robin hobb"],
+      "series": ["realm of the elderlings"],
       "members": 31576,
       "weeklyVisitors": 13007,
       "weeklyContributions": 179,
@@ -3510,21 +2503,10 @@
     {
       "name": "TadWilliams",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "tad williams"
-      ],
-      "series": [
-        "memory, sorrow and thorn",
-        "otherland",
-        "shadowmarch"
-      ],
+      "genres": ["fantasy", "science fiction"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["tad williams"],
+      "series": ["memory, sorrow and thorn", "otherland", "shadowmarch"],
       "members": 4274,
       "weeklyVisitors": 2386,
       "weeklyContributions": 77,
@@ -3534,19 +2516,10 @@
     {
       "name": "Shirtaloon",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "litrpg",
-        "progression fantasy"
-      ],
-      "authors": [
-        "shirtaloon"
-      ],
-      "series": [
-        "he who fights with monsters"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["litrpg", "progression fantasy"],
+      "authors": ["shirtaloon"],
+      "series": ["he who fights with monsters"],
       "members": 12809,
       "weeklyVisitors": 3915,
       "weeklyContributions": 56,
@@ -3556,19 +2529,10 @@
     {
       "name": "tomclancy",
       "kind": "author",
-      "genres": [
-        "thriller"
-      ],
-      "subgenres": [
-        "spy",
-        "techno-thriller"
-      ],
-      "authors": [
-        "tom clancy"
-      ],
-      "series": [
-        "jack ryan"
-      ],
+      "genres": ["thriller"],
+      "subgenres": ["spy", "techno-thriller"],
+      "authors": ["tom clancy"],
+      "series": ["jack ryan"],
       "members": 7106,
       "weeklyVisitors": 3314,
       "weeklyContributions": 56,
@@ -3578,18 +2542,10 @@
     {
       "name": "SwordOfTruth",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "terry goodkind"
-      ],
-      "series": [
-        "sword of truth"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["terry goodkind"],
+      "series": ["sword of truth"],
       "members": 4975,
       "weeklyVisitors": 867,
       "weeklyContributions": 55,
@@ -3599,16 +2555,10 @@
     {
       "name": "JackReacher",
       "kind": "author",
-      "genres": [
-        "thriller"
-      ],
+      "genres": ["thriller"],
       "subgenres": [],
-      "authors": [
-        "lee child"
-      ],
-      "series": [
-        "jack reacher"
-      ],
+      "authors": ["lee child"],
+      "series": ["jack reacher"],
       "members": 17344,
       "weeklyVisitors": 7673,
       "weeklyContributions": 54,
@@ -3618,18 +2568,10 @@
     {
       "name": "UrsulaKLeGuin",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "science fiction"
-      ],
+      "genres": ["fantasy", "science fiction"],
       "subgenres": [],
-      "authors": [
-        "ursula k. le guin"
-      ],
-      "series": [
-        "earthsea",
-        "hainish cycle"
-      ],
+      "authors": ["ursula k. le guin"],
+      "series": ["earthsea", "hainish cycle"],
       "members": 17750,
       "weeklyVisitors": 5989,
       "weeklyContributions": 48,
@@ -3639,14 +2581,9 @@
     {
       "name": "guygavrielkay",
       "kind": "author",
-      "genres": [
-        "fantasy",
-        "historical fiction"
-      ],
+      "genres": ["fantasy", "historical fiction"],
       "subgenres": [],
-      "authors": [
-        "guy gavriel kay"
-      ],
+      "authors": ["guy gavriel kay"],
       "series": [],
       "members": 1493,
       "weeklyVisitors": 280,
@@ -3657,18 +2594,10 @@
     {
       "name": "JoeAbercrombie",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "grimdark"
-      ],
-      "authors": [
-        "joe abercrombie"
-      ],
-      "series": [
-        "the first law"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["grimdark"],
+      "authors": ["joe abercrombie"],
+      "series": ["the first law"],
       "members": 4934,
       "weeklyVisitors": 800,
       "weeklyContributions": 32,
@@ -3678,17 +2607,10 @@
     {
       "name": "CSLewis",
       "kind": "author",
-      "genres": [
-        "christian",
-        "fantasy"
-      ],
+      "genres": ["christian", "fantasy"],
       "subgenres": [],
-      "authors": [
-        "c.s. lewis"
-      ],
-      "series": [
-        "chronicles of narnia"
-      ],
+      "authors": ["c.s. lewis"],
+      "series": ["chronicles of narnia"],
       "members": 7827,
       "weeklyVisitors": 1723,
       "weeklyContributions": 25,
@@ -3698,20 +2620,10 @@
     {
       "name": "LouisLAmour",
       "kind": "author",
-      "genres": [
-        "adventure",
-        "historical fiction",
-        "western"
-      ],
-      "subgenres": [
-        "frontier"
-      ],
-      "authors": [
-        "louis l'amour"
-      ],
-      "series": [
-        "sackett"
-      ],
+      "genres": ["adventure", "historical fiction", "western"],
+      "subgenres": ["frontier"],
+      "authors": ["louis l'amour"],
+      "series": ["sackett"],
       "members": 3047,
       "weeklyVisitors": 339,
       "weeklyContributions": 13,
@@ -3721,18 +2633,10 @@
     {
       "name": "KenFollett",
       "kind": "author",
-      "genres": [
-        "historical fiction"
-      ],
-      "subgenres": [
-        "medieval"
-      ],
-      "authors": [
-        "ken follett"
-      ],
-      "series": [
-        "kingsbridge"
-      ],
+      "genres": ["historical fiction"],
+      "subgenres": ["medieval"],
+      "authors": ["ken follett"],
+      "series": ["kingsbridge"],
       "members": 2680,
       "weeklyVisitors": 779,
       "weeklyContributions": 12,
@@ -3742,18 +2646,10 @@
     {
       "name": "michaelconnellybooks",
       "kind": "author",
-      "genres": [
-        "mystery",
-        "thriller"
-      ],
+      "genres": ["mystery", "thriller"],
       "subgenres": [],
-      "authors": [
-        "michael connelly"
-      ],
-      "series": [
-        "harry bosch",
-        "lincoln lawyer"
-      ],
+      "authors": ["michael connelly"],
+      "series": ["harry bosch", "lincoln lawyer"],
       "members": 1880,
       "weeklyVisitors": 1112,
       "weeklyContributions": 12,
@@ -3763,22 +2659,10 @@
     {
       "name": "bernardcornwell",
       "kind": "author",
-      "genres": [
-        "historical fiction"
-      ],
-      "subgenres": [
-        "anglo-saxon",
-        "arthurian",
-        "napoleonic"
-      ],
-      "authors": [
-        "bernard cornwell"
-      ],
-      "series": [
-        "saxon tales",
-        "sharpe",
-        "warlord chronicles"
-      ],
+      "genres": ["historical fiction"],
+      "subgenres": ["anglo-saxon", "arthurian", "napoleonic"],
+      "authors": ["bernard cornwell"],
+      "series": ["saxon tales", "sharpe", "warlord chronicles"],
       "members": 1202,
       "weeklyVisitors": 84,
       "weeklyContributions": 2,
@@ -3788,18 +2672,10 @@
     {
       "name": "DavidGemmell",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "heroic fantasy"
-      ],
-      "authors": [
-        "david gemmell"
-      ],
-      "series": [
-        "drenai"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["heroic fantasy"],
+      "authors": ["david gemmell"],
+      "series": ["drenai"],
       "members": 2968,
       "weeklyVisitors": 282,
       "weeklyContributions": 1,
@@ -3809,13 +2685,9 @@
     {
       "name": "ConstantReader",
       "kind": "author",
-      "genres": [
-        "horror"
-      ],
+      "genres": ["horror"],
       "subgenres": [],
-      "authors": [
-        "stephen king"
-      ],
+      "authors": ["stephen king"],
       "series": [],
       "members": 1824,
       "weeklyVisitors": 24,
@@ -3826,20 +2698,10 @@
     {
       "name": "MarkLawrence",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "grimdark"
-      ],
-      "authors": [
-        "mark lawrence"
-      ],
-      "series": [
-        "book of the ancestor",
-        "broken empire",
-        "red queen's war"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["grimdark"],
+      "authors": ["mark lawrence"],
+      "series": ["book of the ancestor", "broken empire", "red queen's war"],
       "members": 1164,
       "weeklyVisitors": 31,
       "weeklyContributions": null,
@@ -3849,20 +2711,10 @@
     {
       "name": "Sanderson",
       "kind": "author",
-      "genres": [
-        "fantasy"
-      ],
-      "subgenres": [
-        "epic fantasy"
-      ],
-      "authors": [
-        "brandon sanderson"
-      ],
-      "series": [
-        "cosmere",
-        "mistborn",
-        "stormlight archive"
-      ],
+      "genres": ["fantasy"],
+      "subgenres": ["epic fantasy"],
+      "authors": ["brandon sanderson"],
+      "series": ["cosmere", "mistborn", "stormlight archive"],
       "members": 12161,
       "weeklyVisitors": 251,
       "weeklyContributions": null,
@@ -3872,13 +2724,8 @@
     {
       "name": "investingforbeginners",
       "kind": "topic",
-      "genres": [
-        "business",
-        "economics"
-      ],
-      "subgenres": [
-        "investing"
-      ],
+      "genres": ["business", "economics"],
+      "subgenres": ["investing"],
       "authors": [],
       "series": [],
       "members": 283080,
@@ -3890,13 +2737,8 @@
     {
       "name": "preppers",
       "kind": "topic",
-      "genres": [
-        "nonfiction"
-      ],
-      "subgenres": [
-        "post-apocalyptic",
-        "survival"
-      ],
+      "genres": ["nonfiction"],
+      "subgenres": ["post-apocalyptic", "survival"],
       "authors": [],
       "series": [],
       "members": 644777,
@@ -3908,13 +2750,8 @@
     {
       "name": "Napoleon",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "napoleonic"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["napoleonic"],
       "authors": [],
       "series": [],
       "members": 71874,
@@ -3926,13 +2763,8 @@
     {
       "name": "CIVILWAR",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "american civil war"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["american civil war"],
       "authors": [],
       "series": [],
       "members": 103074,
@@ -3944,12 +2776,8 @@
     {
       "name": "ancientrome",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient rome"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient rome"],
       "authors": [],
       "series": [],
       "members": 352435,
@@ -3961,15 +2789,8 @@
     {
       "name": "quantfinance",
       "kind": "topic",
-      "genres": [
-        "business",
-        "economics",
-        "nonfiction"
-      ],
-      "subgenres": [
-        "investing",
-        "quantitative finance"
-      ],
+      "genres": ["business", "economics", "nonfiction"],
+      "subgenres": ["investing", "quantitative finance"],
       "authors": [],
       "series": [],
       "members": 97483,
@@ -3981,12 +2802,8 @@
     {
       "name": "GreekMythology",
       "kind": "topic",
-      "genres": [
-        "mythology"
-      ],
-      "subgenres": [
-        "ancient greece"
-      ],
+      "genres": ["mythology"],
+      "subgenres": ["ancient greece"],
       "authors": [],
       "series": [],
       "members": 260140,
@@ -3998,13 +2815,8 @@
     {
       "name": "ww1",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "ww1"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["ww1"],
       "authors": [],
       "series": [],
       "members": 133102,
@@ -4016,14 +2828,8 @@
     {
       "name": "Tudorhistory",
       "kind": "topic",
-      "genres": [
-        "historical fiction",
-        "history"
-      ],
-      "subgenres": [
-        "medieval",
-        "tudor"
-      ],
+      "genres": ["historical fiction", "history"],
+      "subgenres": ["medieval", "tudor"],
       "authors": [],
       "series": [],
       "members": 91228,
@@ -4035,12 +2841,8 @@
     {
       "name": "WarCollege",
       "kind": "topic",
-      "genres": [
-        "military history"
-      ],
-      "subgenres": [
-        "military"
-      ],
+      "genres": ["military history"],
+      "subgenres": ["military"],
       "authors": [],
       "series": [],
       "members": 127508,
@@ -4052,10 +2854,7 @@
     {
       "name": "PsychologyTalk",
       "kind": "topic",
-      "genres": [
-        "nonfiction",
-        "psychology"
-      ],
+      "genres": ["nonfiction", "psychology"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4068,14 +2867,8 @@
     {
       "name": "quant",
       "kind": "topic",
-      "genres": [
-        "business",
-        "economics",
-        "nonfiction"
-      ],
-      "subgenres": [
-        "quantitative finance"
-      ],
+      "genres": ["business", "economics", "nonfiction"],
+      "subgenres": ["quantitative finance"],
       "authors": [],
       "series": [],
       "members": 212854,
@@ -4087,12 +2880,8 @@
     {
       "name": "romanempire",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient rome"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient rome"],
       "authors": [],
       "series": [],
       "members": 68279,
@@ -4104,13 +2893,8 @@
     {
       "name": "byzantium",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "byzantine",
-        "medieval"
-      ],
+      "genres": ["history"],
+      "subgenres": ["byzantine", "medieval"],
       "authors": [],
       "series": [],
       "members": 67738,
@@ -4122,12 +2906,8 @@
     {
       "name": "ancientegypt",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient egypt"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient egypt"],
       "authors": [],
       "series": [],
       "members": 179461,
@@ -4139,9 +2919,7 @@
     {
       "name": "IrishHistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
+      "genres": ["history"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4154,10 +2932,7 @@
     {
       "name": "mythology",
       "kind": "topic",
-      "genres": [
-        "mythology",
-        "nonfiction"
-      ],
+      "genres": ["mythology", "nonfiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4170,10 +2945,7 @@
     {
       "name": "PhilosophyBookClub",
       "kind": "topic",
-      "genres": [
-        "nonfiction",
-        "philosophy"
-      ],
+      "genres": ["nonfiction", "philosophy"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4186,13 +2958,8 @@
     {
       "name": "ww2",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "ww2"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["ww2"],
       "authors": [],
       "series": [],
       "members": 181214,
@@ -4204,10 +2971,7 @@
     {
       "name": "MilitaryHistory",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
+      "genres": ["history", "military history"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4220,12 +2984,8 @@
     {
       "name": "ancientgreece",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient greece"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient greece"],
       "authors": [],
       "series": [],
       "members": 101895,
@@ -4237,13 +2997,8 @@
     {
       "name": "anglosaxon",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "anglo-saxon",
-        "medieval"
-      ],
+      "genres": ["history"],
+      "subgenres": ["anglo-saxon", "medieval"],
       "authors": [],
       "series": [],
       "members": 32166,
@@ -4255,14 +3010,8 @@
     {
       "name": "ancienthistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient greece",
-        "ancient history",
-        "ancient rome"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient greece", "ancient history", "ancient rome"],
       "authors": [],
       "series": [],
       "members": 133124,
@@ -4274,14 +3023,8 @@
     {
       "name": "AviationHistory",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "aviation",
-        "ww2"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["aviation", "ww2"],
       "authors": [],
       "series": [],
       "members": 71515,
@@ -4293,13 +3036,8 @@
     {
       "name": "AmericanHistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "american civil war",
-        "american revolution"
-      ],
+      "genres": ["history"],
+      "subgenres": ["american civil war", "american revolution"],
       "authors": [],
       "series": [],
       "members": 50322,
@@ -4311,13 +3049,8 @@
     {
       "name": "Growthmindsetbookclub",
       "kind": "topic",
-      "genres": [
-        "nonfiction",
-        "psychology"
-      ],
-      "subgenres": [
-        "self-improvement"
-      ],
+      "genres": ["nonfiction", "psychology"],
+      "subgenres": ["self-improvement"],
       "authors": [],
       "series": [],
       "members": 124948,
@@ -4329,13 +3062,8 @@
     {
       "name": "Norse",
       "kind": "topic",
-      "genres": [
-        "history",
-        "mythology"
-      ],
-      "subgenres": [
-        "vikings"
-      ],
+      "genres": ["history", "mythology"],
+      "subgenres": ["vikings"],
       "authors": [],
       "series": [],
       "members": 166022,
@@ -4347,9 +3075,7 @@
     {
       "name": "FolkloreAndMythology",
       "kind": "topic",
-      "genres": [
-        "mythology"
-      ],
+      "genres": ["mythology"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4362,12 +3088,8 @@
     {
       "name": "MedievalHistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "medieval"
-      ],
+      "genres": ["history"],
+      "subgenres": ["medieval"],
       "authors": [],
       "series": [],
       "members": 167262,
@@ -4379,12 +3101,8 @@
     {
       "name": "egyptology",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient egypt"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient egypt"],
       "authors": [],
       "series": [],
       "members": 76175,
@@ -4396,12 +3114,8 @@
     {
       "name": "EgyptianMythology",
       "kind": "topic",
-      "genres": [
-        "mythology"
-      ],
-      "subgenres": [
-        "ancient egypt"
-      ],
+      "genres": ["mythology"],
+      "subgenres": ["ancient egypt"],
       "authors": [],
       "series": [],
       "members": 61744,
@@ -4413,13 +3127,8 @@
     {
       "name": "AgeofExploration",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "age of sail",
-        "exploration"
-      ],
+      "genres": ["history"],
+      "subgenres": ["age of sail", "exploration"],
       "authors": [],
       "series": [],
       "members": 11610,
@@ -4431,13 +3140,8 @@
     {
       "name": "espionage",
       "kind": "topic",
-      "genres": [
-        "nonfiction",
-        "thriller"
-      ],
-      "subgenres": [
-        "spy"
-      ],
+      "genres": ["nonfiction", "thriller"],
+      "subgenres": ["spy"],
       "authors": [],
       "series": [],
       "members": 74244,
@@ -4449,12 +3153,8 @@
     {
       "name": "JapaneseHistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "samurai"
-      ],
+      "genres": ["history"],
+      "subgenres": ["samurai"],
       "authors": [],
       "series": [],
       "members": 20815,
@@ -4466,12 +3166,8 @@
     {
       "name": "UKhistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "british history"
-      ],
+      "genres": ["history"],
+      "subgenres": ["british history"],
       "authors": [],
       "series": [],
       "members": 119161,
@@ -4483,12 +3179,8 @@
     {
       "name": "AncientWorld",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient history"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient history"],
       "authors": [],
       "series": [],
       "members": 120183,
@@ -4500,12 +3192,8 @@
     {
       "name": "norsemythology",
       "kind": "topic",
-      "genres": [
-        "mythology"
-      ],
-      "subgenres": [
-        "vikings"
-      ],
+      "genres": ["mythology"],
+      "subgenres": ["vikings"],
       "authors": [],
       "series": [],
       "members": 74006,
@@ -4517,12 +3205,8 @@
     {
       "name": "OutoftheTombs",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient egypt"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient egypt"],
       "authors": [],
       "series": [],
       "members": 107667,
@@ -4534,13 +3218,8 @@
     {
       "name": "Arthurian",
       "kind": "topic",
-      "genres": [
-        "fantasy",
-        "mythology"
-      ],
-      "subgenres": [
-        "arthurian"
-      ],
+      "genres": ["fantasy", "mythology"],
+      "subgenres": ["arthurian"],
       "authors": [],
       "series": [],
       "members": 14770,
@@ -4552,13 +3231,8 @@
     {
       "name": "revolutionarywar",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "american revolution"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["american revolution"],
       "authors": [],
       "series": [],
       "members": 23663,
@@ -4570,12 +3244,8 @@
     {
       "name": "ScottishHistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "scottish history"
-      ],
+      "genres": ["history"],
+      "subgenres": ["scottish history"],
       "authors": [],
       "series": [],
       "members": 7683,
@@ -4587,13 +3257,8 @@
     {
       "name": "ClassicalEducation",
       "kind": "topic",
-      "genres": [
-        "classics",
-        "philosophy"
-      ],
-      "subgenres": [
-        "great books"
-      ],
+      "genres": ["classics", "philosophy"],
+      "subgenres": ["great books"],
       "authors": [],
       "series": [],
       "members": 38329,
@@ -4605,14 +3270,8 @@
     {
       "name": "wildwest",
       "kind": "topic",
-      "genres": [
-        "history",
-        "western"
-      ],
-      "subgenres": [
-        "american frontier",
-        "old west"
-      ],
+      "genres": ["history", "western"],
+      "subgenres": ["american frontier", "old west"],
       "authors": [],
       "series": [],
       "members": 12129,
@@ -4624,13 +3283,8 @@
     {
       "name": "AngloSaxonPeriod",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "anglo-saxon",
-        "medieval"
-      ],
+      "genres": ["history"],
+      "subgenres": ["anglo-saxon", "medieval"],
       "authors": [],
       "series": [],
       "members": 1537,
@@ -4642,12 +3296,8 @@
     {
       "name": "tudorology",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "tudor"
-      ],
+      "genres": ["history"],
+      "subgenres": ["tudor"],
       "authors": [],
       "series": [],
       "members": 5468,
@@ -4659,13 +3309,8 @@
     {
       "name": "slavic_mythology",
       "kind": "topic",
-      "genres": [
-        "mythology"
-      ],
-      "subgenres": [
-        "folklore",
-        "slavic"
-      ],
+      "genres": ["mythology"],
+      "subgenres": ["folklore", "slavic"],
       "authors": [],
       "series": [],
       "members": 10755,
@@ -4677,14 +3322,8 @@
     {
       "name": "Samurai",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "feudal japan",
-        "samurai"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["feudal japan", "samurai"],
       "authors": [],
       "series": [],
       "members": 40757,
@@ -4696,13 +3335,8 @@
     {
       "name": "FrenchMilitary",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "napoleonic"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["napoleonic"],
       "authors": [],
       "series": [],
       "members": 1516,
@@ -4714,13 +3348,8 @@
     {
       "name": "TheCivilWarForum",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "american civil war"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["american civil war"],
       "authors": [],
       "series": [],
       "members": 2789,
@@ -4732,13 +3361,8 @@
     {
       "name": "worldwar1",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "ww1"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["ww1"],
       "authors": [],
       "series": [],
       "members": 6938,
@@ -4750,13 +3374,8 @@
     {
       "name": "QuantitativeFinance",
       "kind": "topic",
-      "genres": [
-        "business",
-        "economics"
-      ],
-      "subgenres": [
-        "quantitative finance"
-      ],
+      "genres": ["business", "economics"],
+      "subgenres": ["quantitative finance"],
       "authors": [],
       "series": [],
       "members": 5756,
@@ -4768,12 +3387,8 @@
     {
       "name": "RomanHistory",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient rome"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient rome"],
       "authors": [],
       "series": [],
       "members": 15194,
@@ -4785,12 +3400,8 @@
     {
       "name": "bushido",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "samurai"
-      ],
+      "genres": ["history"],
+      "subgenres": ["samurai"],
       "authors": [],
       "series": [],
       "members": 3089,
@@ -4802,10 +3413,7 @@
     {
       "name": "BusinessBooks",
       "kind": "topic",
-      "genres": [
-        "business",
-        "nonfiction"
-      ],
+      "genres": ["business", "nonfiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4818,12 +3426,8 @@
     {
       "name": "ancientroma",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "ancient rome"
-      ],
+      "genres": ["history"],
+      "subgenres": ["ancient rome"],
       "authors": [],
       "series": [],
       "members": 9412,
@@ -4835,13 +3439,8 @@
     {
       "name": "celts",
       "kind": "topic",
-      "genres": [
-        "history",
-        "mythology"
-      ],
-      "subgenres": [
-        "celtic"
-      ],
+      "genres": ["history", "mythology"],
+      "subgenres": ["celtic"],
       "authors": [],
       "series": [],
       "members": 3359,
@@ -4853,10 +3452,7 @@
     {
       "name": "History_Bookclub",
       "kind": "topic",
-      "genres": [
-        "history",
-        "nonfiction"
-      ],
+      "genres": ["history", "nonfiction"],
       "subgenres": [],
       "authors": [],
       "series": [],
@@ -4869,13 +3465,8 @@
     {
       "name": "TudorEngland",
       "kind": "topic",
-      "genres": [
-        "history"
-      ],
-      "subgenres": [
-        "tudor",
-        "wars of the roses"
-      ],
+      "genres": ["history"],
+      "subgenres": ["tudor", "wars of the roses"],
       "authors": [],
       "series": [],
       "members": 1422,
@@ -4887,13 +3478,8 @@
     {
       "name": "USHistoryBookClub",
       "kind": "topic",
-      "genres": [
-        "history",
-        "nonfiction"
-      ],
-      "subgenres": [
-        "american history"
-      ],
+      "genres": ["history", "nonfiction"],
+      "subgenres": ["american history"],
       "authors": [],
       "series": [],
       "members": 1978,
@@ -4905,13 +3491,8 @@
     {
       "name": "wwi",
       "kind": "topic",
-      "genres": [
-        "history",
-        "military history"
-      ],
-      "subgenres": [
-        "ww1"
-      ],
+      "genres": ["history", "military history"],
+      "subgenres": ["ww1"],
       "authors": [],
       "series": [],
       "members": 27959,
