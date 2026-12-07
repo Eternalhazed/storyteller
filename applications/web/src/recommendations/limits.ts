@@ -5,8 +5,9 @@ import { type CatalogWork } from "@/catalog/types"
 /**
  * Limits the reader set in the conversation. They hold for every later turn
  * until the reader changes them. A ruled-out subject is hard: picks about it
- * are dropped. Series shape and length and format are kept as near misses:
- * shown after the picks that fit everything, labelled with what they miss.
+ * are dropped. Series shape and length, format and required themes are kept
+ * as near misses: shown after the picks that fit everything, labelled with
+ * what they miss.
  */
 export const conversationLimitsSchema = z.object({
   /** Fewest books a series must have. */
@@ -16,23 +17,63 @@ export const conversationLimitsSchema = z.object({
   shape: z.enum(["series", "standalone"]).nullable(),
   /** Genres or subjects the reader ruled out ("mysteries"). */
   excludeSubjects: z.array(z.string().trim().min(1).max(60)).max(8),
+  /** Themes every pick must have ("military", "rise through the ranks"). */
+  themes: z.array(z.string().trim().min(1).max(60)).max(8),
   /** When or where the books are set ("1800s to before WWII, not the US"). */
   era: z.string().trim().min(1).max(120).nullable(),
   format: z.enum(["audiobook", "ebook"]).nullable(),
-  /** How many books the reader wants shown. */
+  /** How many books the reader said they want shown; null unless stated. */
   count: z.number().int().min(1).max(50).nullable(),
 })
 
 export type ConversationLimits = z.infer<typeof conversationLimitsSchema>
+
+/**
+ * Limits as the app sends them back: an app that saved a turn before themes
+ * existed sends none.
+ */
+export const carriedLimitsSchema = conversationLimitsSchema.extend({
+  themes: conversationLimitsSchema.shape.themes.default([]),
+})
 
 export const NO_LIMITS: ConversationLimits = {
   minSeriesBooks: null,
   maxSeriesBooks: null,
   shape: null,
   excludeSubjects: [],
+  themes: [],
   era: null,
   format: null,
   count: null,
+}
+
+const NUMBER_WORDS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+]
+
+/**
+ * Whether the reader's words state how many books they want: the number, as
+ * digits or a word ("three of them", "give me 4"). The model tends to copy
+ * the number of picks it aims for into the limits; that is not the reader's.
+ */
+export function statesCount(text: string, count: number): boolean {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/)
+  return (
+    words.includes(String(count)) ||
+    (NUMBER_WORDS[count] !== undefined && words.includes(NUMBER_WORDS[count]))
+  )
 }
 
 /** One removable limit as the reader sees it. */
@@ -62,6 +103,12 @@ export function limitLabels(limits: ConversationLimits): LimitLabel[] {
     })
   } else if (limits.shape === "series") {
     labels.push({ label: "Series only", remove: "Standalones are fine too." })
+  }
+  for (const theme of limits.themes) {
+    labels.push({
+      label: `${theme[0]?.toUpperCase() ?? ""}${theme.slice(1)}`,
+      remove: `“${theme}” isn’t required any more.`,
+    })
   }
   for (const subject of limits.excludeSubjects) {
     // The model names a subject in the singular or plural ("mystery",
@@ -101,6 +148,25 @@ function stems(text: string): string[] {
   )
 }
 
+/** Subject words that show a theme the catalog names in other words. */
+const THEME_SIGNS: Record<string, string[]> = {
+  militar: ["militar", "war", "army", "soldier"],
+  war: ["war", "militar", "army", "soldier"],
+  naval: ["naval", "nav", "sea", "maritime", "nautical"],
+  nav: ["naval", "nav", "sea", "maritime", "nautical"],
+}
+
+/**
+ * The subject words that show a book has a theme, or null when catalog
+ * subjects cannot tell: a phrase ("rise through the ranks") is a rule for
+ * the model alone.
+ */
+function themeSigns(theme: string): string[] | null {
+  const [word, ...rest] = stems(theme)
+  if (!word || rest.length) return null
+  return THEME_SIGNS[word] ?? [word]
+}
+
 /**
  * Why a pick is ruled out by a limit, or null: a subject the reader excluded.
  * Era stays a rule for the model: catalog data cannot tell when a book is
@@ -137,7 +203,8 @@ function seriesNoun(books: number): string {
 
 /**
  * The limits a pick misses but is still worth showing for: series or
- * standalone, series length and audiobook.
+ * standalone, series length, audiobook, and required themes where the
+ * catalog's subjects can show them.
  */
 export function nearMisses(
   work: CatalogWork,
@@ -184,13 +251,32 @@ export function nearMisses(
   if (limits.format === "audiobook" && !work.key.startsWith("audible:")) {
     misses.push({ label: "Ebook only", noun: "an ebook-only book" })
   }
+  // Without subjects the catalog says nothing either way.
+  if (work.subjects.length) {
+    const subjects = new Set(work.subjects.flatMap(stems))
+    for (const theme of limits.themes) {
+      const signs = themeSigns(theme)
+      if (signs && !signs.some((sign) => subjects.has(sign))) {
+        misses.push({
+          label: `Not clearly ${theme}`,
+          noun: `not clearly ${theme}`,
+        })
+      }
+    }
+  }
   return misses
 }
 
+/** "a trilogy, not clearly military (2) and a standalone" */
 function listed(items: string[]): string {
-  return items.length < 2
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`
+  const counts = new Map<string, number>()
+  for (const item of items) counts.set(item, (counts.get(item) ?? 0) + 1)
+  const grouped = [...counts].map(([item, count]) =>
+    count > 1 ? `${item} (${String(count)})` : item,
+  )
+  return grouped.length < 2
+    ? (grouped[0] ?? "")
+    : `${grouped.slice(0, -1).join(", ")} and ${grouped.at(-1) ?? ""}`
 }
 
 /**

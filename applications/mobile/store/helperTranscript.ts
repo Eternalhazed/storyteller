@@ -96,11 +96,14 @@ export function withDictation(draft: string, said: string, maxLength: number) {
     .slice(0, maxLength)
 }
 
-/** The limits the latest helper turn left active, sent with the next message. */
+/**
+ * The limits the latest helper turn left active, sent with the next message.
+ * A turn saved before a kind of limit existed lacks it; it counts as unset.
+ */
 export function activeLimits(entries: ConversationEntry[]): ConversationLimits {
   const last = entries.findLast(
     (entry): entry is Extract<ConversationEntry, { role: "helper" }> =>
       entry.role === "helper",
   )
-  return last?.turn.limits ?? NO_LIMITS
+  return { ...NO_LIMITS, ...last?.turn.limits }
 }

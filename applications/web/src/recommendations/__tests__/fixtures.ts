@@ -334,6 +334,8 @@ export class FakeLibrarian {
   /** Answer with no tool call at all. */
   silent = false
   fail = false
+  /** The limits it answers with after picking; null leaves them as carried. */
+  limits: Record<string, unknown> | null = null
 
   get prompts(): string[] {
     return this.requests.map((each) => `${each.system}\n${each.text}`)
@@ -472,7 +474,7 @@ export class FakeLibrarian {
           stretch: this.stretch.has(title),
         }
       })
-    return answer({ show: "picks", picks })
+    return answer({ show: "picks", picks, limits: this.limits })
   }
 }
 

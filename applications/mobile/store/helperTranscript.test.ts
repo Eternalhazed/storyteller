@@ -160,4 +160,22 @@ describe("conversation limits", () => {
       { label: "No mysteries", remove: "You can include mysteries again." },
     ])
   })
+
+  test("reads a turn saved before themes existed as having none", () => {
+    const { themes: _, ...older } = {
+      ...NO_LIMITS,
+      minSeriesBooks: 5,
+    }
+    const limits = activeLimits([
+      {
+        role: "helper",
+        text: "Hi",
+        turn: { ...lookup, limits: older as typeof NO_LIMITS },
+      },
+    ])
+    expect(limits).toEqual({ ...NO_LIMITS, minSeriesBooks: 5 })
+    expect(limitLabels(limits)).toEqual([
+      { label: "Series of 5+ books", remove: "Any series length is fine." },
+    ])
+  })
 })

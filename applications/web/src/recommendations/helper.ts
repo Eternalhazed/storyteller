@@ -19,7 +19,7 @@ import { type LibrarianAnswer, runLibrarian } from "./librarian"
 import {
   type ConversationLimits,
   NO_LIMITS,
-  conversationLimitsSchema,
+  carriedLimitsSchema,
   fitText,
 } from "./limits"
 import { libraryBook } from "./lookup"
@@ -50,7 +50,7 @@ export const helperRequestSchema = z.object({
       "The last message must be from the reader",
     ),
   /** The limits the last helper turn returned, carried to this one. */
-  limits: conversationLimitsSchema.optional(),
+  limits: carriedLimitsSchema.optional(),
 })
 
 export type HelperTurn = {

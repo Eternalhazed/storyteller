@@ -50,6 +50,7 @@ import {
   conversationLimitsSchema,
   limitBreach,
   nearMisses,
+  statesCount,
 } from "./limits"
 import { type BookQuery, card, findBook, findBooks } from "./lookup"
 import { dataBlock, modelClient } from "./model"
@@ -90,8 +91,9 @@ How to work:
 - To act you may ask one short question (show "nothing") with 2–5 chips the reader can tap. Act within three questions; never ask just to fill a slot or repeat an answered question.
 - Picks: real, published novels; a series starts where check_books says the reader should start. At most two by one author and one per series; at most one stretch outside their usual subjects, marked stretch. Each pick has reason (one line under 90 characters naming the strongest link to this reader or the request), why (at most two short sentences) and basis: ids of facts from the profile or tool results that the reason rests on. Cite at least one; never invent ids.
 - Preferences from the profile (series or standalone, series length, format, favoured subjects) are soft: prefer books that fit, but a clearly better book that crosses one is fine, and its card will say so. Never pick avoided subjects or authors, or books the reader turned down.
-- Limits the reader states in this conversation: minimum or maximum series length, series or standalone, genres or subjects they rule out ("no mysteries"), when or where the books are set, format, and how many they want. Limits carry over from <active_limits> to every later turn until the reader changes or lifts one. In chat, answer.limits is always the full active set after this message.
+- Limits the reader states in this conversation: minimum or maximum series length, series or standalone, genres or subjects they rule out ("no mysteries"), themes every book must have ("military", "naval", "rise through the ranks"), when or where the books are set, format, and how many they want. Record only what the reader said: count stays null unless they gave a number, whatever number of picks you aim for. Limits carry over from <active_limits> to every later turn until the reader changes or lifts one. In chat, answer.limits is always the full active set after this message.
   - Ruled-out genres or subjects are hard: never pick such a book.
+  - Required themes are hard: every pick must clearly have each one. A military series is about soldiers, sailors or war; a family saga that passes through a war is not.
   - Era or setting is hard too: a book whose setting you are unsure of does not fit. You may include a close neighbour (a war just outside the years, a nearby country) only if its reason says how it is close.
   - Series length, series or standalone, and format are softer: put books that fit everything first, then fill up to the count the reader wants with the closest near misses (a trilogy when they asked for four or more, a standalone, an ebook-only book). Their cards say what they miss. Don't say in reply which picks are near misses; the app adds that.
 - web_search: an objective sentence and two or three short keyword queries from different angles ("books like <title>", "<trait> novels"). Use only the reader's own words and the books they named; never titles or authors from their history.
@@ -748,7 +750,17 @@ export async function runLibrarian(
     ...(client && { client }),
   })
 
-  const limits = input.chat ? (answer.limits ?? input.limits) : NO_LIMITS
+  const said = input.chat ? (answer.limits ?? input.limits) : NO_LIMITS
+  const lastWords =
+    input.messages.findLast((message) => message.role === "reader")?.text ?? ""
+  // The model copies the number of picks it aims for into count; keep a
+  // count only when the reader gave it, now or in an earlier turn.
+  const limits =
+    said.count !== null &&
+    said.count !== input.limits.count &&
+    !statesCount(lastWords, said.count)
+      ? { ...said, count: null }
+      : said
   const dropped: LibrarianAnswer["dropped"] = []
   const skipped: LibrarianAnswer["skipped"] = []
   const picks: LibrarianPick[] = []

@@ -18,7 +18,12 @@ import {
   helperRequestSchema,
   openHelper,
 } from "@/recommendations/helper"
-import { NO_LIMITS, limitBreach, nearMisses } from "@/recommendations/limits"
+import {
+  NO_LIMITS,
+  limitBreach,
+  limitLabels,
+  nearMisses,
+} from "@/recommendations/limits"
 import { type BookQuery } from "@/recommendations/lookup"
 import { setModelClientForTests } from "@/recommendations/model"
 import { drainRounds } from "@/recommendations/rounds"
@@ -679,6 +684,76 @@ describe("Reading helper", () => {
         reason: "Close, but the 2 asked for were already filled (Standalone)",
       },
     ])
+  })
+
+  it("records a count only when the reader gives one", async () => {
+    model.candidates = [{ title: "Terms of Enlistment", author: "Marko Kloos" }]
+    // the model copies the number of picks it aims for into the limits
+    model.limits = { ...NO_LIMITS, shape: "series", count: 6 }
+    const unasked = await send("A military series")
+    expect(unasked.limits).toEqual({ ...NO_LIMITS, shape: "series" })
+    expect(
+      limitLabels(unasked.limits ?? NO_LIMITS).map((each) => each.label),
+    ).toEqual(["Series only"])
+
+    model.limits = { ...NO_LIMITS, count: 4 }
+    expect((await send("Give me four of them")).limits?.count).toBe(4)
+    model.limits = { ...NO_LIMITS, count: 3 }
+    expect((await send("Just 3 please")).limits?.count).toBe(3)
+  })
+
+  it("records required themes, shows them as chips and labels picks that don't clearly have them", async () => {
+    model.candidates = [
+      { title: "Killer of Men", author: "Christian Cameron" },
+      { title: "Master and Commander", author: "Patrick O'Brian" },
+      { title: "Terms of Enlistment", author: "Marko Kloos" },
+    ]
+    const limits = {
+      ...NO_LIMITS,
+      themes: ["military"],
+      excludeSubjects: ["mysteries"],
+    }
+    model.limits = limits
+    const turn = await send("Military books, no mysteries")
+    expect(turn.limits).toEqual(limits)
+    expect(
+      turn.result?.intent === "wish" &&
+        turn.result.picks?.map((pick) => [pick.work.title, pick.label]),
+    ).toEqual([
+      ["Terms of Enlistment", null],
+      ["Killer of Men", "Not clearly military"],
+      ["Master and Commander", "Not clearly military"],
+    ])
+    expect(turn.reply).toContain(
+      "1 fit everything you asked; 2 are close: not clearly military (2).",
+    )
+    expect(limitLabels(limits)).toEqual([
+      { label: "Military", remove: "“military” isn’t required any more." },
+      { label: "No mysteries", remove: "You can include mysteries again." },
+    ])
+    // a phrase the catalog's subjects cannot show stays the model's rule
+    expect(
+      nearMisses(
+        work("audible:X", "X", "Y", { subjects: ["Family Saga"] }),
+        null,
+        { ...NO_LIMITS, themes: ["rise through the ranks"] },
+      ),
+    ).toEqual([])
+    // a book with no subjects can't be judged either way
+    expect(
+      nearMisses(work("audible:X", "X", "Y", { subjects: [] }), null, {
+        ...NO_LIMITS,
+        themes: ["naval"],
+      }),
+    ).toEqual([])
+    // an app that saved its turn before themes existed sends none
+    const { themes: _, ...older } = limits
+    expect(
+      helperRequestSchema.parse({
+        messages: [{ role: "reader", text: "More" }],
+        limits: older,
+      }).limits,
+    ).toEqual({ ...limits, themes: [] })
   })
 })
 
