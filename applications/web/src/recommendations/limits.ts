@@ -64,9 +64,11 @@ export function limitLabels(limits: ConversationLimits): LimitLabel[] {
     labels.push({ label: "Series only", remove: "Standalones are fine too." })
   }
   for (const subject of limits.excludeSubjects) {
+    // The model names a subject in the singular or plural ("mystery",
+    // "mysteries"); this wording reads right for both.
     labels.push({
       label: `No ${subject}`,
-      remove: `${subject[0]?.toUpperCase() ?? ""}${subject.slice(1)} are fine again.`,
+      remove: `You can include ${subject} again.`,
     })
   }
   if (limits.era) {
