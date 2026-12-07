@@ -36,6 +36,7 @@ export async function register() {
   const { env } = await import("./env")
   const { startLogRetention } = await import("./logRetention")
   const { startEventLogPruning } = await import("./eventLogPruning")
+  const { startAuditPruning } = await import("./audit")
 
   startLogRetention()
 
@@ -61,6 +62,7 @@ export async function register() {
 
   // Start after running db migrations
   startEventLogPruning()
+  startAuditPruning()
 
   try {
     await getWatcher().start()

@@ -2008,3 +2008,30 @@ CREATE TABLE home_hidden_sync (
   hidden_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, book_uuid)
 );
+CREATE TABLE helper_trace (
+  uuid TEXT PRIMARY KEY NOT NULL DEFAULT (uuid ()),
+  user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+  reader_text TEXT NOT NULL,
+  reply TEXT,
+  limits TEXT NOT NULL DEFAULT '{}',
+  model TEXT NOT NULL,
+  tool_calls TEXT NOT NULL DEFAULT '[]',
+  dropped TEXT NOT NULL DEFAULT '[]',
+  picks TEXT NOT NULL DEFAULT '[]',
+  cost_microusd INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_helper_trace_user ON helper_trace (user_id, created_at);
+CREATE INDEX idx_helper_trace_created ON helper_trace (created_at);
+CREATE TABLE release_search_snapshot (
+  uuid TEXT PRIMARY KEY NOT NULL DEFAULT (uuid ()),
+  user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
+  work TEXT NOT NULL,
+  ebooks TEXT NOT NULL DEFAULT '[]',
+  audios TEXT NOT NULL DEFAULT '[]',
+  recommended TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_release_search_snapshot_user ON release_search_snapshot (user_id, created_at);
+CREATE INDEX idx_release_search_snapshot_created ON release_search_snapshot (created_at);

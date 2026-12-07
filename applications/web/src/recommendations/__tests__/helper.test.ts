@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { type TestDbContext, setupTestDb } from "@/__tests__/harness/testDb"
+import { getAuditTrail } from "@/audit"
 import { setCatalogForTests } from "@/catalog"
 import {
   getAllPicks,
@@ -359,6 +360,92 @@ describe("Reading helper", () => {
     model.silent = true
     await expect(send("Try a new series")).rejects.toThrow("not JSON")
     expect(await spentMicroUsdSince("2000-01-01")).toBe(2 * CALL_MICRO_USD)
+  })
+
+  describe("audit trail", () => {
+    it("keeps each turn for its reader: words, reply, tools, picks left out and why, cost", async () => {
+      model.candidates = [
+        { title: "Killer of Men", author: "Christian Cameron" },
+      ]
+      model.citeNothing.add("Killer of Men")
+      model.script = (step) =>
+        step === 0
+          ? [
+              {
+                name: "check_books",
+                input: { books: [book("Killer of Men")] },
+              },
+            ]
+          : [
+              answer({
+                reply: "Here are two.",
+                show: "picks",
+                picks: [
+                  {
+                    key: "audible:KM1",
+                    reason: "Ancient war",
+                    why: "",
+                    basis: ["e999"],
+                    stretch: false,
+                  },
+                  {
+                    key: "audible:INVENTED",
+                    reason: "Made up",
+                    why: "",
+                    basis: ["e1"],
+                    stretch: false,
+                  },
+                ],
+              }),
+            ]
+      const turn = await send("Something with ancient battles")
+
+      const other = seedReader(ctx, "reader-b")
+      expect((await getAuditTrail(other, 10)).helperTurns).toEqual([])
+      const [trace] = (await getAuditTrail(reader, 10)).helperTurns
+      expect(trace).toMatchObject({
+        readerText: "Something with ancient battles",
+        reply: turn.reply,
+        model: AI.model,
+        limits: NO_LIMITS,
+        picks: [],
+        dropped: [
+          { title: "Killer of Men", reason: "Rests on no real fact" },
+          { title: "audible:INVENTED", reason: "Not checked in this turn" },
+        ],
+        costMicrousd: 2 * CALL_MICRO_USD,
+        error: null,
+      })
+      expect(trace?.toolCalls).toEqual([
+        {
+          name: "check_books",
+          input: { books: [book("Killer of Men")] },
+          result: expect.stringContaining("Killer of Men") as unknown,
+          error: null,
+        },
+      ])
+      expect(trace?.toolCalls[0]?.result.length).toBeLessThanOrEqual(300)
+    })
+
+    it("keeps the picks a turn showed, and a failed turn with its error and cost", async () => {
+      seedHistory()
+      model.candidates = [
+        { title: "Killer of Men", author: "Christian Cameron" },
+      ]
+      await send("Something with ancient battles")
+      model.silent = true
+      await expect(send("Try a new series")).rejects.toThrow("not JSON")
+
+      const [failed, shown] = (await getAuditTrail(reader, 10)).helperTurns
+      expect(shown?.picks.map((pick) => pick.title)).toEqual(["Killer of Men"])
+      expect(failed).toMatchObject({
+        readerText: "Try a new series",
+        reply: null,
+        picks: [],
+        costMicrousd: 2 * CALL_MICRO_USD,
+      })
+      expect(failed?.error).toContain("not JSON")
+    })
   })
 
   it("has no side effects for an off-topic message and never injects a second reader’s history", async () => {

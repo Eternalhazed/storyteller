@@ -113,3 +113,23 @@ Each reader's history, profile and picks are theirs alone. Every model call is
 for one reader and holds only that reader's titles, authors, ratings and
 answers, never book text. A reader can turn off "Use my reading history" to base
 picks only on their Storyteller library and answers.
+
+## Audit trail
+
+So that a reader's report about the Reading helper or the request picker can be
+checked afterwards, the server keeps, for each reader separately:
+
+- **Every Reading helper turn**: the reader's latest message, the reply, the
+  limits in force after it, the model, each tool the model called with its input
+  and the first 300 characters of the result, each pick it chose that was left
+  out and why (a broken limit, a book that can't be a pick, one never checked,
+  or one with no real fact behind it), the picks shown, the cost, and the error
+  when the turn failed.
+- **Every release search the request picker makes**: each ebook and audiobook
+  release with its source and id, title, seeders, file types, flags and why it
+  was left out, and the recommended pair with its reasons.
+
+Nothing else from the conversation and no keys or tokens are kept. Entries are
+deleted after 30 days. An admin (a user who can change settings) can read one
+reader's trail at a time with `GET /api/v2/audit?userId=<id>`, newest first; add
+`limit` (1 to 200, default 50) to see more or fewer.

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 
+import { recordReleaseSearch } from "@/audit"
 import { withHasPermission } from "@/auth/auth"
 import { kindleConverter } from "@/requests/convert"
 import {
@@ -25,7 +26,8 @@ export const dynamic = "force-dynamic"
  *       Releases nobody is sharing are left out. A few packs listed without
  *       their files are opened per search, so the book inside one can be
  *       taken instead of the pack being ruled out. Pass `seriesUuid` to
- *       prefer the edition of your other books in that series.
+ *       prefer the edition of your other books in that series. The list is
+ *       kept for 30 days in your audit trail.
  */
 export const POST = withHasPermission("bookRead")(async (request) => {
   const runtime = getRequestRuntime()
@@ -53,12 +55,9 @@ export const POST = withHasPermission("bookRead")(async (request) => {
     const context = { work, editionNarrators, canConvert }
     const ebooks = rankReleases(ebookReleases, "ebook", context)
     const audios = rankReleases(audioReleases, "audio", context)
-    return NextResponse.json({
-      library,
-      ebooks,
-      audios,
-      recommendation: recommendPair(ebooks, audios, context),
-    })
+    const recommendation = recommendPair(ebooks, audios, context)
+    await recordReleaseSearch(userId, work, ebooks, audios, recommendation)
+    return NextResponse.json({ library, ebooks, audios, recommendation })
   } catch (error) {
     return requestErrorResponse(error)
   }

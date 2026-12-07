@@ -201,6 +201,10 @@ const TABLES = {
   homeHiddenSync: {
     exclude: "served by the syncs API as hiddenFromHome, not synced",
   },
+  helperTrace: { exclude: "server-internal audit trail, admin API only" },
+  releaseSearchSnapshot: {
+    exclude: "server-internal audit trail, admin API only",
+  },
 
   book: {
     custom:

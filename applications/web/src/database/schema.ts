@@ -379,6 +379,33 @@ export interface ExternalSource {
   uuid: Generated<import("@/uuid").UUID>
 }
 
+export interface HelperTrace {
+  costMicrousd: Generated<number>
+  createdAt: Generated<string>
+  dropped: ColumnType<
+    import("@/audit").DroppedTrace[],
+    string | undefined,
+    string
+  >
+  error: string | null
+  limits: ColumnType<
+    import("@/recommendations/limits").ConversationLimits,
+    string | undefined,
+    string
+  >
+  model: string
+  picks: ColumnType<import("@/audit").PickTrace[], string | undefined, string>
+  readerText: string
+  reply: string | null
+  toolCalls: ColumnType<
+    import("@/audit").ToolCallTrace[],
+    string | undefined,
+    string
+  >
+  userId: import("@/uuid").UUID
+  uuid: Generated<import("@/uuid").UUID>
+}
+
 export interface HelperTurn {
   costMicrousd: number
   createdAt: Generated<string>
@@ -754,6 +781,24 @@ export interface RecommendationRound {
   uuid: Generated<import("@/uuid").UUID>
 }
 
+export interface ReleaseSearchSnapshot {
+  audios: ColumnType<
+    import("@/audit").ReleaseTrace[],
+    string | undefined,
+    string
+  >
+  createdAt: Generated<string>
+  ebooks: ColumnType<
+    import("@/audit").ReleaseTrace[],
+    string | undefined,
+    string
+  >
+  recommended: ColumnType<import("@/audit").RecommendedTrace, string, string>
+  userId: import("@/uuid").UUID
+  uuid: Generated<import("@/uuid").UUID>
+  work: ColumnType<import("@/requests/types").ChosenWork, string, string>
+}
+
 export interface Series {
   createdAt: Generated<string>
   description: string | null
@@ -1021,6 +1066,7 @@ export interface DB {
   eventLog: EventLog
   externalData: ExternalData
   externalSource: ExternalSource
+  helperTrace: HelperTrace
   helperTurn: HelperTurn
   historyImportJob: HistoryImportJob
   homeHiddenSync: HomeHiddenSync
@@ -1043,6 +1089,7 @@ export interface DB {
   recommendation: Recommendation
   recommendationReader: RecommendationReader
   recommendationRound: RecommendationRound
+  releaseSearchSnapshot: ReleaseSearchSnapshot
   series: Series
   seriesAutomation: SeriesAutomation
   seriesCatalogSummary: SeriesCatalogSummary

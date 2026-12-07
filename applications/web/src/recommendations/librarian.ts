@@ -7,6 +7,11 @@ import {
   runToolLoop,
 } from "@storyteller/xray"
 
+import {
+  type DroppedTrace,
+  type ToolCallTrace,
+  summarizeToolResult,
+} from "@/audit"
 import { getCatalog } from "@/catalog"
 import {
   authorKey,
@@ -136,6 +141,8 @@ export type LibrarianInput = {
   exclude: string[]
   /** Spent outside the model; kept even when the answer fails. */
   spend: { searchMicroUsd: number }
+  /** Each tool call is added here as it finishes, even when the turn fails. */
+  toolCalls?: ToolCallTrace[]
   /** Limits active before this turn, carried from earlier ones. */
   limits: ConversationLimits
 }
@@ -162,7 +169,9 @@ export type LibrarianAnswer = {
   /** The limits after this turn, enforced on the picks. */
   limits: ConversationLimits
   /** Picks the model chose that broke a limit, with why. */
-  dropped: { title: string; reason: string }[]
+  dropped: DroppedTrace[]
+  /** Other picks the model chose that could not be shown, with why. */
+  skipped: DroppedTrace[]
 }
 
 const LENGTH_LABELS: Record<SeriesLength, string> = {
@@ -236,7 +245,10 @@ export async function runLibrarian(
   }
   const excluded = new Set(input.exclude)
   /** Every book a tool showed the model, by the keys it may pick. */
-  const checked = new Map<string, { candidate: Candidate; ok: boolean }>()
+  const checked = new Map<
+    string,
+    { candidate: Candidate; ok: boolean; status: string }
+  >()
   const ignoredTwice: string[] = []
   let found: LibrarianAnswer["found"] = null
   let searches = 0
@@ -295,7 +307,11 @@ export async function runLibrarian(
               ))
     const ok = state === "available" || state === "household"
     for (const key of new Set([work.key, placed.work.key])) {
-      checked.set(key, { candidate: placed, ok })
+      checked.set(key, {
+        candidate: placed,
+        ok,
+        status: state ?? "unavailable",
+      })
     }
     const series = placed.series
     const ref = primarySeries(placed.work.series)
@@ -516,7 +532,29 @@ export async function runLibrarian(
     model: ai.model,
     system: SYSTEM,
     user: `${dataBlock("reader", reader)}\n${task}\nAim for ${String(count)} picks when you recommend.`,
-    tools,
+    tools: tools.map((tool): AnyModelTool => ({
+      ...tool,
+      run: async (toolInput) => {
+        try {
+          const result = await tool.run(toolInput)
+          input.toolCalls?.push({
+            name: tool.name,
+            input: toolInput,
+            result: summarizeToolResult(result),
+            error: null,
+          })
+          return result
+        } catch (error) {
+          input.toolCalls?.push({
+            name: tool.name,
+            input: toolInput,
+            result: "",
+            error: error instanceof Error ? error.message : String(error),
+          })
+          throw error
+        }
+      },
+    })),
     finish: ANSWER,
     maxSteps: MAX_STEPS,
     ...(client && { client }),
@@ -524,10 +562,21 @@ export async function runLibrarian(
 
   const limits = input.chat ? (answer.limits ?? input.limits) : NO_LIMITS
   const dropped: LibrarianAnswer["dropped"] = []
+  const skipped: LibrarianAnswer["skipped"] = []
   const picks: LibrarianPick[] = []
   for (const pick of answer.show === "picks" ? answer.picks : []) {
     const entry = checked.get(pick.key)
-    if (!entry?.ok) continue
+    if (!entry?.ok) {
+      skipped.push(
+        entry
+          ? {
+              title: entry.candidate.work.title,
+              reason: `Can't be a pick: ${entry.status}`,
+            }
+          : { title: pick.key, reason: "Not checked in this turn" },
+      )
+      continue
+    }
     const { work, series } = entry.candidate
     const breach = limitBreach(
       work,
@@ -552,7 +601,10 @@ export async function runLibrarian(
       ).values(),
     ]
     // A reason that rests on nothing real is not shown.
-    if (!facts.length) continue
+    if (!facts.length) {
+      skipped.push({ title: work.title, reason: "Rests on no real fact" })
+      continue
+    }
     picks.push({
       candidate: entry.candidate,
       reason: pick.reason,
@@ -573,5 +625,6 @@ export async function runLibrarian(
     ignoredTwice,
     limits,
     dropped,
+    skipped,
   }
 }

@@ -2,6 +2,7 @@ import { z } from "zod"
 
 import { StructuredCallError, costMicroUsd } from "@storyteller/xray"
 
+import { type PickTrace, type ToolCallTrace, recordHelperTrace } from "@/audit"
 import { db } from "@/database/connection"
 import {
   completeRound,
@@ -195,6 +196,8 @@ export async function answerHelper(
   const prefs = preferencesOf(await getReader(userId))
   const data = await loadReaderData(userId, prefs)
   const spend = { searchMicroUsd: 0 }
+  const toolCalls: ToolCallTrace[] = []
+  const readerText = messages.at(-1)?.text ?? ""
   let answer: LibrarianAnswer
   try {
     answer = await runLibrarian({
@@ -211,23 +214,32 @@ export async function answerHelper(
       restIgnored: false,
       exclude: [],
       spend,
+      toolCalls,
       limits: carried,
     })
   } catch (error) {
+    const cost =
+      (error instanceof StructuredCallError
+        ? costMicroUsd(ai.model, error.usage)
+        : 0) + spend.searchMicroUsd
     if (error instanceof StructuredCallError || spend.searchMicroUsd) {
-      await chargeTurn(
-        userId,
-        (error instanceof StructuredCallError
-          ? costMicroUsd(ai.model, error.usage)
-          : 0) + spend.searchMicroUsd,
-      )
+      await chargeTurn(userId, cost)
     }
+    await recordHelperTrace(userId, {
+      readerText,
+      reply: null,
+      limits: carried,
+      model: ai.model,
+      toolCalls,
+      dropped: [],
+      picks: [],
+      costMicrousd: cost,
+      error: error instanceof Error ? error.message : String(error),
+    })
     throw error
   }
-  await chargeTurn(
-    userId,
-    costMicroUsd(ai.model, answer.usage) + spend.searchMicroUsd,
-  )
+  const cost = costMicroUsd(ai.model, answer.usage) + spend.searchMicroUsd
+  await chargeTurn(userId, cost)
 
   const result =
     answer.show === "picks"
@@ -254,13 +266,35 @@ export async function answerHelper(
   const offered = [
     ...new Set(answer.chips.map((chip) => chip.trim()).filter(Boolean)),
   ]
-  return {
-    reply,
+  const chips =
     // After acting, the model often offers nothing; keep a way forward.
-    chips: offered.length || !result ? offered : FOLLOW_UPS[result.intent],
-    result,
+    offered.length || !result ? offered : FOLLOW_UPS[result.intent]
+  const shownPicks: PickTrace[] =
+    result?.intent === "get"
+      ? result.cards.map(({ work }) => ({
+          title: work.title,
+          authors: work.authors,
+          key: work.key,
+        }))
+      : result?.intent === "next" || result?.intent === "wish"
+        ? (result.picks ?? []).map(({ work }) => ({
+            title: work.title,
+            authors: work.authors,
+            key: work.key,
+          }))
+        : []
+  await recordHelperTrace(userId, {
+    readerText,
+    reply,
     limits: answer.limits,
-  }
+    model: ai.model,
+    toolCalls,
+    dropped: [...answer.dropped, ...answer.skipped],
+    picks: shownPicks,
+    costMicrousd: cost,
+    error: null,
+  })
+  return { reply, chips, result, limits: answer.limits }
 }
 
 const FOLLOW_UPS: Record<AskResult["intent"], string[]> = {
