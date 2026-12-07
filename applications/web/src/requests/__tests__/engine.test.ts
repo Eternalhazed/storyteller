@@ -1270,6 +1270,47 @@ describe("delivery engine", () => {
     )
   })
 
+  it("does not count time waiting in the client's queue toward a stall", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([
+      { ...release("e1", "ebook"), title: "Book" },
+    ])
+    const request = await requestEbook(reader, adapter)
+    const clock = { now: 1_000 }
+    const { engine: run, sent } = engine(adapter, clock)
+    const hash = request.ebookInfohash!
+
+    await run.tick() // added, then held in the client's queue for an hour
+    const torrent = adapter.torrents.get(hash)!
+    adapter.torrents.set(hash, { ...torrent, state: "queued" })
+    for (let waited = 0; waited < 2 * STALL_MS; waited += 15_000) {
+      clock.now += 15_000
+      await run.tick()
+    }
+    assert.strictEqual(
+      (await getBookRequest(request.uuid))?.ebookStatus,
+      "downloading",
+    )
+
+    // the client starts it but no data comes: the 30 minutes count from here
+    adapter.torrents.set(hash, torrent)
+    clock.now += STALL_MS - 60_000
+    await run.tick()
+    assert.strictEqual(
+      (await getBookRequest(request.uuid))?.ebookStatus,
+      "downloading",
+    )
+    clock.now += 60_000
+    await run.tick()
+    assert.strictEqual(
+      (await getBookRequest(request.uuid))?.ebookStatus,
+      "stalled",
+    )
+    assert.deepStrictEqual(sent, ["ebook-stalled"])
+  })
+
   it("retries a stalled replacement on schedule after a transient failure", async () => {
     using ctx = setupTestDb()
     const [reader] = household(ctx)

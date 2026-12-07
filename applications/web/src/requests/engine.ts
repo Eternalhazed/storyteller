@@ -44,6 +44,11 @@ import {
 
 /** No new bytes for this long after adding means the download is stalled. */
 export const STALL_MS = 30 * 60_000
+/**
+ * How far behind the stall clock may fall while the client keeps a download
+ * waiting in its queue; holding it there costs one write a minute.
+ */
+const QUEUED_CLOCK_MS = 60_000
 
 export type RequestNotifier = (
   request: BookRequest,
@@ -634,6 +639,19 @@ export class RequestEngine {
           ? { kind: `${format}-resumed`, message: `${name}: downloading again` }
           : undefined,
       )
+    }
+
+    // Waiting its turn in the client's queue is not a stall: no one has been
+    // asked for data yet, and a replacement would wait in the same queue. The
+    // 30 minutes start once the client runs it.
+    if (torrent.state === "queued") {
+      const held = fields.progressAt ?? fields.addedAt ?? now
+      return now - held >= QUEUED_CLOCK_MS || fields.addedAt === null
+        ? await this.update(
+            request,
+            prefixed(format, { progressAt: now, ...firstSeen }),
+          )
+        : request
     }
 
     const since = fields.progressAt ?? fields.addedAt ?? now
