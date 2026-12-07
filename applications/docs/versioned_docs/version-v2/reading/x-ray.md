@@ -13,8 +13,8 @@ book at once.
 In the mobile reader, **Just now** recalls entries from the recent passage.
 Mentions are grouped by chapter; chapters without titles use their book order
 (for example, **Chapter 12**). Tap a mention to open its passage and briefly see
-the matched sentence. **Back to where I was** returns to your reading position
-without saving progress at the reference.
+the matched sentence. **Return** goes back to your reading position without
+saving progress at the reference.
 
 ## Enable X-Ray
 

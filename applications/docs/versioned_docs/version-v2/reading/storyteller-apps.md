@@ -145,10 +145,10 @@ automatically, or turn this off in **Settings → Finishing books**.
 ## Returning after looking up a passage
 
 Opening a passage from X-Ray, Bookmarks, or Highlights lets you look around
-without replacing your saved reading position. Tap **Back to where I was** in
-the reader or player to return to the original passage, even after visiting more
-than one reference. If you want to save the place you found instead, open the
-navigation sheet and tap **Continue here**.
+without replacing your saved reading position. Tap **Return** (it shows the page
+you came from) in the reader or player to return to the original passage, even
+after visiting more than one reference. If you want to save the place you found
+instead, open the navigation sheet and tap **Continue here**.
 
 Contents jumps outside a preview still move your saved position and offer a
 one-tap undo. During a preview, reading or listening progress stays at the
@@ -156,6 +156,15 @@ original location, and X-Ray does not reveal information beyond it. Narration
 pauses for a preview and does not restart automatically when you return. If
 another device reports a newer position during a preview, it is offered after
 you return.
+
+## Turning pages during a read-along
+
+Turning or scrolling away from the narrated page while a read-along plays keeps
+you where you are; narration carries on without moving the page. **Return**
+shows the narrated page and whether it is ahead of or behind you; tap it to go
+back. Narration also picks you up again when it reaches the page you are on. To
+start narration somewhere else, double-tap a sentence. Screen-reader users can
+use the **Play from here** action on **Return** to start from the page shown.
 
 ## Magazines on the home screen
 

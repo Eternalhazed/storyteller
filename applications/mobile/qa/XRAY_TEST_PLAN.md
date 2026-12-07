@@ -35,8 +35,8 @@ an emulator; the fixes below still need their targeted device checks.
 - [ ] In airplane mode, note the first visible sentence. Tap an older mention,
       reopen X-Ray, then tap another mention.
 - [ ] Expected: each passage opens on the first tap, the sheet closes, and the
-      chosen sentence appears briefly. **Back to where I was** returns to the
-      original passage and does not save the preview as reading progress.
+      chosen sentence appears briefly. **Return** goes back to the original
+      passage and does not save the preview as reading progress.
 - [ ] Repeat in a landscape spread and in continuous scroll. Confirm the
       original reading sentence is visible, not just the same chapter or page
       number.
