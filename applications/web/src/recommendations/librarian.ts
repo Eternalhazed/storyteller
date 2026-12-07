@@ -39,8 +39,10 @@ import {
 import {
   type ConversationLimits,
   NO_LIMITS,
+  type NearMiss,
   conversationLimitsSchema,
   limitBreach,
+  nearMisses,
 } from "./limits"
 import { type BookQuery, card, findBook, findBooks } from "./lookup"
 import { dataBlock, modelClient } from "./model"
@@ -68,7 +70,10 @@ How to work:
 - To act you may ask one short question (show "nothing") with 2–5 chips the reader can tap. Act within three questions; never ask just to fill a slot or repeat an answered question.
 - Picks: real, published novels; a series starts where check_books says the reader should start. At most two by one author and one per series; at most one stretch outside their usual subjects, marked stretch. Each pick has reason (one line under 90 characters naming the strongest link to this reader or the request), why (at most two short sentences) and basis: ids of facts from the profile or tool results that the reason rests on. Cite at least one; never invent ids.
 - Preferences from the profile (series or standalone, series length, format, favoured subjects) are soft: prefer books that fit, but a clearly better book that crosses one is fine, and its card will say so. Never pick avoided subjects or authors, or books the reader turned down.
-- Limits the reader states in this conversation are hard: minimum or maximum series length, series or standalone, genres or subjects they rule out ("no mysteries"), when or where the books are set, format, and how many they want. Never pick a book that breaks one; a book whose setting you are unsure of does not fit an era limit. Limits carry over from <active_limits> to every later turn until the reader changes or lifts one. In chat, answer.limits is always the full active set after this message. When fewer books fit than the reader asked for, show fewer and say so; never fill up with books that break a limit.
+- Limits the reader states in this conversation: minimum or maximum series length, series or standalone, genres or subjects they rule out ("no mysteries"), when or where the books are set, format, and how many they want. Limits carry over from <active_limits> to every later turn until the reader changes or lifts one. In chat, answer.limits is always the full active set after this message.
+  - Ruled-out genres or subjects are hard: never pick such a book.
+  - Era or setting is hard too: a book whose setting you are unsure of does not fit. You may include a close neighbour (a war just outside the years, a nearby country) only if its reason says how it is close.
+  - Series length, series or standalone, and format are softer: put books that fit everything first, then fill up to the count the reader wants with the closest near misses (a trilogy when they asked for four or more, a standalone, an ebook-only book). Their cards say what they miss. Don't say in reply which picks are near misses; the app adds that.
 - web_search: an objective sentence and two or three short keyword queries from different angles ("books like <title>", "<trait> novels"). Use only the reader's own words and the books they named; never titles or authors from their history.
 - reply: 1–3 short sentences about what you show. Never claim to have requested anything; this tool never requests books. chips: 2–5 short next steps.
 - A helper message may end with "[Shown: …]" listing the cards the reader saw; use it for follow-ups ("the second one", "skip the first").`
@@ -153,6 +158,11 @@ export type LibrarianPick = {
   why: string
   evidence: Evidence[]
   stretch: boolean
+  /**
+   * Limits from the conversation the pick misses but is kept for, shown on
+   * its card; empty when it fits them all.
+   */
+  misses: NearMiss[]
 }
 
 export type LibrarianAnswer = {
@@ -578,7 +588,12 @@ export async function runLibrarian(
       continue
     }
     const { work, series } = entry.candidate
-    const breach = limitBreach(
+    const breach = limitBreach(work, limits)
+    if (breach) {
+      dropped.push({ title: work.title, reason: breach })
+      continue
+    }
+    const misses = nearMisses(
       work,
       series
         ? series.catalog.books.length
@@ -587,10 +602,6 @@ export async function runLibrarian(
           : null,
       limits,
     )
-    if (breach) {
-      dropped.push({ title: work.title, reason: breach })
-      continue
-    }
     // The model sometimes repeats the fact after its id ("e3: You said…").
     const cited = pick.basis.flatMap(
       (id) => evidence.get(/^e\d+/.exec(id.trim())?.[0] ?? id) ?? [],
@@ -611,6 +622,18 @@ export async function runLibrarian(
       why: pick.why,
       evidence: facts,
       stretch: pick.stretch,
+      misses,
+    })
+  }
+  // Picks that fit everything first; near misses only fill up to the count.
+  const fits = picks.filter((pick) => !pick.misses.length)
+  const close = picks.filter((pick) => pick.misses.length)
+  const target = Math.min(limits.count ?? input.count, input.count)
+  const room = Math.max(0, target - fits.length)
+  for (const pick of close.slice(room)) {
+    skipped.push({
+      title: pick.candidate.work.title,
+      reason: `Close, but the ${String(target)} asked for were already filled (${pick.misses.map((miss) => miss.label).join("; ")})`,
     })
   }
 
@@ -619,7 +642,7 @@ export async function runLibrarian(
     chips: answer.chips,
     show: answer.show,
     found: answer.show === "found_books" ? found : null,
-    picks,
+    picks: [...fits, ...close.slice(0, room)],
     finished: answer.finished,
     usage,
     ignoredTwice,

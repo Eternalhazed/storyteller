@@ -14,7 +14,7 @@ import {
   helperRequestSchema,
   openHelper,
 } from "@/recommendations/helper"
-import { NO_LIMITS, limitBreach } from "@/recommendations/limits"
+import { NO_LIMITS, limitBreach, nearMisses } from "@/recommendations/limits"
 import { type BookQuery } from "@/recommendations/lookup"
 import { setModelClientForTests } from "@/recommendations/model"
 import { drainRounds } from "@/recommendations/rounds"
@@ -527,11 +527,12 @@ describe("Reading helper", () => {
     ).toBe(false)
   })
 
-  it("drops picks that break the conversation's limits, carries them to the next turn and says so", async () => {
+  it("keeps near misses labelled after the full fits, carries limits to the next turn and says so", async () => {
+    // Near misses first, so only the code can put the full fit ahead.
     model.candidates = [
-      { title: "Master and Commander", author: "Patrick O'Brian" },
       { title: "Terms of Enlistment", author: "Marko Kloos" },
       { title: "Killer of Men", author: "Christian Cameron" },
+      { title: "Master and Commander", author: "Patrick O'Brian" },
     ]
     // The model forgets to restate the limits; the carried ones still hold.
     const carried = { ...NO_LIMITS, minSeriesBooks: 4, count: 3 }
@@ -550,9 +551,23 @@ describe("Reading helper", () => {
     expect(first.limits).toEqual(carried)
     expect(
       first.result?.intent === "wish" &&
-        first.result.picks?.map((pick) => pick.work.title),
-    ).toEqual(["Master and Commander"])
-    expect(first.reply).toContain("Only 1 of the 3 you asked for fit")
+        first.result.picks?.map((pick) => [pick.work.title, pick.label]),
+    ).toEqual([
+      ["Master and Commander", null],
+      ["Terms of Enlistment", "3-book series, short of the 4 you asked for"],
+      ["Killer of Men", "Standalone"],
+    ])
+    expect(first.reply).toContain(
+      "1 fit everything you asked; 2 are close: a trilogy and a standalone.",
+    )
+    // the trail keeps near misses as labels on picks, not as drops
+    const [trace] = (await getAuditTrail(reader, 10)).helperTurns
+    expect(trace?.dropped).toEqual([])
+    expect(trace?.picks.map((pick) => pick.label)).toEqual([
+      null,
+      "3-book series, short of the 4 you asked for",
+      "Standalone",
+    ])
 
     // A limit stated in this turn applies to this turn's picks.
     model.script = (step) =>
@@ -591,32 +606,70 @@ describe("Reading helper", () => {
     )
   })
 
-  it("reads limits as the catalog can check them", () => {
+  it("rules out excluded subjects and labels the limits a pick only misses", () => {
     const mystery = work("audible:X", "X", "Y", {
       subjects: ["Mystery, Thriller & Suspense"],
     })
+    // a ruled-out genre is still dropped
     expect(
-      limitBreach(mystery, null, {
-        ...NO_LIMITS,
-        excludeSubjects: ["mysteries"],
-      }),
+      limitBreach(mystery, { ...NO_LIMITS, excludeSubjects: ["mysteries"] }),
     ).toBe("about mysteries")
-    expect(limitBreach(mystery, 3, { ...NO_LIMITS, shape: "standalone" })).toBe(
-      "part of a series",
+    // series shape, length and format are near misses with a label
+    expect(limitBreach(mystery, { ...NO_LIMITS, minSeriesBooks: 5 })).toBeNull()
+    const labels = (
+      seriesBooks: number | null | undefined,
+      limits: Partial<typeof NO_LIMITS>,
+      book = mystery,
+    ) =>
+      nearMisses(book, seriesBooks, { ...NO_LIMITS, ...limits }).map(
+        ({ label, noun }) => [label, noun],
+      )
+    expect(labels(3, { shape: "standalone" })).toEqual([
+      ["Part of a 3-book series", "a trilogy"],
+    ])
+    expect(labels(null, { maxSeriesBooks: 3 })).toEqual([
+      ["Standalone", "a standalone"],
+    ])
+    expect(labels(4, { minSeriesBooks: 5 })).toEqual([
+      ["4-book series, short of the 5 you asked for", "a 4-book series"],
+    ])
+    expect(labels(12, { maxSeriesBooks: 5 })).toEqual([
+      ["12-book series, more than the 5 you asked for", "a 12-book series"],
+    ])
+    // A series the catalog could not list cannot be measured.
+    expect(labels(undefined, { minSeriesBooks: 5 })).toEqual([])
+    expect(
+      labels(null, { format: "audiobook" }, work("ol:X", "X", "Y")),
+    ).toEqual([["Ebook only", "an ebook-only book"]])
+    expect(labels(5, { minSeriesBooks: 5, format: "audiobook" })).toEqual([])
+  })
+
+  it("fills up to the count with near misses only after the full fits", async () => {
+    model.candidates = [
+      { title: "Terms of Enlistment", author: "Marko Kloos" },
+      { title: "Killer of Men", author: "Christian Cameron" },
+      { title: "Master and Commander", author: "Patrick O'Brian" },
+    ]
+    const turn = await answerHelper(
+      reader,
+      AI,
+      [{ role: "reader", text: "Two series of at least four books" }],
+      { ...NO_LIMITS, minSeriesBooks: 4, count: 2 },
     )
     expect(
-      limitBreach(mystery, null, { ...NO_LIMITS, maxSeriesBooks: 3 }),
-    ).toBe("not part of a series")
-    // A series the catalog could not list cannot be measured.
-    expect(
-      limitBreach(mystery, undefined, { ...NO_LIMITS, minSeriesBooks: 5 }),
-    ).toBeNull()
-    expect(
-      limitBreach(work("ol:X", "X", "Y"), null, {
-        ...NO_LIMITS,
-        format: "audiobook",
-      }),
-    ).toBe("no audiobook")
+      turn.result?.intent === "wish" &&
+        turn.result.picks?.map((pick) => pick.work.title),
+    ).toEqual(["Master and Commander", "Terms of Enlistment"])
+    expect(turn.reply).toContain(
+      "1 fit everything you asked; 1 is close: a trilogy.",
+    )
+    const [trace] = (await getAuditTrail(reader, 10)).helperTurns
+    expect(trace?.dropped).toEqual([
+      {
+        title: "Killer of Men",
+        reason: "Close, but the 2 asked for were already filled (Standalone)",
+      },
+    ])
   })
 })
 

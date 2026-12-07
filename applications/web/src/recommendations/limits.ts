@@ -3,9 +3,10 @@ import { z } from "zod"
 import { type CatalogWork } from "@/catalog/types"
 
 /**
- * Limits the reader set in the conversation. Unlike profile preferences
- * they are hard: they hold for every later turn until the reader changes
- * them, and picks that break one the catalog can check are dropped.
+ * Limits the reader set in the conversation. They hold for every later turn
+ * until the reader changes them. A ruled-out subject is hard: picks about it
+ * are dropped. Series shape and length and format are kept as near misses:
+ * shown after the picks that fit everything, labelled with what they miss.
  */
 export const conversationLimitsSchema = z.object({
   /** Fewest books a series must have. */
@@ -99,37 +100,15 @@ function stems(text: string): string[] {
 }
 
 /**
- * Why a pick breaks a limit the catalog can check, or null. Era stays a
- * rule for the model: catalog data cannot tell when a book is set.
+ * Why a pick is ruled out by a limit, or null: a subject the reader excluded.
+ * Era stays a rule for the model: catalog data cannot tell when a book is
+ * set. Fiction is enforced for every pick, and books the reader has are
+ * never picks, so neither is a limit here.
  */
 export function limitBreach(
   work: CatalogWork,
-  /**
-   * Books in the pick's series: null when it stands alone, undefined when
-   * it belongs to a series the catalog could not list.
-   */
-  seriesBooks: number | null | undefined,
   limits: ConversationLimits,
 ): string | null {
-  if (limits.shape === "standalone") {
-    if (seriesBooks !== null) return "part of a series"
-  } else if (
-    (limits.shape === "series" ||
-      limits.minSeriesBooks !== null ||
-      limits.maxSeriesBooks !== null) &&
-    seriesBooks === null
-  ) {
-    return "not part of a series"
-  }
-  if (typeof seriesBooks === "number") {
-    if (
-      (limits.minSeriesBooks !== null && seriesBooks < limits.minSeriesBooks) ||
-      (limits.maxSeriesBooks !== null && seriesBooks > limits.maxSeriesBooks)
-    )
-      return `series has ${String(seriesBooks)} books`
-  }
-  if (limits.format === "audiobook" && !work.key.startsWith("audible:"))
-    return "no audiobook"
   const subjects = new Set(work.subjects.flatMap(stems))
   const excluded = limits.excludeSubjects.find((subject) => {
     const words = stems(subject)
@@ -138,23 +117,118 @@ export function limitBreach(
   return excluded ? `about ${excluded}` : null
 }
 
-/** A plain sentence when fewer picks survive than the reader asked for. */
-export function shortfallText(
-  shown: number,
+/** A limit a pick misses that the reader may live with, and how to say so. */
+export type NearMiss = {
+  /** For the card: "3-book series, short of the 5 you asked for". */
+  label: string
+  /** For the reply: "a trilogy". */
+  noun: string
+}
+
+function seriesNoun(books: number): string {
+  return books === 2
+    ? "a duology"
+    : books === 3
+      ? "a trilogy"
+      : `a ${String(books)}-book series`
+}
+
+/**
+ * The limits a pick misses but is still worth showing for: series or
+ * standalone, series length and audiobook.
+ */
+export function nearMisses(
+  work: CatalogWork,
+  /**
+   * Books in the pick's series: null when it stands alone, undefined when
+   * it belongs to a series the catalog could not list.
+   */
+  seriesBooks: number | null | undefined,
   limits: ConversationLimits,
-  dropped: number,
-  maxPicks: number,
-): string | null {
+): NearMiss[] {
+  const { minSeriesBooks: min, maxSeriesBooks: max } = limits
+  const misses: NearMiss[] = []
+  if (limits.shape === "standalone") {
+    if (seriesBooks !== null) {
+      misses.push(
+        typeof seriesBooks === "number"
+          ? {
+              label: `Part of a ${String(seriesBooks)}-book series`,
+              noun: seriesNoun(seriesBooks),
+            }
+          : { label: "Part of a series", noun: "a series book" },
+      )
+    }
+  } else if (
+    (limits.shape === "series" || min !== null || max !== null) &&
+    seriesBooks === null
+  ) {
+    misses.push({ label: "Standalone", noun: "a standalone" })
+  } else if (typeof seriesBooks === "number") {
+    // a series the catalog could not list cannot be measured
+    const books = String(seriesBooks)
+    if (min !== null && seriesBooks < min) {
+      misses.push({
+        label: `${books}-book series, short of the ${String(min)} you asked for`,
+        noun: seriesNoun(seriesBooks),
+      })
+    } else if (max !== null && seriesBooks > max) {
+      misses.push({
+        label: `${books}-book series, more than the ${String(max)} you asked for`,
+        noun: seriesNoun(seriesBooks),
+      })
+    }
+  }
+  if (limits.format === "audiobook" && !work.key.startsWith("audible:")) {
+    misses.push({ label: "Ebook only", noun: "an ebook-only book" })
+  }
+  return misses
+}
+
+function listed(items: string[]): string {
+  return items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`
+}
+
+/**
+ * Plain sentences about how the picks shown fit: how many fit everything
+ * and which are close, fewer than asked for, or how many were left out.
+ */
+export function fitText({
+  fits,
+  close,
+  limits,
+  dropped,
+  maxPicks,
+}: {
+  /** Picks shown that fit every limit. */
+  fits: number
+  /** How each near miss shown falls short ("a trilogy"). */
+  close: string[]
+  limits: ConversationLimits
+  /** Picks left out for a limit that rules them out. */
+  dropped: number
+  maxPicks: number
+}): string | null {
   const wanted = limits.count
+  const shown = fits + close.length
   const parts: string[] = []
   if (wanted !== null && wanted > maxPicks) {
     parts.push(`I can show at most ${String(maxPicks)} at a time.`)
+  }
+  if (close.length) {
+    parts.push(
+      `${fits ? `${String(fits)} fit everything you asked` : "None fit everything you asked"}; ${String(close.length)} ${close.length === 1 ? "is" : "are"} close: ${listed(close)}.`,
+    )
   }
   const target = wanted === null ? null : Math.min(wanted, maxPicks)
   if (target !== null && shown < target) {
     parts.push(
       shown
-        ? `Only ${String(shown)} of the ${String(target)} you asked for fit your limits.`
+        ? close.length
+          ? `That's ${String(shown)} of the ${String(target)} you asked for.`
+          : `Only ${String(shown)} of the ${String(target)} you asked for fit your limits.`
         : "Nothing I found fits all your limits.",
     )
   } else if (dropped > 0) {

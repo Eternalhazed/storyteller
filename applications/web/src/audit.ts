@@ -28,7 +28,16 @@ export type ToolCallTrace = {
 /** A book the model picked that the server left out, and why. */
 export type DroppedTrace = { title: string; reason: string }
 
-export type PickTrace = { title: string; authors: string[]; key: string }
+/**
+ * A pick shown, with its card label: for a near miss, the limits it misses
+ * ("Standalone", "Ebook only"), which are kept as labels rather than drops.
+ */
+export type PickTrace = {
+  title: string
+  authors: string[]
+  key: string
+  label: string | null
+}
 
 /** One release as the request picker listed it. */
 export type ReleaseTrace = {

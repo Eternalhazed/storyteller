@@ -20,7 +20,7 @@ import {
   type ConversationLimits,
   NO_LIMITS,
   conversationLimitsSchema,
-  shortfallText,
+  fitText,
 } from "./limits"
 import { libraryBook } from "./lookup"
 import { buildProfile, isColdStart, loadReaderData } from "./reader"
@@ -245,24 +245,32 @@ export async function answerHelper(
     answer.show === "picks"
       ? await savePicks(userId, ai, messages, answer)
       : answer.found
-  // Picks promised but none survived the checks: say so, not "here they are".
-  const shown =
+  const shownViews =
     result?.intent === "next" || result?.intent === "wish"
-      ? (result.picks?.length ?? 0)
-      : 0
-  const shortfall =
+      ? (result.picks ?? [])
+      : []
+  // What each pick shown misses of the reader's limits, by catalog key.
+  const misses = new Map(
+    answer.picks.map((pick) => [pick.candidate.work.key, pick.misses]),
+  )
+  const close = shownViews.flatMap(
+    (view) => misses.get(view.work.key)?.[0]?.noun ?? [],
+  )
+  // Picks promised but none survived the checks: say so, not "here they are".
+  const fit =
     answer.show === "picks"
-      ? shortfallText(
-          shown,
-          answer.limits,
-          answer.dropped.length,
-          SECTION_LIMITS.asked,
-        )
+      ? fitText({
+          fits: shownViews.length - close.length,
+          close,
+          limits: answer.limits,
+          dropped: answer.dropped.length,
+          maxPicks: SECTION_LIMITS.asked,
+        })
       : null
   const reply =
-    answer.show === "picks" && !result && !shortfall
+    answer.show === "picks" && !result && !fit
       ? NOTHING_FIT
-      : [answer.reply.trim(), shortfall].filter(Boolean).join(" ")
+      : [answer.reply.trim(), fit].filter(Boolean).join(" ")
   const offered = [
     ...new Set(answer.chips.map((chip) => chip.trim()).filter(Boolean)),
   ]
@@ -275,14 +283,14 @@ export async function answerHelper(
           title: work.title,
           authors: work.authors,
           key: work.key,
+          label: null,
         }))
-      : result?.intent === "next" || result?.intent === "wish"
-        ? (result.picks ?? []).map(({ work }) => ({
-            title: work.title,
-            authors: work.authors,
-            key: work.key,
-          }))
-        : []
+      : shownViews.map(({ work, label }) => ({
+          title: work.title,
+          authors: work.authors,
+          key: work.key,
+          label,
+        }))
   await recordHelperTrace(userId, {
     readerText,
     reply,

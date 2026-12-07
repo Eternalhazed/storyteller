@@ -122,9 +122,11 @@ checked afterwards, the server keeps, for each reader separately:
 - **Every Reading helper turn**: the reader's latest message, the reply, the
   limits in force after it, the model, each tool the model called with its input
   and the first 300 characters of the result, each pick it chose that was left
-  out and why (a broken limit, a book that can't be a pick, one never checked,
-  or one with no real fact behind it), the picks shown, the cost, and the error
-  when the turn failed.
+  out and why (a ruled-out subject, a book that can't be a pick, one never
+  checked, one with no real fact behind it, or a near miss not needed to reach
+  the count), the picks shown with their card labels (a near miss's label says
+  which limit it misses: "Standalone", "Ebook only", "3-book series, short of
+  the 5 you asked for"), the cost, and the error when the turn failed.
 - **Every release search the request picker makes**: each ebook and audiobook
   release with its source and id, title, seeders, file types, flags and why it
   was left out, and the recommended pair with its reasons.

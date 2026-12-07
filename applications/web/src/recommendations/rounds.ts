@@ -301,20 +301,23 @@ export function pickRows(
       fitScore: null,
       adjustedScore: null,
       pill: item.stretch ? "stretch" : candidate.pill,
+      // What a near miss misses from the reader's stated limits comes first.
       // Without the catalog's series listing the shape and length are
       // unknown (catalogs omit series for some series books): no label
       // rather than a wrong "Standalone".
-      label: preferenceLabel(
-        {
-          seriesBooks: candidate.series?.catalog.books.length ?? null,
-          hasAudio: candidate.work.key.startsWith("audible:"),
-        },
-        {
-          seriesShape: candidate.series ? prefs.seriesShape : "either",
-          seriesLength: prefs.seriesLength,
-          needsAudio,
-        },
-      ),
+      label: item.misses.length
+        ? item.misses.map((miss) => miss.label).join(" · ")
+        : preferenceLabel(
+            {
+              seriesBooks: candidate.series?.catalog.books.length ?? null,
+              hasAudio: candidate.work.key.startsWith("audible:"),
+            },
+            {
+              seriesShape: candidate.series ? prefs.seriesShape : "either",
+              seriesLength: prefs.seriesLength,
+              needsAudio,
+            },
+          ),
       note: candidate.note,
       reason: item.reason.slice(0, 140),
       why: item.why.slice(0, 1000),
@@ -418,6 +421,7 @@ function seriesShown(candidates: Candidate[]): Shown[] {
         .join(" "),
       evidence: candidate.evidence,
       stretch: false,
+      misses: [],
       score: candidate.prior,
     }
   })
@@ -431,6 +435,7 @@ function listShown(candidates: Candidate[]): Shown[] {
     why: candidate.note ?? "You listed it yourself, and it is still unread.",
     evidence: candidate.evidence,
     stretch: false,
+    misses: [],
     score: candidate.prior,
   }))
 }
