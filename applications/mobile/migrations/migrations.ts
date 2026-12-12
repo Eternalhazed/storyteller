@@ -74,6 +74,7 @@ import {
   down as addReaderRatingDown,
   up as addReaderRatingUp,
 } from "./1795000000005_add_reader_rating"
+import { up as localImportLinksUp } from "./1795000000006_local_import_links"
 
 export const migrations = {
   "1757893743063_init": {
@@ -158,4 +159,5 @@ export const migrations = {
     up: addReaderRatingUp,
     down: addReaderRatingDown,
   },
+  "1795000000006_local_import_links": { up: localImportLinksUp },
 }
