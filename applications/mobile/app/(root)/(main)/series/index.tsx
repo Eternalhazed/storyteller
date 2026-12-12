@@ -1,5 +1,5 @@
-import { Link, Stack as RouterStack, useLocalSearchParams } from "expo-router"
-import { useMemo, useState } from "react"
+import { Link, useLocalSearchParams } from "expo-router"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   FlatList,
   Pressable,
@@ -9,11 +9,10 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { BackButton } from "@/components/BackButton"
 import { BookThumbnailImage } from "@/components/BookThumbnail"
+import { useNavigationRailWidth } from "@/components/LibraryNavigation"
 import { LoadingView } from "@/components/LoadingView"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
-import { ScreenBackButton } from "@/components/ScreenBackButton"
 import { calculateBookGridLayout } from "@/components/bookGridLayout"
 import {
   seriesAnnouncementLabel,
@@ -23,7 +22,6 @@ import {
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
 import { useSeriesProgress } from "@/hooks/useSeriesProgress"
-import { usesSystemHeader } from "@/lib/nativeChrome"
 import { useListBooksQuery } from "@/store/localApi"
 import type { SeriesState } from "@/store/seriesProgress"
 
@@ -45,7 +43,13 @@ export default function SeriesListScreen() {
   )
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const availableWidth = width - insets.left - insets.right
+  const availableWidth =
+    width - insets.left - insets.right - useNavigationRailWidth()
+  const anchor = useRef(0)
+  useEffect(() => {
+    const target = FILTERS.find(({ value }) => value === params.filter)
+    if (target) setFilter(target.value)
+  }, [params.filter])
   const grid = calculateBookGridLayout(availableWidth)
   const columns = Math.max(1, Math.floor(grid.numColumns / 2))
   const cardWidth = Math.floor(
@@ -73,34 +77,37 @@ export default function SeriesListScreen() {
     })
   }, [allSeries, filter, sort])
 
+  const list = useRef<FlatList<(typeof series)[number]>>(null)
+  const trackAnchor = useRef(
+    ({
+      viewableItems,
+    }: {
+      viewableItems: { index?: number | null | undefined }[]
+    }) => {
+      const first = viewableItems[0]?.index
+      if (first != null) anchor.current = first
+    },
+  ).current
   if (isLoading) return <LoadingView />
 
   return (
-    <View className={usesSystemHeader ? "flex-1" : "pt-safe flex-1"}>
-      {usesSystemHeader ? (
-        <>
-          <RouterStack.Header style={{ shadowColor: "transparent" }} />
-          <RouterStack.Title style={{ fontFamily: "YoungSerif" }}>
-            Series
-          </RouterStack.Title>
-          <ScreenBackButton />
-        </>
-      ) : (
-        <View className="px-safe-or-2 flex-row items-center gap-2">
-          <BackButton />
-          <Text
-            className="font-youngserif my-2 font-normal tracking-normal"
-            variant="h3"
-          >
-            Series
-          </Text>
-        </View>
-      )}
+    <View className="flex-1">
       <FlatList
         key={columns}
         data={series}
         numColumns={columns}
-        keyExtractor={(entry) => entry.uuid}
+        initialScrollIndex={Math.floor(
+          Math.min(anchor.current, Math.max(0, series.length - 1)) / columns,
+        )}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          list.current?.scrollToOffset({
+            offset: averageItemLength * index,
+            animated: false,
+          })
+        }}
+        ref={list}
+        onViewableItemsChanged={trackAnchor}
+        keyExtractor={(entry) => `${entry.books[0]?.serverUuid}:${entry.uuid}`}
         contentContainerStyle={{
           paddingLeft: insets.left + 18,
           paddingRight: insets.right + 18,
@@ -108,13 +115,10 @@ export default function SeriesListScreen() {
           gap: 12,
         }}
         columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
-        contentInsetAdjustmentBehavior={
-          usesSystemHeader ? "automatic" : "never"
-        }
         ListHeaderComponent={
           <View className="gap-3 py-3">
             <Text className="text-muted-foreground text-sm">
-              {allSeries.length} series
+              {series.length} series
             </Text>
             <View className="gap-2">
               <Text className="text-muted-foreground text-sm">Sort by</Text>
@@ -178,7 +182,15 @@ export default function SeriesListScreen() {
           )
           return (
             <Link
-              href={{ pathname: "/series/[uuid]", params: { uuid: item.uuid } }}
+              href={{
+                pathname: "/series/[uuid]",
+                params: {
+                  uuid: item.uuid,
+                  ...(item.books[0]?.serverUuid
+                    ? { server: item.books[0].serverUuid }
+                    : {}),
+                },
+              }}
               asChild
             >
               <Pressable

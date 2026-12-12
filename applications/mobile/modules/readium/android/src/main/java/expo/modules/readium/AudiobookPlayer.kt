@@ -44,7 +44,6 @@ import androidx.media3.session.SessionToken
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,6 +64,7 @@ import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.fromEpubHref
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -126,12 +126,13 @@ data class Track(
             return Track(
                 uri = mediaItem.localConfiguration?.uri ?: return null,
                 relativeUri = mediaItem.mediaId,
-                bookUuid = mediaItem.localConfiguration?.tag as? String ?: return null,
+                bookUuid = mediaItem.mediaMetadata.extras?.getString("bookUuid") ?: return null,
                 title = mediaItem.mediaMetadata.title?.toString() ?: return null,
                 bookTitle = mediaItem.mediaMetadata.albumTitle?.toString() ?: return null,
                 author = mediaItem.mediaMetadata.artist?.toString(),
                 narrator = mediaItem.mediaMetadata.composer?.toString(),
-                duration = mediaItem.mediaMetadata.durationMs?.toDouble() ?: return null,
+                // Media3 stores milliseconds; the JS track and seek APIs use seconds.
+                duration = mediaItem.mediaMetadata.durationMs?.let { it / 1000.0 } ?: return null,
                 mimeType = mediaItem.localConfiguration?.mimeType ?: return null,
                 coverUri = mediaItem.mediaMetadata.artworkUri
             )
@@ -139,8 +140,24 @@ data class Track(
     }
 }
 
+data class PlaybackClipSource(
+    val bookUuid: String,
+    val format: String,
+    val attempt: String,
+    val queueId: String = attempt,
+) {
+    fun toJson() = mapOf("bookUuid" to bookUuid, "format" to format, "attempt" to attempt)
+
+    fun owns(item: MediaItem?): Boolean {
+        val extras = item?.mediaMetadata?.extras ?: return false
+        return extras.getString("playbackQueueId") == queueId &&
+            extras.getString("bookUuid") == bookUuid &&
+            extras.getString("format") == format
+    }
+}
+
 interface Listener : Player.Listener {
-    fun onClipChanged(overlayPar: OverlayPar, locator: Locator)
+    fun onClipChanged(overlayPar: OverlayPar, locator: Locator, source: PlaybackClipSource)
     fun onNarrationChanged()
     fun onPositionChanged(position: Double)
     fun onSleepTimerExpired(deadline: Double)
@@ -174,6 +191,8 @@ class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
     private var mediaIdToClips = mapOf<String, List<OverlayPar>>()
+    private var pendingTrackSchedule: Player.Listener? = null
+    private var scheduledQueueId: String? = null
     private var clipEventMessage: PlayerMessage? = null
 
     @Volatile
@@ -420,26 +439,29 @@ class PlaybackService : MediaLibraryService() {
 
     @androidx.annotation.OptIn(UnstableApi::class)
     private fun scheduleMessages(mediaItem: MediaItem, index: Int) {
+        val extras = mediaItem.mediaMetadata.extras ?: return
+        if (extras.getString("format") != "readaloud") return
+        val bookUuid = extras.getString("bookUuid") ?: return
+        val queueId = extras.getString("playbackQueueId") ?: return
         val trackClips = mediaIdToClips[mediaItem.mediaId] ?: return
 
         trackClips.forEach { clip ->
-            player?.createMessage { messageType, payload ->
-                // Send custom command to notify clients about clip change
-                val clip = payload as OverlayPar
-                notifyClipChanged(clip)
+            player?.createMessage { _, _ ->
+                notifyClipChanged(clip, bookUuid, queueId)
             }?.apply {
                 setPosition(index, (clip.start * 1000).roundToLong())
-                setPayload(clip)
                 setDeleteAfterDelivery(false)
                 send()
             }
         }
     }
 
-    private fun notifyClipChanged(clip: OverlayPar) {
+    private fun notifyClipChanged(clip: OverlayPar, bookUuid: String, queueId: String) {
         mediaSession?.broadcastCustomCommand(
             SessionCommand("CLIP_CHANGED", Bundle()),
             Bundle().apply {
+                putString("bookUuid", bookUuid)
+                putString("playbackQueueId", queueId)
                 putString(
                     "clip", JSONObject(
                         mapOf(
@@ -592,6 +614,7 @@ class PlaybackService : MediaLibraryService() {
 
         val extractedDir = File(filesDir, "books/extracted/${entry.uuid}/${entry.format}")
         val total = readingOrder.length()
+        val queueId = UUID.randomUUID().toString()
         val tracks = mutableListOf<MediaItem>()
         for (i in 0 until total) {
             val resource = readingOrder.optJSONObject(i) ?: continue
@@ -613,6 +636,7 @@ class PlaybackService : MediaLibraryService() {
                     setExtras(Bundle().apply {
                         putString("bookUuid", entry.uuid)
                         putString("format", entry.format)
+                        putString("playbackQueueId", queueId)
                     })
                 }
                 .build()
@@ -798,34 +822,38 @@ class PlaybackService : MediaLibraryService() {
                     "TRACK_LOAD_STARTED" -> {
                         val trackCount = args.getInt("trackCount")
                         val bookUuid = args.getString("bookUuid") ?: return result
+                        val queueId = args.getString("playbackQueueId") ?: return result
+                        if (queueId == scheduledQueueId) return result
+                        val player = session.player
 
-                        if (session.player.mediaItemCount == trackCount && trackCount > 0) {
+                        pendingTrackSchedule?.let(player::removeListener)
+                        pendingTrackSchedule = null
+
+                        fun scheduleLoadedQueue(): Boolean {
+                            if (trackCount == 0 || player.mediaItemCount != trackCount ||
+                                player.getMediaItemAt(0).mediaMetadata.extras?.getString("playbackQueueId") != queueId
+                            ) return false
+
+                            scheduledQueueId = queueId
                             sortClips(bookUuid)
-                            for (i in 0..session.player.mediaItemCount - 1) {
-                                val mediaItem = session.player.getMediaItemAt(i)
-
-                                scheduleMessages(mediaItem, i)
+                            for (i in 0 until trackCount) {
+                                val item = player.getMediaItemAt(i)
+                                scheduleMessages(item, i)
+                                item.mediaMetadata.artworkUri?.let(::grantArtworkUriPermissions)
                             }
-                        } else {
-                            session.player.addListener(object : Player.Listener {
-                                override fun onTimelineChanged(
-                                    timeline: Timeline,
-                                    reason: Int
-                                ) {
-                                    if (session.player.mediaItemCount != trackCount || trackCount == 0) return
+                            return true
+                        }
 
-                                    session.player.removeListener(this)
-                                    sortClips(bookUuid)
-                                    for (i in 0..session.player.mediaItemCount - 1) {
-                                        val mediaItem = session.player.getMediaItemAt(i)
-
-                                        scheduleMessages(mediaItem, i)
-                                        grantArtworkUriPermissions(
-                                            mediaItem.mediaMetadata.artworkUri ?: continue
-                                        )
-                                    }
+                        if (!scheduleLoadedQueue()) {
+                            val pending = object : Player.Listener {
+                                override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                                    if (!scheduleLoadedQueue()) return
+                                    player.removeListener(this)
+                                    pendingTrackSchedule = null
                                 }
-                            })
+                            }
+                            pendingTrackSchedule = pending
+                            player.addListener(pending)
                         }
                     }
 
@@ -967,7 +995,9 @@ class AudiobookPlayer(
     val appContext: AppContext,
     val listener: Listener
 ) : Player.Listener, MediaController.Listener {
-    var bookUuid: String? = null
+    private var clipSource: PlaybackClipSource? = null
+    private var controllerGeneration = 0L
+    private val bookUuid: String? get() = clipSource?.bookUuid
     @Volatile
     var controller: MediaController? = null
     var relativeUriToIndex: Map<String, Int> = mapOf()
@@ -997,154 +1027,112 @@ class AudiobookPlayer(
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
+    // Both callers run on Main. A delayed controller must not reattach after
+    // unload or after a newer load/connect has claimed the player.
     @androidx.annotation.OptIn(UnstableApi::class)
-    suspend fun loadTracks(tracks: List<Track>) {
+    private suspend fun openController(): MediaController? {
         val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-        val sessionToken =
-            SessionToken(context, ComponentName(context, PlaybackService::class.java))
-
-        unload()
-
-        val controllerFuture =
-            MediaController.Builder(context, sessionToken).setListener(this).buildAsync()
-
-        controllerFuture.addListener(
-            {
-                val controller = controllerFuture.get()
-                this.controller = controller
-
-                controller.addListener(listener)
-                controller.addListener(this@AudiobookPlayer)
-
-                val firstTrack = tracks.firstOrNull() ?: return@addListener
-                val bookUuid = firstTrack.bookUuid
-                this.bookUuid = bookUuid
-
-                controller.sendCustomCommand(
-                    SessionCommand("TRACK_LOAD_STARTED", Bundle.EMPTY),
-                    Bundle().apply {
-                        putInt("trackCount", tracks.size)
-                        putString("bookUuid", bookUuid)
-                    }
-                )
-
-                val clips = BookService.getOverlayClips(bookUuid)
-
-                val relativeUriToClipsMutable =
-                    mutableMapOf<String, MutableList<OverlayPar>>().withDefault { mutableListOf() }
-                for (clip in clips) {
-                    val trackClips = relativeUriToClipsMutable.getValue(clip.audioResource)
-                    trackClips.add(clip)
-                    relativeUriToClipsMutable[clip.audioResource] = trackClips
-                }
-                relativeUriToClips = relativeUriToClipsMutable
-
-                val relativeUriToIndexMutable = mutableMapOf<String, Int>()
-                tracks.forEachIndexed { index, track ->
-                    val metadata = MediaMetadata.Builder().apply {
-                        setTrackNumber(index + 1)
-                        setTotalTrackCount(tracks.size)
-                        setArtworkUri(track.coverUri)
-                        setArtist(track.author)
-                        setComposer(track.narrator)
-                        setAlbumTitle(track.bookTitle)
-                        setDurationMs(track.duration.roundToLong())
-                        setTitle(track.title)
-                        setExtras(Bundle().apply { putString("bookUuid", bookUuid) })
-                    }.build()
-
-                    val mediaItem =
-                        MediaItem.Builder().apply {
-                            setMediaId(track.relativeUri)
-                            setUri(track.uri)
-                            setMimeType(track.mimeType)
-                            setMediaMetadata(metadata)
-                        }.build()
-
-                    controller.addMediaItem(mediaItem)
-                    relativeUriToIndexMutable[track.relativeUri] = index
-                }
-                relativeUriToIndex = relativeUriToIndexMutable
-
-                controller.prepare()
-            },
-            MoreExecutors.directExecutor()
-        )
-
-        controllerFuture.await()
-
-        listener.onTrackChanged(
-            getCurrentTrack() ?: return,
-            getPosition(),
-            controller?.currentMediaItemIndex ?: 0
-        )
+        val generation = ++controllerGeneration
+        val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val opened = MediaController.Builder(context, sessionToken).setListener(this).buildAsync().await()
+        if (controllerGeneration != generation) {
+            opened.release()
+            return null
+        }
+        return opened
     }
 
-    // Attaches a controller to a session that is already playing (e.g. one
-    // started from Android Auto) without re-queueing or seeking, so that the
-    // native -> JS event pipeline starts emitting for it. The passed tracks are
-    // used only to identify the book and seed lookups; the queue and playback
-    // position are left untouched.
+    private fun attachController(controller: MediaController) {
+        this.controller = controller
+        controller.addListener(listener)
+        controller.addListener(this)
+    }
+
     @androidx.annotation.OptIn(UnstableApi::class)
-    suspend fun connectToActiveSession(tracks: List<Track>) {
-        val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+    suspend fun loadTracks(tracks: List<Track>, attempt: String, format: String) {
+        unload()
+        val bookUuid = tracks.first().bookUuid
+        val controller = openController() ?: return
+        attachController(controller)
+        val source = PlaybackClipSource(bookUuid, format, attempt)
+        clipSource = source
+        relativeUriToClips = BookService.getOverlayClips(bookUuid).groupBy { it.audioResource }
 
-        // Already attached (e.g. the app connected first) — nothing to do.
-        if (controller != null) return
-
-        val sessionToken =
-            SessionToken(context, ComponentName(context, PlaybackService::class.java))
-
-        val controllerFuture =
-            MediaController.Builder(context, sessionToken).setListener(this).buildAsync()
-
-        controllerFuture.addListener(
-            {
-                val controller = controllerFuture.get()
-                this.controller = controller
-
-                controller.addListener(listener)
-                controller.addListener(this@AudiobookPlayer)
-
-                val bookUuid =
-                    tracks.firstOrNull()?.bookUuid
-                        ?: controller.currentMediaItem
-                            ?.let { getTrackFromMediaItem(it) }
-                            ?.bookUuid
-                this.bookUuid = bookUuid
-
-                if (bookUuid != null) {
-                    val clips = BookService.getOverlayClips(bookUuid)
-                    val relativeUriToClipsMutable =
-                        mutableMapOf<String, MutableList<OverlayPar>>().withDefault { mutableListOf() }
-                    for (clip in clips) {
-                        val trackClips = relativeUriToClipsMutable.getValue(clip.audioResource)
-                        trackClips.add(clip)
-                        relativeUriToClipsMutable[clip.audioResource] = trackClips
-                    }
-                    relativeUriToClips = relativeUriToClipsMutable
-                }
-
-                // Build the relativeUri -> index map from the queue the session
-                // is already playing; never add or seek media items here.
-                val relativeUriToIndexMutable = mutableMapOf<String, Int>()
-                for (i in 0 until controller.mediaItemCount) {
-                    relativeUriToIndexMutable[controller.getMediaItemAt(i).mediaId] = i
-                }
-                relativeUriToIndex = relativeUriToIndexMutable
-                refreshNarrationSnapshot(controller)
-            },
-            MoreExecutors.directExecutor()
+        controller.sendCustomCommand(
+            SessionCommand("TRACK_LOAD_STARTED", Bundle.EMPTY),
+            Bundle().apply {
+                putInt("trackCount", tracks.size)
+                putString("bookUuid", bookUuid)
+                putString("playbackQueueId", source.queueId)
+            }
         )
 
-        controllerFuture.await()
+        val indexes = mutableMapOf<String, Int>()
+        tracks.forEachIndexed { index, track ->
+            val metadata = MediaMetadata.Builder().apply {
+                setTrackNumber(index + 1)
+                setTotalTrackCount(tracks.size)
+                setArtworkUri(track.coverUri)
+                setArtist(track.author)
+                setComposer(track.narrator)
+                setAlbumTitle(track.bookTitle)
+                setDurationMs((track.duration * 1000).roundToLong())
+                setTitle(track.title)
+                setExtras(Bundle().apply {
+                    putString("bookUuid", bookUuid)
+                    putString("format", format)
+                    putString("playbackQueueId", source.queueId)
+                })
+            }.build()
 
-        // Catch JS up to the session's current state. onIsPlayingChanged here is
-        // the listener (ReadiumModule) callback, not our Player.Listener override,
-        // so it only forwards state to JS without starting the progress collector.
-        getCurrentTrack()?.let { track ->
-            listener.onTrackChanged(track, getPosition(), getCurrentTrackIndex())
+            controller.addMediaItem(MediaItem.Builder().apply {
+                setMediaId(track.relativeUri)
+                setUri(track.uri)
+                setMimeType(track.mimeType)
+                setMediaMetadata(metadata)
+            }.build())
+            indexes[track.relativeUri] = index
         }
+        relativeUriToIndex = indexes
+
+        controller.prepare()
+        getCurrentTrack()?.let { listener.onTrackChanged(it, getPosition(), getCurrentTrackIndex()) }
+    }
+
+    // Associate JS identity with the active Android Auto queue without
+    // re-queueing or seeking. The queue can change before the headless task attaches.
+    @androidx.annotation.OptIn(UnstableApi::class)
+    suspend fun connectToActiveSession(tracks: List<Track>, attempt: String, format: String) {
+        val existing = controller
+        val active = existing ?: openController() ?: return
+        val bookUuid = tracks.first().bookUuid
+        val item = active.currentMediaItem
+        val source = item?.mediaMetadata?.extras?.getString("playbackQueueId")
+            ?.let { PlaybackClipSource(bookUuid, format, attempt, it) }
+        if (source == null || !source.owns(item)) {
+            if (existing == null) active.release()
+            return
+        }
+
+        if (existing == null) attachController(active)
+        clipSource = source
+        relativeUriToClips = BookService.getOverlayClips(bookUuid).groupBy { it.audioResource }
+        val indexes = mutableMapOf<String, Int>()
+        for (i in 0 until active.mediaItemCount) {
+            indexes[active.getMediaItemAt(i).mediaId] = i
+        }
+        relativeUriToIndex = indexes
+        refreshNarrationSnapshot(active)
+        active.sendCustomCommand(
+            SessionCommand("TRACK_LOAD_STARTED", Bundle.EMPTY),
+            Bundle().apply {
+                putInt("trackCount", active.mediaItemCount)
+                putString("bookUuid", bookUuid)
+                putString("playbackQueueId", source.queueId)
+            }
+        )
+
+        getCurrentTrack()?.let { listener.onTrackChanged(it, getPosition(), getCurrentTrackIndex()) }
         listener.onIsPlayingChanged(getIsPlaying())
     }
 
@@ -1158,11 +1146,35 @@ class AudiobookPlayer(
         return player.currentPosition / 1000.0
     }
 
-    fun getCurrentClip(): OverlayPar? {
+    private fun getCurrentClip(): OverlayPar? {
         val ctrl = controller ?: return null
         val mediaId = ctrl.currentMediaItem?.mediaId ?: return null
         val clips = relativeUriToClips[mediaId] ?: return null
         return searchForClip(clips, ctrl.currentPosition / 1000.0)
+    }
+
+    private fun getClipSource(ctrl: MediaController): PlaybackClipSource? =
+        clipSource?.takeIf { it.format == "readaloud" && it.owns(ctrl.currentMediaItem) }
+
+    private suspend fun resolveClip(
+        ctrl: MediaController,
+        source: PlaybackClipSource,
+        clip: OverlayPar,
+    ): Locator? {
+        if (controller !== ctrl || getClipSource(ctrl) !== source) return null
+        val href = Url.fromEpubHref(clip.textResource) ?: return null
+        val locator = BookService.buildFragmentLocator(source.bookUuid, href, clip.fragmentId)
+        // Building a locator reads the publication asynchronously. Even a
+        // reload of the same book can retire the source while it is suspended.
+        return locator.takeIf { controller === ctrl && getClipSource(ctrl) === source }
+    }
+
+    suspend fun getCurrentClipEvent(): Map<String, Any>? {
+        val ctrl = controller ?: return null
+        val source = getClipSource(ctrl) ?: return null
+        val clip = getCurrentClip() ?: return null
+        val locator = resolveClip(ctrl, source, clip) ?: return null
+        return clip.toClipEvent(locator, source)
     }
 
     // Only called by controller-looper callbacks. The UI reads the immutable
@@ -1205,33 +1217,18 @@ class AudiobookPlayer(
     fun getCurrentTrack(): Track? {
         val player = controller ?: return null
         val mediaItem = player.currentMediaItem ?: return null
-        return getTrackFromMediaItem(mediaItem)
+        return Track.fromMediaItem(mediaItem)
     }
 
     fun getCurrentTrackIndex(): Int {
         return controller?.currentMediaItemIndex ?: 0
     }
 
-    private fun getTrackFromMediaItem(item: MediaItem): Track? {
-        return Track(
-            uri = item.localConfiguration?.uri ?: return null,
-            relativeUri = item.mediaId,
-            bookUuid = item.mediaMetadata.extras?.getString("bookUuid") ?: return null,
-            title = item.mediaMetadata.title?.toString() ?: return null,
-            bookTitle = item.mediaMetadata.albumTitle?.toString() ?: return null,
-            author = item.mediaMetadata.artist?.toString(),
-            narrator = item.mediaMetadata.composer?.toString(),
-            duration = item.mediaMetadata.durationMs?.toDouble() ?: return null,
-            mimeType = item.localConfiguration?.mimeType ?: return null,
-            coverUri = item.mediaMetadata.artworkUri
-        )
-    }
-
     fun getTracks(): List<Track> {
         val player = controller ?: return listOf()
         val tracks = mutableListOf<Track>()
         val count = player.mediaItemCount
-        for (i in 0..count - 1) {
+        for (i in 0 until count) {
             val mediaItem = player.getMediaItemAt(i)
             val track = Track.fromMediaItem(mediaItem) ?: continue
             tracks.add(track)
@@ -1240,20 +1237,14 @@ class AudiobookPlayer(
     }
 
     private fun emitClipChange(relativeUri: String, positionSeconds: Double) {
+        val ctrl = controller ?: return
+        val source = getClipSource(ctrl) ?: return
         val trackClips = relativeUriToClips[relativeUri] ?: return
-        val bookUuid = bookUuid ?: return
-        val currentClip = searchForClip(trackClips, positionSeconds)
-        if (currentClip != null) {
-            publishNarrationSnapshot(bookUuid, currentClip)
-            serviceScope.launch {
-                listener.onClipChanged(
-                    currentClip, BookService.buildFragmentLocator(
-                        bookUuid,
-                        Url.fromEpubHref(currentClip.textResource)!!,
-                        currentClip.fragmentId
-                    )
-                )
-            }
+        val clip = searchForClip(trackClips, positionSeconds) ?: return
+        publishNarrationSnapshot(source.bookUuid, clip)
+        serviceScope.launch {
+            val locator = resolveClip(ctrl, source, clip) ?: return@launch
+            listener.onClipChanged(clip, locator, source)
         }
     }
 
@@ -1340,7 +1331,7 @@ class AudiobookPlayer(
             } else {
                 val seekToIndex = player.currentMediaItemIndex - 1
                 val seekToItem = player.getMediaItemAt(seekToIndex)
-                val seekToTrack = getTrackFromMediaItem(seekToItem) ?: return
+                val seekToTrack = Track.fromMediaItem(seekToItem) ?: return
                 player.seekTo(
                     seekToIndex,
                     ((seekToTrack.duration + endPosition) * 1000).roundToLong()
@@ -1423,16 +1414,18 @@ class AudiobookPlayer(
     }
 
     fun unload() {
+        controllerGeneration++
+        clipSource = null
         audioProgressCollector?.cancel()
         audioProgressCollector = null
         scheduledClipEvent = null
-        controller?.run {
+        val previous = controller
+        controller = null
+        previous?.run {
             removeMediaItems(0, mediaItemCount)
             release()
         }
-        controller = null
         publishNarrationSnapshot(null)
-        bookUuid = null
         relativeUriToClips = mapOf()
         relativeUriToIndex = mapOf()
     }
@@ -1489,8 +1482,11 @@ class AudiobookPlayer(
         when (command.customAction) {
             "CLIP_CHANGED" -> {
                 if (!controller.isPlaying) return result
+                val source = getClipSource(controller) ?: return result
+                if (args.getString("bookUuid") != source.bookUuid ||
+                    args.getString("playbackQueueId") != source.queueId
+                ) return result
                 val item = controller.currentMediaItem ?: return result
-                val bookUuid = item.mediaMetadata.extras?.getString("bookUuid") ?: bookUuid ?: return result
                 val clipData = args.getString("clip") ?: return result
                 val clipMap = JSONObject(clipData).toMap()
                 val clip = OverlayPar(
@@ -1500,26 +1496,21 @@ class AudiobookPlayer(
                     clipMap["start"] as? Double ?: (clipMap["start"] as Int).toDouble(),
                     clipMap["end"] as? Double ?: (clipMap["end"] as Int).toDouble(),
                 )
+                if (item.mediaId != clip.audioResource) return result
                 val positionMs = controller.currentPosition
-                if (bookUuid == this.bookUuid && item.mediaId == clip.audioResource &&
-                    positionMs >= (clip.start * 1000).roundToLong() - SCHEDULED_CLIP_EVENT_IMMEDIATE_THRESHOLD_MS &&
+                if (positionMs >= (clip.start * 1000).roundToLong() - SCHEDULED_CLIP_EVENT_IMMEDIATE_THRESHOLD_MS &&
                     positionMs < (clip.end * 1000).roundToLong()
                 ) {
-                    publishNarrationSnapshot(bookUuid, clip)
+                    publishNarrationSnapshot(source.bookUuid, clip)
                 } else {
                     refreshNarrationSnapshot(controller)
                 }
 
                 return serviceScope.future {
-                    val result = SessionResult(SessionResult.RESULT_SUCCESS)
-                    listener.onClipChanged(
-                        clip, BookService.buildFragmentLocator(
-                            bookUuid,
-                            Url.fromEpubHref(clip.textResource)!!,
-                            clip.fragmentId
-                        )
-                    )
-                    result
+                    resolveClip(controller, source, clip)?.let { locator ->
+                        listener.onClipChanged(clip, locator, source)
+                    }
+                    SessionResult(SessionResult.RESULT_SUCCESS)
                 }
             }
 

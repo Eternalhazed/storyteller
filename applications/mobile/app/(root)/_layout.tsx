@@ -44,7 +44,7 @@ export default function ModalLayout() {
         ...(reduceMotion ? { animation: "none" } : {}),
       }}
     >
-      <Stack.Screen name="index" />
+      <Stack.Screen name="(main)" />
       <Stack.Screen
         name="settings"
         options={{
@@ -107,16 +107,6 @@ export default function ModalLayout() {
       <Stack.Screen name="shelf/[type]" />
       <Stack.Screen name="shortlist" />
       <Stack.Screen name="author/[uuid]" />
-      <Stack.Screen name="series/index" />
-      <Stack.Screen
-        name="activity"
-        options={{
-          headerShown: true,
-          headerShadowVisible: false,
-          title: "Book activity",
-          ...javaScriptBackButton(),
-        }}
-      />
       <Stack.Screen
         name="request/index"
         options={{
@@ -147,10 +137,6 @@ export default function ModalLayout() {
       <Stack.Screen
         name="ask"
         options={recommendationScreen("Reading helper")}
-      />
-      <Stack.Screen
-        name="recommendations/index"
-        options={recommendationScreen("Discover")}
       />
       <Stack.Screen
         name="recommendations/preferences"

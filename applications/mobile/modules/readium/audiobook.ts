@@ -28,18 +28,34 @@ export function buildAudiobookLocator(
   tracks: StorytellerTrack[],
   track: StorytellerTrack,
   position: number,
-): ReadiumLocator {
-  let prevDuration = 0
+): ReadiumLocator | undefined {
+  if (!Number.isFinite(position) || position < 0) return undefined
+
   let totalDuration = 0
-  let foundCurrent = false
-  for (const t of tracks) {
-    if (t.relativeUri === track.relativeUri) {
-      foundCurrent = true
-    } else if (!foundCurrent) {
-      prevDuration += t.duration
+  let trackStart = 0
+  let trackDuration: number | undefined
+  for (const item of tracks) {
+    if (
+      item.bookUuid !== track.bookUuid ||
+      !Number.isFinite(item.duration) ||
+      item.duration <= 0
+    )
+      return undefined
+
+    if (item.relativeUri === track.relativeUri) {
+      if (trackDuration !== undefined || item.uri !== track.uri)
+        return undefined
+      trackStart = totalDuration
+      trackDuration = item.duration
     }
-    totalDuration += t.duration
+    totalDuration += item.duration
   }
+  if (
+    trackDuration === undefined ||
+    position > trackDuration ||
+    !Number.isFinite(totalDuration)
+  )
+    return undefined
 
   return {
     href: track.relativeUri,
@@ -47,8 +63,8 @@ export function buildAudiobookLocator(
     type: track.mimeType,
     locations: {
       fragments: [`t=${position}`],
-      progression: position / track.duration,
-      totalProgression: (prevDuration + position) / totalDuration,
+      progression: position / trackDuration,
+      totalProgression: (trackStart + position) / totalDuration,
     },
   }
 }

@@ -23,10 +23,12 @@ export type DownloadTask = DownloadTarget & {
 export function createDownloadLifecycle() {
   let active: DownloadTask | null = null
   const cancelling = new Set<string>()
+  const removing = new Set<string>()
   const key = (target: DownloadTarget) => `${target.bookUuid}:${target.format}`
 
   function begin(target: DownloadTarget): DownloadTask | null {
-    if (active || cancelling.has(key(target))) return null
+    if (active || cancelling.has(key(target)) || removing.has(key(target)))
+      return null
 
     let phase: DownloadPhase = "downloading"
     let cancelTransfer: (() => Promise<unknown>) | undefined
@@ -76,6 +78,35 @@ export function createDownloadLifecycle() {
     isCancelling(target: DownloadTarget) {
       return cancelling.has(key(target))
     },
+    isReserved(target: DownloadTarget) {
+      return cancelling.has(key(target)) || removing.has(key(target))
+    },
+    async withRemoval(
+      {
+        bookUuid,
+        format,
+      }: { bookUuid: string; format?: DownloadFormat | undefined },
+      remove: () => Promise<void>,
+    ) {
+      const keys = format
+        ? [key({ bookUuid, format })]
+        : (["ebook", "audiobook", "readaloud"] as const).map((format) =>
+            key({ bookUuid, format }),
+          )
+      if (
+        (active && keys.includes(key(active))) ||
+        keys.some((id) => removing.has(id) || cancelling.has(id))
+      )
+        return false
+
+      for (const id of keys) removing.add(id)
+      try {
+        await remove()
+        return true
+      } finally {
+        for (const id of keys) removing.delete(id)
+      }
+    },
     async cancel(
       target: DownloadTarget,
       removeFiles: () => Promise<void>,
@@ -85,7 +116,7 @@ export function createDownloadLifecycle() {
         active?.bookUuid === target.bookUuid && active.format === target.format
       const task = ownsTarget ? active : null
       if (task?.phase === "preparing") return false
-      if (cancelling.has(key(target))) return false
+      if (cancelling.has(key(target)) || removing.has(key(target))) return false
 
       // Reserve queued targets too, so the queue cannot start one during cleanup.
       cancelling.add(key(target))
@@ -108,10 +139,17 @@ export function createDownloadLifecycle() {
 
 export const downloadLifecycle = createDownloadLifecycle()
 
-export type DownloadQueueResult = "processed" | "empty" | "blocked"
+export type DownloadQueueResult =
+  | "processed"
+  | "empty"
+  | "blocked"
+  | { skip: DownloadTarget }
 
 export function createDownloadQueue<Context>(
-  processNext: (context: Context) => Promise<DownloadQueueResult>,
+  processNext: (
+    context: Context,
+    skipped: readonly DownloadTarget[],
+  ) => Promise<DownloadQueueResult>,
 ) {
   let running = false
   let enabled = false
@@ -123,15 +161,23 @@ export function createDownloadQueue<Context>(
     if (!enabled || running) return
 
     running = true
+    const skipped: DownloadTarget[] = []
     try {
       while (true) {
         const observedGeneration = generation
-        const result = await processNext(context)
+        const result = await processNext(context, skipped)
+        // Reconsider skipped targets if a cleanup or account change completed
+        // while the SELECT or transfer was in flight.
+        if (observedGeneration !== generation) {
+          skipped.length = 0
+          continue
+        }
+        if (typeof result === "object") {
+          skipped.push(result.skip)
+          continue
+        }
         if (result === "processed") continue
-        // An enqueue or completed cancellation may have changed the rows while
-        // the SELECT was in flight. Never discard that wake-up at a terminal edge.
-        if (observedGeneration !== generation) continue
-        if (result === "empty") enabled = false
+        if (result === "empty" && !skipped.length) enabled = false
         break
       }
     } finally {

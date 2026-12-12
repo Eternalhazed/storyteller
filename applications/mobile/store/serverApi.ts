@@ -647,13 +647,12 @@ export const serverApi = createApi({
     }),
     getShelfBooks: build.query<
       BookWithRelations[],
-      ReaderAccount & { shelfUuid: UUID; limit?: number }
+      ReaderAccount & { shelfUuid: UUID }
     >({
-      query: ({ serverUuid, username, shelfUuid, limit = 50 }) => ({
+      query: ({ serverUuid, username, shelfUuid }) => ({
         url: `/shelves/${shelfUuid}/books`,
         serverUuid,
         username,
-        params: { limit },
       }),
     }),
     createShelf: build.mutation<

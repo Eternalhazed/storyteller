@@ -242,6 +242,7 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
   const grouped = new Map<
     string,
     {
+      uuid: string
       name: string
       entries: { book: Book; position: number | null }[]
       summary: SeriesSummary | undefined
@@ -250,15 +251,17 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
   for (const book of books) {
     const server = book.serverUuid ? summaries?.get(book.serverUuid) : undefined
     for (const series of book.series) {
-      let group = grouped.get(series.uuid)
+      const key = `${book.serverUuid ?? ""}:${series.uuid}`
+      let group = grouped.get(key)
       if (!group) {
         const summary = server?.get(series.uuid)
         group = {
+          uuid: series.uuid,
           name: series.name ?? "",
           entries: [],
           summary: summary?.status === "found" ? summary : undefined,
         }
-        grouped.set(series.uuid, group)
+        grouped.set(key, group)
       }
       group.entries.push({
         book,
@@ -269,7 +272,7 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
     }
   }
 
-  return Array.from(grouped, ([uuid, { name, entries, summary }]) => {
+  return Array.from(grouped.values(), ({ uuid, name, entries, summary }) => {
     entries.sort((a, b) => {
       if (a.position === null) return b.position === null ? 0 : 1
       if (b.position === null) return -1
@@ -347,14 +350,29 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
     for (let position = 1; position <= highestInteger; position++) {
       if (!ownedPositions.has(position)) missing.push(position)
     }
+    const firstAhead = ahead[0]
+    const aheadPosition = firstAhead ? seriesPosition(firstAhead, uuid) : null
+    // Numbered local volumes are enough to identify a gap. Do not advertise
+    // a later copy as Next while an intervening volume is missing.
+    // An unnumbered extra can start a series, but can't establish a
+    // numbered point from which a volume was skipped.
+    const knownGap =
+      furthestStarted === null
+        ? undefined
+        : missing.find(
+            (position) =>
+              position > (furthestRead ?? 0) &&
+              (aheadPosition === null || position < aheadPosition),
+          )
     const following = furthestRead === null ? null : furthestRead + 1
     const nextMissing =
-      ahead.length === 0 &&
+      knownGap ??
+      (ahead.length === 0 &&
       following !== null &&
       Number.isInteger(following) &&
       !ownedPositions.has(following)
         ? following
-        : null
+        : null)
 
     return {
       uuid,
@@ -363,10 +381,14 @@ export function getSeriesProgress<Book extends SeriesProgressBook>(
       furthestRead,
       ahead,
       behind,
-      next: ahead[0] ?? null,
+      next: knownGap === undefined ? (firstAhead ?? null) : null,
       missing,
       nextMissing,
-      state: !started ? "notStarted" : ahead.length ? "inProgress" : "caughtUp",
+      state: !started
+        ? "notStarted"
+        : ahead.length || knownGap !== undefined
+          ? "inProgress"
+          : "caughtUp",
       lastActivity,
       owned: entries.length,
     }
@@ -392,17 +414,25 @@ export function nextInSeriesAfter<
   const series = getFeaturedSeries(book)
   if (!series || series.position === null) return null
   const currentPosition = series.position
-  return (
-    getSeriesProgressByUuid(books, series.uuid)?.books.find((candidate) => {
-      const position = candidate.series.find(
-        (entry) => entry.uuid === series.uuid,
-      )?.position
-      return (
-        position !== null &&
-        position !== undefined &&
-        position > currentPosition &&
-        candidate.status?.name !== "Read"
-      )
-    }) ?? null
+  const progress = getSeriesProgressByUuid(
+    books.filter((entry) => entry.serverUuid === book.serverUuid),
+    series.uuid,
   )
+  const next = progress?.books.find((candidate) => {
+    const position = seriesPosition(candidate, series.uuid)
+    return (
+      position !== null &&
+      position > currentPosition &&
+      candidate.status?.name !== "Read"
+    )
+  })
+  const nextPosition = next ? seriesPosition(next, series.uuid) : null
+  if (
+    nextPosition === null ||
+    progress?.missing.some(
+      (position) => position > currentPosition && position < nextPosition,
+    )
+  )
+    return null
+  return next ?? null
 }

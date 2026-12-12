@@ -27,6 +27,7 @@ interface Props {
   onValueChange: (newValue: number) => void
   onPanStart?: (() => void) | undefined
   onPanStop?: (() => void) | undefined
+  onPanCancel?: (() => void) | undefined
   disabled?: boolean
   testID?: string | undefined
 }
@@ -46,6 +47,7 @@ export function Slider({
   disabled,
   onPanStart,
   onPanStop,
+  onPanCancel,
   onValueChange,
   start,
   step,
@@ -111,7 +113,14 @@ export function Slider({
         effectiveDisabled ? "opacity-50" : "opacity-100",
         className,
       )}
-      onTouchCancel={handleTouchEnd}
+      onTouchCancel={
+        onPanCancel
+          ? () => {
+              interactionActive.current = false
+              onPanCancel()
+            }
+          : handleTouchEnd
+      }
       onTouchEnd={handleTouchEnd}
       onTouchStart={handleTouchStart}
     >

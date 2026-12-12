@@ -4,9 +4,11 @@ import { StatusBar } from "expo-status-bar"
 import { useEffect } from "react"
 import { Platform } from "react-native"
 
+import { BookOpenRecovery } from "@/components/BookOpenRecovery"
 import { Epub } from "@/components/Epub"
 import { FinishPrompt } from "@/components/FinishPrompt"
 import { LoadingView } from "@/components/LoadingView"
+import { useBookOpen } from "@/hooks/useBookOpen"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import { useIsNotBackground } from "@/hooks/useIsNotBackground"
 import {
@@ -15,7 +17,7 @@ import {
 } from "@/hooks/usePassageSurface"
 import { useRememberReadingSession } from "@/hooks/useReadingSession"
 import { useSpansFold } from "@/lib/pose"
-import { useAppDispatch, useAppSelector } from "@/store/appState"
+import { useAppDispatch } from "@/store/appState"
 import { useGetBookQuery } from "@/store/localApi"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 import { isMoving } from "@/store/slices/passageSlice"
@@ -28,6 +30,7 @@ export default function BookScreen() {
   }
 
   const dispatch = useAppDispatch()
+  const open = useBookOpen(uuid, format)
   const passageContext = { bookUuid: uuid, format, surface: "text" } as const
   useClosePassageOnUnmount(passageContext)
   const movingToPassage = isMoving(usePassageNavigation(passageContext)?.move)
@@ -44,36 +47,21 @@ export default function BookScreen() {
     segments.includes("footnote")
   const isNotBackground = useIsNotBackground()
 
-  const isAudioLoading = useAppSelector(
-    (state) => state.bookshelf.isAudioLoading,
-  )
-  const readerReadyForBook = useAppSelector(
-    ({ bookshelf }) =>
-      bookshelf.currentlyPlayingBookUuid === uuid &&
-      bookshelf.currentlyPlayingFormat === format,
-  )
   const showEpub =
+    open.phase === "ready" &&
     !!book &&
     !!locator &&
     // Closing the native sheet can change segments before focus comes back.
     // Keep the reader mounted until the pending jump has settled.
     (isFocused || isReaderSheetOpen || movingToPassage) &&
     // Keep Android's viewport and selection state while a lookup app is open.
-    (isNotBackground ||
-      (Platform.OS === "android" && format === "readaloud")) &&
-    !isAudioLoading
+    (isNotBackground || (Platform.OS === "android" && format === "readaloud"))
 
   useRememberReadingSession(
-    showEpub &&
-      readerReadyForBook &&
-      book[format]?.downloadStatus === "DOWNLOADED"
+    showEpub && book[format]?.downloadStatus === "DOWNLOADED"
       ? { bookUuid: uuid, mode: "reading", format }
       : null,
   )
-
-  useEffect(() => {
-    dispatch(bookshelfSlice.actions.bookOpened({ bookUuid: uuid, format }))
-  }, [dispatch, format, uuid])
 
   useEffect(() => {
     dispatch(
@@ -109,7 +97,14 @@ export default function BookScreen() {
       <StatusBar
         verticalBarBehaviorIOS={spansFold ? "disabled" : "automatic"}
       />
-      {!showEpub || !book || !locator ? (
+      {open.phase === "failed" ? (
+        <BookOpenRecovery
+          bookUuid={uuid}
+          format={format}
+          error={open.error}
+          retry={open.retry}
+        />
+      ) : !showEpub || !book || !locator ? (
         <LoadingView />
       ) : (
         <Epub key={book.uuid} format={format} book={book} locator={locator} />

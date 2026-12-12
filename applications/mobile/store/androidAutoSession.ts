@@ -57,11 +57,20 @@ export async function attachToAndroidAutoSession(
     return
   }
 
-  store.dispatch(
-    bookshelfSlice.actions.playerAttached({ bookUuid, format, tracks }),
+  const attached = store.dispatch(
+    bookshelfSlice.actions.playerAttached({
+      bookUuid,
+      format,
+      tracks,
+      readerUsername: book.readerUsername,
+    }),
   )
 
-  await Storyteller.connectToActiveSession(tracks)
+  await Storyteller.connectToActiveSession(
+    tracks,
+    attached.meta.attempt,
+    format,
+  )
 
   // Ensure that we've loaded the book preferences before selecting
   // the playback rate

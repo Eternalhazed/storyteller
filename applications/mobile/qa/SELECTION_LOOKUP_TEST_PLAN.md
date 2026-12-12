@@ -16,8 +16,9 @@ and existing-highlight deletion.
 ## Toolbar And Highlights
 
 - [ ] Select a word, phrase, and multiline text.
-- [ ] Expected: one row with swatch, Copy, Define, Wikipedia, and Google
-      Search, centered above the selection with a visible shadow.
+- [ ] Expected: swatch, Copy, Define, Wikipedia and Google Search are reachable
+      even on a narrow display. On Android, Find in book opens a local search
+      for the selected text. Verify offline, with and without X-Ray.
 - [ ] Tap the swatch.
 - [ ] Expected: a highlight in the remembered color (yellow on first use); the
       toolbar and the selection handles disappear.
@@ -33,6 +34,17 @@ and existing-highlight deletion.
 - [ ] Expected: the highlight is removed and the toolbar closes.
 - [ ] Tap Copy.
 - [ ] Expected: exact original text is copied; toolbar and handles close.
+
+## Read-along position after a jump (Android)
+
+- [ ] Start in the middle of a page with several narrated sentences. Note the
+      highlighted sentence, then drag the chapter bar to a different page while
+      listening. Pause and tap **Return**. Let the page settle.
+- [ ] Expected: playback resumes on the original sentence, not the first word
+      of the page. Close and reopen before playing to check the saved position.
+      Repeat the jump and return while paused.
+- [ ] Turn the page by hand while paused. Reopen the book. The new page, not
+      the previous Return target, should now be the saved position.
 
 ## Definitions
 

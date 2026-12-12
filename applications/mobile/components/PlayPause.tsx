@@ -83,7 +83,11 @@ export function PlayPause({
     (preview || navigation.detached)
   const { foreground } = useColorTheme()
   const primary = useCSSVariable("--color-primary") as string
-  const buttonClassName = cn(tonal && "overflow-hidden rounded-full")
+  const buttonClassName = cn(
+    "min-h-12 min-w-12",
+    size > 40 && "h-auto w-auto sm:h-auto sm:w-auto",
+    tonal && "overflow-hidden rounded-full",
+  )
   const backdrop = tonal ? <TonalBackdrop color={primary} /> : null
 
   if (isLoading) {

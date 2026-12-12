@@ -5,6 +5,7 @@ import {
   progressViewStyle,
   tint,
 } from "@expo/ui/swift-ui/modifiers"
+import { useRef } from "react"
 import { Platform, View } from "react-native"
 import { useCSSVariable } from "uniwind"
 
@@ -20,8 +21,7 @@ type Props = {
   stop?: number
   progress: number
   onProgressChange?: ((newProgress: number) => void) | undefined
-  onPanStart?: (() => void) | undefined
-  onPanStop?: (() => void) | undefined
+  onPreviewChange?: (seconds: number | null) => void
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -96,9 +96,21 @@ export function ProgressBar({
   stop = 100,
   progress,
   onProgressChange,
-  onPanStart,
-  onPanStop,
+  onPreviewChange,
 }: Props) {
+  // Freeze the chapter at touch-down. Only the release commits a seek;
+  // accessibility adjustments without a touch gesture commit immediately.
+  const drag = useRef<{
+    commit: (value: number) => void
+    value?: number
+  } | null>(null)
+  function finish(cancelled: boolean) {
+    const pending = drag.current
+    drag.current = null
+    onPreviewChange?.(null)
+    if (!cancelled && pending?.value !== undefined)
+      pending.commit(pending.value)
+  }
   if (onProgressChange) {
     return (
       <View {...(className && { className })}>
@@ -108,9 +120,16 @@ export function ProgressBar({
           stop={stop}
           step={step}
           value={progress}
-          onValueChange={onProgressChange}
-          onPanStart={onPanStart}
-          onPanStop={onPanStop}
+          onValueChange={(value) => {
+            if (!drag.current) return onProgressChange(value)
+            drag.current.value = value
+            onPreviewChange?.(value)
+          }}
+          onPanStart={() => {
+            drag.current = { commit: onProgressChange }
+          }}
+          onPanStop={() => finish(false)}
+          onPanCancel={() => finish(true)}
         />
       </View>
     )

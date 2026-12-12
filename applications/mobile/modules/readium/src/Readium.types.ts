@@ -21,6 +21,7 @@ export type ReadiumLocation = {
   textStart?: number
   textEnd?: number
   textLength?: number
+  searchMatchLength?: number
   cssSelector?: string
   partialCfi?: string
   domRange?: {
@@ -100,6 +101,17 @@ export type ReadiumClip = {
   /** The XHTML resource the clip is synced to. Parsed overlays only. */
   textResource?: string
   locator: ReadiumLocator
+}
+
+export type PlaybackClipSource = {
+  bookUuid: UUID
+  format: "audiobook" | "readaloud"
+  attempt: string
+}
+
+export type PlaybackClip = ReadiumClip & {
+  // The current iOS bridge returns only the clip.
+  source?: PlaybackClipSource
 }
 
 export type ReadiumTextFragment = {
@@ -347,7 +359,7 @@ export type EPUBViewRef = {
   } | null>
   navigateAndroidPassage: (
     locator: ReadiumLocator,
-    mode: "reference" | "browse" | "follow" | "here" | "live" | "return",
+    mode: "reference" | "follow" | "here" | "live" | "return",
     markMention: boolean,
   ) => Promise<boolean>
   getNarrationViewportStart: (

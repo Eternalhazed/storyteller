@@ -6,10 +6,16 @@ import { usesSystemHeader } from "@/lib/nativeChrome"
 import { ScreenBackButton } from "./ScreenBackButton"
 import { Text } from "./ui/text"
 
-export function RequestPage({ children }: { children: ReactNode }) {
+export function RequestPage({
+  children,
+  root = false,
+}: {
+  children: ReactNode
+  root?: boolean
+}) {
   return (
     <View className="flex-1">
-      <ScreenBackButton />
+      {!root && <ScreenBackButton />}
       <ScrollView
         className="flex-1"
         contentContainerClassName="px-safe-or-4 pb-safe-or-8 items-center pt-4"

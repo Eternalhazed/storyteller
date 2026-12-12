@@ -98,7 +98,10 @@ export function shouldFinish(
   if (!audio) return false
 
   const remaining = getAudioRemainingSeconds(book.position?.locator, audio)
-  return remaining !== null && remaining <= 10 * 60
+  if (remaining === null || remaining > 10 * 60) return false
+  // A fixed ten-minute window can mark an entire short story finished at
+  // the first seek. For short recordings, respect the configured percentage.
+  return audio.tracks.reduce((sum, track) => sum + track.duration, 0) >= 60 * 60
 }
 
 /** A dismissal lasts until another whole percentage point has been read. */

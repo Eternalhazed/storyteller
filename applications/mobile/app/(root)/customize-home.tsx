@@ -1,5 +1,5 @@
 import { GripVertical } from "lucide-react-native"
-import { Pressable, View } from "react-native"
+import { Alert, Pressable, View } from "react-native"
 import ReorderableList, {
   type ReorderableListReorderEvent,
   reorderItems,
@@ -16,13 +16,18 @@ import {
   type HomePreferences,
   defaultPreferences,
 } from "@/database/preferencesTypes"
+import { type BookWithRelations } from "@/database/books"
+import { useAccountPreference } from "@/hooks/useAccountPreference"
+import { useLibraryShelves } from "@/hooks/useLibraryShelves"
 import { useServerShelves } from "@/hooks/useServerShelves"
 import { usesSystemHeader } from "@/lib/nativeChrome"
 import { PAUSED_DAYS, resolveOrder } from "@/store/homeSections"
 import {
   useGetGlobalPreferencesQuery,
-  useUpdateGlobalPreferenceMutation,
+  useListBooksQuery,
 } from "@/store/localApi"
+
+const EMPTY_BOOKS: BookWithRelations[] = []
 
 const SECTION_LABELS: Record<string, { title: string; description: string }> = {
   continue: {
@@ -30,16 +35,16 @@ const SECTION_LABELS: Record<string, { title: string; description: string }> = {
     description: "The book you were last reading or listening to",
   },
   jumpBackIn: {
-    title: "Jump back in",
-    description: "Books you opened in the last two weeks",
+    title: "Also reading",
+    description: "Pinned books first, then books you’ve recently opened",
   },
   shortlist: {
     title: "Shortlist",
     description: "Books you bookmarked to read soon",
   },
   nextInSeries: {
-    title: "Next in your series",
-    description: "The next book after the furthest you've read or started",
+    title: "Next in series",
+    description: "The next volume, including any book you’re missing",
   },
   forYou: { title: "For you", description: "Recommendations picked for you" },
   nearlyDone: {
@@ -61,8 +66,8 @@ const SECTION_LABELS: Record<string, { title: string; description: string }> = {
     description: "A row for each of your other collections",
   },
   paused: {
-    title: "Paused",
-    description: `Books you started but haven't opened in ${PAUSED_DAYS} days. They move here so they don't crowd your other rows.`,
+    title: "Set aside",
+    description: `Books you set aside or haven’t opened in ${PAUSED_DAYS} days`,
   },
 }
 
@@ -130,37 +135,57 @@ function SectionRow({
 
 export default function CustomizeHome() {
   const { data: preferences } = useGetGlobalPreferencesQuery()
-  const [updatePreference] = useUpdateGlobalPreferenceMutation()
+  const { data: books = EMPTY_BOOKS } = useListBooksQuery()
   const shelves = useServerShelves()
-
-  if (!preferences) return <LoadingView />
-
-  const home = preferences.home
-  const shelfNames = Object.fromEntries(
-    shelves.map((shelf) => [`shelf:${shelf.uuid}`, shelf.name]),
+  const libraryShelves = useLibraryShelves(books)
+  const {
+    value: home,
+    ready,
+    setValue,
+  } = useAccountPreference(
+    "home-layout",
+    preferences?.home ?? defaultPreferences.home,
   )
+
+  if (!preferences || !ready) return <LoadingView />
+
+  const shelfNames = Object.fromEntries([
+    ...shelves.map((shelf) => [`shelf:${shelf.uuid}`, shelf.name]),
+    ...libraryShelves.map((shelf) => [shelf.id, shelf.title]),
+  ])
   const order = resolveOrder(home.order, [
     ...Object.keys(SECTION_LABELS),
     ...Object.keys(shelfNames),
   ])
 
-  function save(value: HomePreferences) {
-    void updatePreference({ name: "home", value })
+  function save(
+    value: HomePreferences | ((previous: HomePreferences) => HomePreferences),
+  ) {
+    void setValue(value).catch(() =>
+      Alert.alert("Could not save your Home layout"),
+    )
   }
 
   function move({ from, to }: ReorderableListReorderEvent) {
     if (from === to || to < 0 || to >= order.length) return
-    save({ ...home, order: reorderItems(order, from, to) })
+    save((previous) => ({
+      ...previous,
+      order: [
+        ...reorderItems(order, from, to),
+        ...previous.order.filter((id) => !order.includes(id)),
+      ],
+    }))
   }
 
   function setVisible(id: string, visible: boolean) {
-    save({
-      ...home,
-      order,
+    save((previous) => ({
+      ...previous,
       hidden: visible
-        ? home.hidden.filter((hidden) => hidden !== id)
-        : [...home.hidden, id],
-    })
+        ? previous.hidden.filter((hidden) => hidden !== id)
+        : previous.hidden.includes(id)
+          ? previous.hidden
+          : [...previous.hidden, id],
+    }))
   }
 
   return (
@@ -186,7 +211,9 @@ export default function CustomizeHome() {
                     variant={home.coverSize === value ? "default" : "outline"}
                     accessibilityLabel={`${label} covers`}
                     accessibilityState={{ selected: home.coverSize === value }}
-                    onPress={() => save({ ...home, coverSize: value })}
+                    onPress={() =>
+                      save((previous) => ({ ...previous, coverSize: value }))
+                    }
                   >
                     <Text numberOfLines={1}>{label}</Text>
                   </Button>
@@ -206,7 +233,12 @@ export default function CustomizeHome() {
             return (
               <SectionRow
                 title={label?.title ?? shelfNames[id] ?? id}
-                description={label?.description ?? "A shelf from the web app"}
+                description={
+                  label?.description ??
+                  (id.startsWith("local:")
+                    ? "A saved Library view"
+                    : "A shelf from the web app")
+                }
                 visible={!home.hidden.includes(id)}
                 index={index}
                 count={order.length}

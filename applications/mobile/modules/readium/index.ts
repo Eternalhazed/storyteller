@@ -1,3 +1,5 @@
+import { Platform } from "react-native"
+
 import { type BookWithRelations } from "@/database/books"
 import { type BookAuthor } from "@/legacy/persistence/books"
 import { type UUID } from "@/uuid"
@@ -5,6 +7,7 @@ import { type UUID } from "@/uuid"
 import {
   type EPUBViewProps,
   type EPUBViewRef,
+  type PlaybackClipSource,
   type ReadiumClip,
   type ReadiumContributor,
   type ReadiumLink,
@@ -12,6 +15,7 @@ import {
   type ReadiumLocator,
   type ReadiumManifest,
   type ReadiumTextFragment,
+  type StorytellerTrack,
 } from "./src/Readium.types"
 import ReadiumModule from "./src/ReadiumModule"
 export { default as ReadiumView } from "./src/ReadiumView"
@@ -23,6 +27,15 @@ export {
   getAudiobookTocItemAtPosition,
 } from "./audiobook"
 import EPUBView from "./src/ReadiumView"
+
+export function loadTracks(
+  tracks: StorytellerTrack[],
+  { attempt, format }: Omit<PlaybackClipSource, "bookUuid">,
+) {
+  return Platform.OS === "android"
+    ? ReadiumModule.loadTracksForPlayback(tracks, attempt, format)
+    : ReadiumModule.loadTracks(tracks)
+}
 
 export async function extractArchive(archiveUrl: string, extractedUrl: string) {
   await ReadiumModule.extractArchive(archiveUrl, extractedUrl)

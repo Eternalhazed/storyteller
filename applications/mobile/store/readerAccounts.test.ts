@@ -24,7 +24,13 @@ import {
   deleteBookmarks,
   getBookBookmarks,
 } from "@/database/bookmarks"
-import { getBook, getBooks, updateBookStatus } from "@/database/books"
+import {
+  createBook,
+  getBook,
+  getBooks,
+  getNextQueuedDownload,
+  updateBookStatus,
+} from "@/database/books"
 import { getCollections } from "@/database/collections"
 import {
   createHighlight,
@@ -196,6 +202,63 @@ afterEach(async () => {
   fs.rmSync(fixture.directory, { recursive: true, force: true })
 })
 
+test("local imports share a single author, series and tag without adopting server identities", async () => {
+  await migrateReaderAccounts()
+  await sql`INSERT INTO creator (uuid, name, file_as, server_uuid) VALUES (${id(800)}, 'River', 'River', ${david.serverUuid})`.execute(
+    fixture.db,
+  )
+  const add = (number: number) =>
+    createBook(
+      { uuid: id(810 + number), title: `Part ${number}` },
+      {
+        creators: [
+          {
+            uuid: id(820 + number),
+            name: "River",
+            fileAs: "River",
+            role: "aut",
+          },
+        ],
+        series: [{ uuid: id(830 + number), name: "Voyage", position: number }],
+        tags: [{ uuid: id(840 + number), name: "Travel" }],
+      },
+    )
+  const first = await add(1)
+  const next = await add(2)
+  expect(first?.authors.map((author) => author.uuid)).toEqual([id(821)])
+  expect(next?.authors).toEqual(first?.authors)
+  expect(next?.series).toMatchObject([
+    { uuid: id(831), position: 2, featured: "true" },
+  ])
+  expect(next?.tags.map((tag) => tag.uuid)).toEqual([id(841)])
+  // Older devices linked all copies of the same name. Keep the local author
+  // and both roles, and never remove a relationship on a server book.
+  await sql`INSERT INTO creator(uuid,name,file_as) VALUES (${id(855)},'River','River')`.execute(
+    fixture.db,
+  )
+  await sql`INSERT INTO book(uuid,title,server_uuid) VALUES (${id(859)},'Catalog',${david.serverUuid})`.execute(
+    fixture.db,
+  )
+  await sql`INSERT INTO book_to_creator(uuid,book_uuid,creator_uuid,role) VALUES
+    (${id(852)},${id(812)},${id(800)},'aut'),
+    (${id(853)},${id(812)},${id(855)},'aut'),
+    (${id(854)},${id(812)},${id(821)},'nrt'),
+    (${id(860)},${id(859)},${id(800)},'aut')`.execute(fixture.db)
+  await migrations["1795000000006_local_import_links"].up(
+    fixture.db as unknown as Kysely<unknown>,
+  )
+  const repaired = await getBook(id(812))
+  expect(repaired?.authors).toEqual(first?.authors)
+  expect(repaired?.narrators).toEqual(first?.authors)
+  expect(
+    await fixture.db
+      .selectFrom("bookToCreator")
+      .where("bookUuid", "=", id(859))
+      .select("creatorUuid")
+      .execute(),
+  ).toEqual([{ creatorUuid: id(800) }])
+})
+
 function book(
   uuid: UUID,
   collection?: { uuid: UUID; name: string },
@@ -255,6 +318,44 @@ async function expectPersonalState(bookUuid: UUID, href: string) {
   expect((await getBookPosition(bookUuid))?.locator.href).toBe(href)
   expect((await getBook(bookUuid))?.position?.locator.href).toBe(href)
 }
+
+test("download ordering ignores a hidden queue head and reconsiders it for the owning reader", async () => {
+  await migrateReaderAccounts()
+  await sync(david, [book(privateBook), book(sharedBook)])
+  await activateReaderAccount(ashley)
+  await sync(ashley, [book(sharedBook)])
+  await sql`INSERT INTO ebook (uuid, book_uuid, download_status, download_queue_position)
+    VALUES (${id(51)}, ${privateBook}, 'DOWNLOADING', 1),
+           (${id(52)}, ${sharedBook}, 'QUEUED', 2)`.execute(fixture.db)
+  const shared = { bookUuid: sharedBook, format: "ebook" } as const
+  expect(await getNextQueuedDownload([])).toEqual(shared)
+  expect(await getNextQueuedDownload([shared])).toBeUndefined()
+
+  await activateReaderAccount(david)
+  expect(await getNextQueuedDownload([])).toEqual({
+    bookUuid: privateBook,
+    format: "ebook",
+  })
+})
+
+test("the local library exposes audio durations without selecting full manifests", async () => {
+  await migrateReaderAccounts()
+  await sync(david, [book(sharedBook)])
+  await sql`INSERT INTO audiobook (uuid, book_uuid, manifest)
+    VALUES (${id(51)}, ${sharedBook}, '{"metadata":{"duration":3300},"readingOrder":[{"duration":3000}]}')`.execute(
+    fixture.db,
+  )
+  await sql`INSERT INTO readaloud (uuid, book_uuid, status, audio_manifest)
+    VALUES (${id(52)}, ${sharedBook}, 'ALIGNED', '{"readingOrder":[{"duration":2600},{"duration":700}]}')`.execute(
+    fixture.db,
+  )
+  const libraryBook = (await getBooks()).find(
+    (book) => book.uuid === sharedBook,
+  )
+  expect(libraryBook?.audiobook?.duration).toBe(3300)
+  expect(libraryBook?.readaloud?.duration).toBe(3300)
+  expect(libraryBook?.audiobook?.manifest).toBeUndefined()
+})
 
 test("synced Audible ratings survive local reads and clear when an older server omits them", async () => {
   await migrateReaderAccounts()

@@ -9,7 +9,7 @@ import {
   TextQuote,
 } from "lucide-react-native"
 import { useCallback, useMemo, useState } from "react"
-import { BackHandler, Platform, type ScrollViewProps, View } from "react-native"
+import { BackHandler, type ScrollViewProps, View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 import { withUniwind } from "uniwind"
 
@@ -185,13 +185,7 @@ function XrayContent({
         bookUuid,
         format,
         surface: mode,
-        purpose:
-          Platform.OS === "android" &&
-          mode === "text" &&
-          format === "readaloud" &&
-          isPlaying
-            ? "browse"
-            : "reference",
+        purpose: "reference",
         origin: jump.currentLocator ?? currentLocator,
         target: { locator: jump.locator },
         ...(mode === "text" && { markMention: true }),

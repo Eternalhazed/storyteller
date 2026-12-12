@@ -1,7 +1,7 @@
 import { type HighlightTint } from "@/colors"
 import { colors } from "@/components/ui/tokens/colors"
 
-/** Built-in Home sections; server shelves use the id `shelf:<uuid>`. */
+/** Built-in Home sections; saved shelves use `shelf:<uuid>` or `local:<id>`. */
 export const DEFAULT_HOME_SECTION_ORDER = [
   "continue",
   "jumpBackIn",
@@ -91,7 +91,14 @@ export const defaultPreferences: Preferences = {
   },
   home: {
     order: [...DEFAULT_HOME_SECTION_ORDER],
-    hidden: ["collections"],
+    hidden: [
+      "nearlyDone",
+      "startSeries",
+      "toRead",
+      "magazines",
+      "collections",
+      "paused",
+    ],
     coverSize: "medium",
     showSeriesPosition: true,
   },
@@ -176,7 +183,7 @@ export type ShortlistPreferences = {
 }
 
 export type HomePreferences = {
-  /** Section order; may also hold `shelf:<uuid>` ids for server shelves. */
+  /** Section order, including any saved shelf ids. */
   order: string[]
   /** Section ids the reader has hidden. */
   hidden: string[]

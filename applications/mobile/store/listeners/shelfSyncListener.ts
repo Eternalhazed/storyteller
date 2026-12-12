@@ -165,11 +165,11 @@ async function syncServerShelves(
         try {
           const books = await dispatch(
             serverApi.endpoints.getShelfBooks.initiate(
-              { ...account, shelfUuid: remote.uuid, limit: 50 },
+              { ...account, shelfUuid: remote.uuid },
               { subscribe: false, forceRefetch: true },
             ),
           ).unwrap()
-          shelf.bookUuids = books.slice(0, 50).map((book) => book.uuid)
+          shelf.bookUuids = books.map((book) => book.uuid)
           shelf.syncedBookUuids = shelf.bookUuids
         } catch (error) {
           logger.warn(

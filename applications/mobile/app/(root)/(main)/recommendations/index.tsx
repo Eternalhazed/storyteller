@@ -12,6 +12,7 @@ import { useRequestServer } from "@/hooks/useBookRequests"
 import { useHelperDictation } from "@/hooks/useHelperDictation"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import {
+  useEnabledRecommendationServers,
   useRecommendationConfig,
   useRecommendationFeed,
 } from "@/hooks/useRecommendations"
@@ -232,10 +233,13 @@ export default function RecommendationsScreen() {
   const { serverUuid: requestedServer } = useLocalSearchParams<{
     serverUuid?: string
   }>()
-  const { serverUuid, isLoading } = useRequestServer(requestedServer)
+  const [enabled] = useEnabledRecommendationServers(useIsFocused())
+  const { serverUuid, isLoading } = useRequestServer(
+    requestedServer ?? enabled?.uuid,
+  )
   const query = useRecommendationConfig(serverUuid)
   return (
-    <RequestPage>
+    <RequestPage root>
       {serverUuid && query.config?.enabled ? (
         <Recommendations
           key={serverUuid}
@@ -246,6 +250,19 @@ export default function RecommendationsScreen() {
         />
       ) : isLoading || query.isLoading ? (
         <Text>Loading…</Text>
+      ) : query.isError ? (
+        <View className="items-start gap-3">
+          <RequestError>Couldn’t reach your library.</RequestError>
+          <Button variant="outline" onPress={() => query.refetch()}>
+            <Text>Try again</Text>
+          </Button>
+        </View>
+      ) : !serverUuid ? (
+        <Link href="/server" asChild>
+          <Button variant="outline">
+            <Text>Connect a library for recommendations</Text>
+          </Button>
+        </Link>
       ) : (
         <Text>Recommendations aren’t available on this account.</Text>
       )}

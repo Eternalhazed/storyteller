@@ -1,7 +1,13 @@
 import { type Shelf } from "@/database/shelves"
 import { type UUID } from "@/uuid"
 
-export type ShortlistChange = "toggle" | "add" | "remove" | "up" | "down"
+export type ShortlistChange =
+  | "toggle"
+  | "add"
+  | "remove"
+  | "up"
+  | "down"
+  | "top"
 
 export function addToShortlist(bookUuids: UUID[], bookUuid: UUID): UUID[] {
   return bookUuids.includes(bookUuid) ? bookUuids : [...bookUuids, bookUuid]
@@ -51,6 +57,15 @@ export function applyShortlistChange(
     case "up":
     case "down":
       return moveShortlistBook(bookUuids, bookUuid, change)
+    case "top": {
+      const index = bookUuids.indexOf(bookUuid)
+      if (index <= 0) return bookUuids
+      return [
+        bookUuid,
+        ...bookUuids.slice(0, index),
+        ...bookUuids.slice(index + 1),
+      ]
+    }
   }
 }
 

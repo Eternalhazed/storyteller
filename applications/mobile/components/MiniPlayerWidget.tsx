@@ -1,6 +1,6 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { Link } from "expo-router"
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import {
   Platform,
   TouchableOpacity,
@@ -17,15 +17,20 @@ import Animated, {
 } from "react-native-reanimated"
 import { scheduleOnRN } from "react-native-worklets"
 
-import { playerPositionSeeked } from "@/store/actions"
+import { playerTrackChanged } from "@/store/actions"
+import {
+  buildTimeline,
+  playbackWindow,
+  seekTarget,
+} from "@/store/audioTimeline"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { useGetBookQuery } from "@/store/localApi"
 import {
   formatTime,
-  getCurrentTrackDuration,
+  getCurrentTrackIndex,
+  getTracks,
   getCurrentlyPlayingBookUuid,
   getCurrentlyPlayingFormat,
-  getFormattedDuration,
   getPlaybackRate,
   getPosition,
 } from "@/store/selectors/bookshelfSelectors"
@@ -37,35 +42,32 @@ import { ProgressBar } from "./ProgressBar"
 import { Text } from "./ui/text"
 
 export function MiniPlayerWidget() {
-  const progress = useAppSelector(getPosition)
-  const startPosition = 0
-  const endPosition = useAppSelector(getCurrentTrackDuration)
+  const position = useAppSelector(getPosition)
+  const tracks = useAppSelector(getTracks)
+  const track = useAppSelector(getCurrentTrackIndex)
   const rate = useAppSelector(getPlaybackRate)
-  const formattedDuration = useAppSelector(getFormattedDuration)
 
   const dimensions = useWindowDimensions()
 
   const dispatch = useAppDispatch()
-  const [eagerProgress, setEagerProgress] = useState(progress)
   const [progressBarHeight, setProgressBarHeight] = useState(0)
-
-  const formattedEagerProgress = useMemo(() => {
-    return formatTime(eagerProgress, rate)
-  }, [eagerProgress, rate])
-
-  const formattedProgress = useMemo(() => {
-    return `${formattedEagerProgress} / ${formattedDuration}`
-  }, [formattedEagerProgress, formattedDuration])
-
-  useEffect(() => {
-    setEagerProgress(progress)
-  }, [progress])
-
+  const [preview, setPreview] = useState<number | null>(null)
   const bookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
   const format = useAppSelector(getCurrentlyPlayingFormat)
-  const { data: book } = useGetBookQuery(
+  const { currentData: book } = useGetBookQuery(
     bookUuid ? { uuid: bookUuid } : skipToken,
   )
+  const toc =
+    format === "audiobook"
+      ? book?.audiobook?.manifest?.toc
+      : book?.readaloud?.audioManifest?.toc
+  const timeline = useMemo(() => buildTimeline(tracks, toc), [tracks, toc])
+  const chapter = playbackWindow(timeline, track, position)
+  const formattedProgress = `${chapter.label} · ${formatTime(Math.max(0, chapter.duration - (preview ?? chapter.elapsed)), rate)} left`
+  function seek(seconds: number) {
+    const target = seekTarget(timeline, seconds)
+    if (target) dispatch(playerTrackChanged(target))
+  }
 
   function onPanEnd() {
     dispatch(bookshelfSlice.actions.miniPlayerWidgetSwiped())
@@ -143,19 +145,17 @@ export function MiniPlayerWidget() {
               }}
             >
               <ProgressBar
-                accessibilityLabel="Mini player progress"
-                start={startPosition}
-                stop={endPosition}
-                progress={eagerProgress}
-                onProgressChange={(value) => {
-                  setEagerProgress(value)
-                  dispatch(playerPositionSeeked({ progress: value }))
-                }}
+                accessibilityLabel={`${chapter.label} position`}
+                start={0}
+                stop={chapter.duration}
+                progress={preview ?? chapter.elapsed}
+                onProgressChange={(value) => seek(chapter.start + value)}
+                onPreviewChange={setPreview}
               />
             </View>
 
             <GestureDetector gesture={panGesture}>
-              <View className="mb-2 flex-row items-center justify-between gap-6 pr-8">
+              <View className="mb-2 flex-row items-center gap-2 pr-3">
                 <Link
                   href={{
                     pathname: "/listen/[uuid]",
@@ -166,16 +166,16 @@ export function MiniPlayerWidget() {
                   <TouchableOpacity
                     accessibilityLabel={`Open audio player for ${book.title}`}
                     accessibilityRole="button"
-                    className="shrink flex-row items-center justify-between gap-6 px-6"
+                    className="min-w-0 flex-1 flex-row items-center gap-3 pl-3"
                   >
                     <View className="h-10 w-10">
                       <AudiobookCover book={book} style={{ borderRadius: 4 }} />
                     </View>
-                    <View>
+                    <View className="min-w-0 flex-1">
                       <Text numberOfLines={1} className="text-sm">
                         {book.title}
                       </Text>
-                      <Text numberOfLines={1} className="text-sm">
+                      <Text numberOfLines={2} className="text-sm">
                         {formattedProgress}
                       </Text>
                     </View>

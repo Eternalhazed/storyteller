@@ -27,10 +27,16 @@ export function AudiobookCover({ book, style }: Props) {
       : skipToken,
   )
 
-  const audiobookCoverUrl = book?.audiobookCoverUrl
-    ? new URL(book.audiobookCoverUrl, documentDirectory!).toString()
-    : server && book
-      ? getCoverUrl(server.baseUrl, book, "audio")
+  // Imported read-alongs usually have portrait art but no separate audio image.
+  const useTextArt =
+    !book.audiobookCoverUrl &&
+    !book.audioCoverSha256 &&
+    !!(book.ebookCoverUrl || book.textCoverSha256)
+  const local = useTextArt ? book.ebookCoverUrl : book.audiobookCoverUrl
+  const audiobookCoverUrl = local
+    ? new URL(local, documentDirectory!).toString()
+    : server
+      ? getCoverUrl(server.baseUrl, book, useTextArt ? "text" : "audio")
       : null
 
   if (!audiobookCoverUrl) return null
@@ -47,9 +53,12 @@ export function AudiobookCover({ book, style }: Props) {
       ]}
       alt=""
       aria-hidden
+      contentFit={useTextArt ? "contain" : "cover"}
       source={{
         uri: audiobookCoverUrl,
-        headers: { Authorization: `Bearer ${accessToken}` },
+        ...(!local && accessToken
+          ? { headers: { Authorization: `Bearer ${accessToken}` } }
+          : {}),
       }}
     />
   )

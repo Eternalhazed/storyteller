@@ -1,46 +1,43 @@
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { skipToken } from "@reduxjs/toolkit/query"
 import { useFocusEffect } from "expo-router"
-import { useCallback, useState } from "react"
+import { useCallback } from "react"
 
 import { logger } from "@/logger"
 import { type ReadingSession } from "@/store/continueReading"
+import { useGetBookQuery, useListServersQuery } from "@/store/localApi"
+import {
+  readingProfileKey,
+  rememberBookSession,
+} from "@/store/readingPersonalization"
 
-const STORAGE_KEY = "storyteller.last-reading-session"
+import { updateReadingProfile } from "./useReadingPersonalization"
 
 /** Record only a visible, ready reader or player, not a details-screen visit. */
 export function useRememberReadingSession(session: ReadingSession | null) {
-  const value = session && JSON.stringify(session)
+  const uuid = session?.bookUuid
+  const mode = session?.mode
+  const format = session?.format
+  const { currentData: book } = useGetBookQuery(uuid ? { uuid } : skipToken)
+  const { currentData: servers } = useListServersQuery()
+  const profile =
+    book && servers ? readingProfileKey(servers, book.serverUuid) : null
+
   useFocusEffect(
     useCallback(() => {
-      if (!value) return
-      void AsyncStorage.setItem(STORAGE_KEY, value).catch(() => {
+      if (!uuid || !mode || !format || !profile) return
+      const session: ReadingSession | null =
+        mode === "reading" && format !== "audiobook"
+          ? { bookUuid: uuid, mode, format }
+          : mode === "listening" && format !== "ebook"
+            ? { bookUuid: uuid, mode, format }
+            : null
+      if (!session) return
+      const openedAt = Date.now()
+      void updateReadingProfile(profile, (previous) =>
+        rememberBookSession(previous, session, openedAt),
+      ).catch(() => {
         logger.error("Could not remember the last reading session")
       })
-    }, [value]),
+    }, [uuid, mode, format, profile]),
   )
-}
-
-export function useLastReadingSession() {
-  const [session, setSession] = useState<ReadingSession | null | undefined>()
-
-  useFocusEffect(
-    useCallback(() => {
-      let focused = true
-      void AsyncStorage.getItem(STORAGE_KEY)
-        .then((value) => {
-          if (focused) {
-            setSession(value ? (JSON.parse(value) as ReadingSession) : null)
-          }
-        })
-        .catch(() => {
-          logger.error("Could not read the last reading session")
-          if (focused) setSession(null)
-        })
-      return () => {
-        focused = false
-      }
-    }, []),
-  )
-
-  return session
 }

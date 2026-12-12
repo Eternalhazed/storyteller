@@ -1,5 +1,5 @@
 import { type RequestView } from "@storyteller/web/src/requests/http"
-import { Link, useRouter } from "expo-router"
+import { Link, useFocusEffect, useRouter } from "expo-router"
 import { skipToken } from "@reduxjs/toolkit/query"
 import {
   BookOpen,
@@ -7,7 +7,7 @@ import {
   EllipsisVertical,
   Headphones,
 } from "lucide-react-native"
-import { useEffect, useEffectEvent, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { View, useWindowDimensions } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
@@ -68,6 +68,18 @@ export function OpenRequestedBook({
     waitingFor ? { uuid: bookUuid } : skipToken,
   )
   const [downloadBook] = useDownloadBookMutation()
+  // The tab stays mounted when another screen takes focus. Finish the
+  // transfer, but never pull someone out of the book they opened instead.
+  const generation = useRef(0)
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        generation.current++
+        setWaitingFor(null)
+      },
+      [],
+    ),
+  )
 
   function fail(message: string) {
     if (compact) compact.onError(message)
@@ -87,7 +99,7 @@ export function OpenRequestedBook({
   }
 
   const openWhenDownloaded = useEffectEvent((book: BookWithRelations) => {
-    if (!waitingFor) return
+    if (!waitingFor || book.serverUuid !== serverUuid) return
     if (openIn(book, waitingFor)) {
       setWaitingFor(null)
     } else if (book[waitingFor.format]?.downloadStatus === "ERROR") {
@@ -103,7 +115,18 @@ export function OpenRequestedBook({
     setOpening(true)
     setError(null)
     compact?.onError(null)
+    const attempt = generation.current
     try {
+      if (target) {
+        const cached = await dispatch(
+          localApi.endpoints.getBook.initiate(
+            { uuid: bookUuid },
+            { subscribe: false, forceRefetch: true },
+          ),
+        ).unwrap()
+        if (generation.current !== attempt) return
+        if (cached?.serverUuid === serverUuid && openIn(cached, target)) return
+      }
       // Saves the book on this device, so it opens even when just delivered.
       await dispatch(
         serverApi.endpoints.getBook.initiate(
@@ -122,17 +145,18 @@ export function OpenRequestedBook({
             ),
           ).unwrap()
         : null
+      if (generation.current !== attempt) return
       if (target && book && openIn(book, target)) return
       if (!target || !book?.[target.format]) {
         router.push({ pathname: "/book/[uuid]", params: { uuid: bookUuid } })
         onOpened?.()
         return
       }
-      setWaitingFor(target)
       const status = book[target.format]?.downloadStatus
       if (status !== "QUEUED" && status !== "DOWNLOADING") {
         await downloadBook({ bookUuid, format: target.format }).unwrap()
       }
+      if (generation.current === attempt) setWaitingFor(target)
     } catch {
       setWaitingFor(null)
       fail("Could not open the book. Try again.")
@@ -317,8 +341,9 @@ export function RequestSummary({
     serverUuid,
     request.uuid,
   )
-  const [dismiss, { isLoading: dismissing }] =
-    serverApi.useDismissRequestMutation()
+  const [dismiss] = serverApi.useDismissRequestMutation()
+  const [setHidden, { isLoading: hiding }] =
+    serverApi.useSetActivityHiddenFromHomeMutation()
   const [error, setError] = useState<string | null>(null)
   const requestUuid = request.uuid
   const labelled = useWindowDimensions().width >= 600
@@ -328,17 +353,17 @@ export function RequestSummary({
     return retry()
   }
 
-  async function dismissCard() {
+  async function toggleVisibility() {
     setError(null)
     try {
-      await dismiss({ serverUuid, requestUuid }).unwrap()
+      await setHidden({
+        serverUuid,
+        requests: [requestUuid],
+        syncs: [],
+        hidden: !request.hiddenFromHome,
+      }).unwrap()
     } catch (cause) {
-      setError(
-        requestErrorMessage(
-          cause,
-          "Could not dismiss this request. Try again.",
-        ),
-      )
+      setError(requestErrorMessage(cause, "Could not update Home. Try again."))
     }
   }
 
@@ -419,10 +444,12 @@ export function RequestSummary({
                   },
                 },
                 {
-                  id: "dismiss",
-                  title: "Dismiss from Home",
-                  attributes: { disabled: dismissing },
-                  onPress: dismissCard,
+                  id: "visibility",
+                  title: request.hiddenFromHome
+                    ? "Show on Home"
+                    : "Hide from Home",
+                  attributes: { disabled: hiding },
+                  onPress: toggleVisibility,
                 },
               ]}
             >
@@ -451,6 +478,9 @@ export function RequestSummary({
           bookUuid={request.bookUuid}
           label={card.primary}
           claimAutomaticOpen={claimAutomaticOpen}
+          onOpened={() => {
+            if (card.dismissOnOpen) void dismiss({ serverUuid, requestUuid })
+          }}
         />
       )}
       <Text className="text-muted-foreground text-sm">{card.status}</Text>

@@ -1,10 +1,91 @@
 import assert from "node:assert/strict"
 import { test } from "vitest"
 
-import { getContinueReading } from "./continueReading"
+import { continueDownloadOutcome, getContinueReading } from "./continueReading"
 
 const a = "10000000-0000-0000-0000-000000000000"
 const b = "20000000-0000-0000-0000-000000000000"
+test("a fresh enqueue must observe its exact format before it can open the reader", () => {
+  const target = { bookUuid: "paper", format: "ebook" } as const
+  const otherFormat = {
+    ...target,
+    format: "readaloud",
+    phase: "preparing",
+  } as const
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: otherFormat,
+      status: "NONE",
+      observed: false,
+    }),
+    "waiting",
+  )
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: null,
+      status: "DOWNLOADED",
+      observed: false,
+    }),
+    "clear",
+  )
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: null,
+      status: "QUEUED",
+      observed: false,
+    }),
+    "pending",
+  )
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: { ...target, phase: "cancelling" },
+      status: "DOWNLOADING",
+      observed: true,
+    }),
+    "clear",
+  )
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: otherFormat,
+      status: "ERROR",
+      observed: true,
+    }),
+    "clear",
+  )
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: null,
+      status: "NONE",
+      observed: true,
+    }),
+    "clear",
+  )
+  assert.equal(
+    continueDownloadOutcome({
+      target,
+      activity: null,
+      status: "DOWNLOADED",
+      observed: true,
+    }),
+    "open",
+  )
+})
+
+test("the latest remembered mode survives a more recent synced position from a different book", () => {
+  const saved = { bookUuid: a, mode: "listening", format: "readaloud" } as const
+  const result = getContinueReading([reading, listening], null, (uuid) =>
+    uuid === a ? { session: saved, openedAt: 400 } : undefined,
+  )
+  assert.deepEqual(result?.session, saved)
+  assert.equal(result?.book.uuid, a)
+})
+
 const downloaded = { downloadStatus: "DOWNLOADED" }
 const text = (timestamp: number, totalProgression: number) => ({
   timestamp,

@@ -1,6 +1,10 @@
 import { type Insertable, type Transaction, type Updateable, sql } from "kysely"
 import { jsonArrayFrom, jsonObjectFrom } from "kysely/helpers/sqlite"
 
+import {
+  type DownloadFormat,
+  type DownloadTarget,
+} from "@/store/downloadLifecycle"
 import { type UUID, randomUUID } from "@/uuid"
 
 import { type NewCreator } from "./creators"
@@ -37,6 +41,35 @@ export type ReadaloudUpdate = Updateable<DB["readaloud"]>
 
 export type BookUpdate = Updateable<DB["book"]>
 
+// A local import supplies names and freshly generated IDs, not server IDs.
+// Reuse the first local identity for each name, including on older devices
+// that hold more than one identity for that name.
+async function localMetadata<T extends { uuid: UUID; name: string }>(
+  trx: Transaction<DB>,
+  table: "creator" | "series" | "tag",
+  entries: readonly T[],
+) {
+  const byName = new Map(entries.map((entry) => [entry.name, entry]))
+  const known = await trx
+    .selectFrom(table)
+    .select(["uuid", "name"])
+    .where("serverUuid", "is", null)
+    .where("name", "in", Array.from(byName.keys()))
+    .orderBy(sql`rowid`)
+    .execute()
+  const newEntries = new Map(byName)
+  for (const { uuid, name } of known) {
+    const entry = newEntries.get(name)
+    if (!entry) continue
+    byName.set(name, { ...entry, uuid })
+    newEntries.delete(name)
+  }
+  return {
+    items: Array.from(byName.values()),
+    fresh: Array.from(newEntries.values()),
+  }
+}
+
 export async function createBook(
   book: NewBook,
   relations?: {
@@ -50,148 +83,139 @@ export async function createBook(
     position?: Omit<NewPosition, "bookUuid">
   },
 ) {
-  await db.insertInto("book").values(book).execute()
+  await db.transaction().execute(async (trx) => {
+    await trx.insertInto("book").values(book).execute()
 
-  if (relations?.status) {
-    await db
-      .insertInto("bookToStatus")
-      .values({
-        uuid: randomUUID(),
-        bookUuid: book.uuid,
-        statusUuid: relations.status,
-      })
-      .execute()
-  }
-
-  if (relations?.readaloud) {
-    await db
-      .insertInto("readaloud")
-      .values({
-        ...(relations.readaloud as unknown as Insertable<DB["readaloud"]>),
-        bookUuid: book.uuid,
-      })
-      .execute()
-  }
-
-  if (relations?.ebook) {
-    await db
-      .insertInto("ebook")
-      .values({
-        ...(relations.ebook as unknown as Insertable<DB["ebook"]>),
-        bookUuid: book.uuid,
-      })
-      .execute()
-  }
-
-  if (relations?.creators?.length) {
-    await db
-      .insertInto("creator")
-      .values(
-        relations.creators.map((creator) => ({
-          uuid: creator.uuid,
-          name: creator.name,
-          fileAs: creator.fileAs,
-        })),
-      )
-      .execute()
-
-    const creators = await db
-      .selectFrom("creator")
-      .select(["uuid", "name"])
-      .where(
-        "name",
-        "in",
-        relations.creators.map((creator) => creator.name),
-      )
-      .execute()
-
-    await db
-      .insertInto("bookToCreator")
-      .values(
-        creators.map((creator) => ({
+    if (relations?.status) {
+      await trx
+        .insertInto("bookToStatus")
+        .values({
           uuid: randomUUID(),
           bookUuid: book.uuid,
-          creatorUuid: creator.uuid,
-          role:
-            relations.creators?.find((c) => c.name === creator.name)?.role ??
-            "aut",
-        })),
-      )
-      .execute()
-  }
+          statusUuid: relations.status,
+        })
+        .execute()
+    }
 
-  if (relations?.series?.length) {
-    await db
-      .insertInto("series")
-      .values(
-        relations.series.map((s) => ({
-          uuid: s.uuid,
-          name: s.name,
-        })),
-      )
-      .execute()
-
-    const series = await db
-      .selectFrom("series")
-      .select(["uuid", "name"])
-      .where(
-        "name",
-        "in",
-        relations.series.map((series) => series.name),
-      )
-      .execute()
-
-    await db
-      .insertInto("bookToSeries")
-      .values(
-        series.map((series, index) => ({
-          uuid: randomUUID(),
+    if (relations?.readaloud) {
+      await trx
+        .insertInto("readaloud")
+        .values({
+          ...(relations.readaloud as unknown as Insertable<DB["readaloud"]>),
           bookUuid: book.uuid,
-          seriesUuid: series.uuid,
-          featured: index === 0 ? "true" : "false",
-          position: relations.series?.find((s) => s.name === series.name)
-            ?.position,
-        })),
-      )
-      .execute()
-  }
+        })
+        .execute()
+    }
 
-  if (relations?.tags?.length) {
-    await db.insertInto("tag").values(relations.tags).execute()
-
-    const tags = await db
-      .selectFrom("tag")
-      .select(["uuid"])
-      .where(
-        "name",
-        "in",
-        relations.tags.map((tag) => tag.name),
-      )
-      .execute()
-
-    await db
-      .insertInto("bookToTag")
-      .values(
-        tags.map((tag) => ({
-          uuid: randomUUID(),
+    if (relations?.ebook) {
+      await trx
+        .insertInto("ebook")
+        .values({
+          ...(relations.ebook as unknown as Insertable<DB["ebook"]>),
           bookUuid: book.uuid,
-          tagUuid: tag.uuid,
-        })),
-      )
-      .execute()
-  }
+        })
+        .execute()
+    }
 
-  if (relations?.position) {
-    await db
-      .insertInto("position")
-      .values({
-        ...(relations.position as unknown as Insertable<DB["position"]>),
-        bookUuid: book.uuid,
-      })
-      .execute()
-  }
+    if (relations?.creators?.length) {
+      const { items, fresh } = await localMetadata(
+        trx,
+        "creator",
+        relations.creators,
+      )
+      if (fresh.length)
+        await trx
+          .insertInto("creator")
+          .values(
+            fresh.map(({ uuid, name, fileAs }) => ({ uuid, name, fileAs })),
+          )
+          .execute()
+      const ids = new Map(items.map(({ name, uuid }) => [name, uuid]))
+      const contributors = new Map(
+        relations.creators.map(({ name, role }) => {
+          const creatorUuid = ids.get(name)!
+          return [
+            `${creatorUuid}:${role ?? "aut"}`,
+            { creatorUuid, role: role ?? "aut" },
+          ] as const
+        }),
+      )
+      await trx
+        .insertInto("bookToCreator")
+        .values(
+          Array.from(contributors.values(), ({ creatorUuid, role }) => ({
+            uuid: randomUUID(),
+            bookUuid: book.uuid,
+            creatorUuid,
+            role,
+          })),
+        )
+        .execute()
+    }
+
+    if (relations?.series?.length) {
+      const { items, fresh } = await localMetadata(
+        trx,
+        "series",
+        relations.series,
+      )
+      if (fresh.length)
+        await trx
+          .insertInto("series")
+          .values(fresh.map(({ uuid, name }) => ({ uuid, name })))
+          .execute()
+      await trx
+        .insertInto("bookToSeries")
+        .values(
+          items.map(({ uuid, position }, index) => ({
+            uuid: randomUUID(),
+            bookUuid: book.uuid,
+            seriesUuid: uuid,
+            featured: index === 0 ? ("true" as const) : ("false" as const),
+            position,
+          })),
+        )
+        .execute()
+    }
+
+    if (relations?.tags?.length) {
+      const { items, fresh } = await localMetadata(trx, "tag", relations.tags)
+      if (fresh.length) await trx.insertInto("tag").values(fresh).execute()
+      await trx
+        .insertInto("bookToTag")
+        .values(
+          items.map(({ uuid }) => ({
+            uuid: randomUUID(),
+            bookUuid: book.uuid,
+            tagUuid: uuid,
+          })),
+        )
+        .execute()
+    }
+
+    if (relations?.position) {
+      await trx
+        .insertInto("position")
+        .values({
+          ...(relations.position as unknown as Insertable<DB["position"]>),
+          bookUuid: book.uuid,
+        })
+        .execute()
+    }
+  })
 
   return await getBook(book.uuid)
+}
+
+function audioDuration(
+  column: "audiobook.manifest" | "readaloud.audioManifest",
+) {
+  const manifest = sql.ref(column)
+  return sql<number | null>`coalesce(
+    nullif(json_extract(${manifest}, '$.metadata.duration'), 0),
+    (select nullif(sum(json_extract(value, '$.duration')), 0)
+     from json_each(${manifest}, '$.readingOrder'))
+  )`.as("duration")
 }
 
 export function bookQuery(options?: { withManifests?: boolean }) {
@@ -369,6 +393,7 @@ export function bookQuery(options?: { withManifests?: boolean }) {
             "audiobook.downloadStatus",
             "audiobook.downloadProgress",
             sql.lit<"audiobook">("audiobook").as("format"),
+            audioDuration("audiobook.manifest"),
             "audiobook.createdAt",
           ])
           .$if(!!options?.withManifests, (eb) =>
@@ -385,6 +410,7 @@ export function bookQuery(options?: { withManifests?: boolean }) {
             "readaloud.downloadProgress",
             "readaloud.status",
             sql.lit<"readaloud">("readaloud").as("format"),
+            audioDuration("readaloud.audioManifest"),
             "readaloud.createdAt",
           ])
           .$if(!!options?.withManifests, (eb) =>
@@ -405,6 +431,11 @@ export async function getBook(uuid: UUID) {
       .where("book.uuid", "=", uuid)
       .executeTakeFirst()) ?? null
   )
+}
+
+export async function getVisibleBookReader(bookUuid: UUID) {
+  const match = await visibleBookUsername(bookUuid).executeTakeFirst()
+  return match?.username
 }
 
 export async function getOverlayClipsForBook(bookUuid: UUID) {
@@ -535,6 +566,45 @@ export async function deleteBooksFromServer(
   return await db.transaction().execute(callback)
 }
 
+const pendingDownloadStatuses = ["QUEUED", "DOWNLOADING", "PAUSED"] as const
+
+export async function getNextQueuedDownload(
+  skipped: readonly DownloadTarget[],
+) {
+  function queued(format: DownloadFormat) {
+    const excluded = skipped.filter((target) => target.format === format)
+    return db
+      .selectFrom(format)
+      .select([
+        "bookUuid",
+        "downloadQueuePosition",
+        sql.lit(format).as("format"),
+      ])
+      .where("downloadStatus", "in", pendingDownloadStatuses)
+      .$if(excluded.length > 0, (query) =>
+        query.where(
+          "bookUuid",
+          "not in",
+          excluded.map(({ bookUuid }) => bookUuid as UUID),
+        ),
+      )
+  }
+
+  return await db
+    .selectFrom(
+      queued("audiobook")
+        .unionAll(queued("ebook"))
+        .unionAll(queued("readaloud"))
+        .as("queue"),
+    )
+    .innerJoin("visibleBook", "visibleBook.uuid", "queue.bookUuid")
+    .innerJoin("book", "book.uuid", "queue.bookUuid")
+    .where("book.serverUuid", "is not", null)
+    .select(["queue.bookUuid", "queue.format"])
+    .orderBy("queue.downloadQueuePosition", "asc")
+    .executeTakeFirst()
+}
+
 export async function addBookToDownloadQueue(
   bookUuid: UUID,
   format: "ebook" | "audiobook" | "readaloud",
@@ -553,39 +623,6 @@ export async function addBookToDownloadQueue(
     )
       return
 
-    const downloading = await tr
-      .selectFrom("audiobook")
-      .select("uuid")
-      .where((eb) =>
-        eb.or([
-          eb("audiobook.downloadStatus", "=", "DOWNLOADING"),
-          eb("audiobook.downloadStatus", "=", "PAUSED"),
-        ]),
-      )
-      .union(
-        tr
-          .selectFrom("ebook")
-          .select("uuid")
-          .where((eb) =>
-            eb.or([
-              eb("ebook.downloadStatus", "=", "DOWNLOADING"),
-              eb("ebook.downloadStatus", "=", "PAUSED"),
-            ]),
-          ),
-      )
-      .union(
-        tr
-          .selectFrom("readaloud")
-          .select("uuid")
-          .where((eb) =>
-            eb.or([
-              eb("readaloud.downloadStatus", "=", "DOWNLOADING"),
-              eb("readaloud.downloadStatus", "=", "PAUSED"),
-            ]),
-          ),
-      )
-      .executeTakeFirst()
-
     const lastInQueue = await tr
       .selectFrom("audiobook")
       .select(["uuid", "downloadQueuePosition"])
@@ -597,25 +634,15 @@ export async function addBookToDownloadQueue(
       .limit(1)
       .executeTakeFirst()
 
-    if (downloading) {
-      await tr
-        .updateTable(format)
-        .set({
-          downloadStatus: "QUEUED",
-          downloadQueuePosition: (lastInQueue?.downloadQueuePosition ?? 0) + 1,
-        })
-        .where("bookUuid", "=", bookUuid)
-        .execute()
-    } else {
-      await tr
-        .updateTable(format)
-        .set({
-          downloadStatus: "DOWNLOADING",
-          downloadQueuePosition: (lastInQueue?.downloadQueuePosition ?? 0) + 1,
-        })
-        .where("bookUuid", "=", bookUuid)
-        .execute()
-    }
+    await tr
+      .updateTable(format)
+      .set({
+        downloadStatus: "QUEUED",
+        downloadQueuePosition: (lastInQueue?.downloadQueuePosition ?? 0) + 1,
+      })
+      .where("bookUuid", "=", bookUuid)
+      .where("bookUuid", "in", tr.selectFrom("visibleBook").select("uuid"))
+      .execute()
   })
 }
 

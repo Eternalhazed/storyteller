@@ -38,7 +38,9 @@ export function useNextAfterFinish(bookUuid: UUID, enabled: boolean) {
     const book = books.find((entry) => entry.uuid === bookUuid)
     const membership = book && getFeaturedSeries(book)
     const catalog = progress.find(
-      (series) => series.uuid === membership?.uuid,
+      (series) =>
+        series.uuid === membership?.uuid &&
+        series.books[0]?.serverUuid === book?.serverUuid,
     )?.catalog
     // The book after this one, even when a later book is already started.
     const upcoming =

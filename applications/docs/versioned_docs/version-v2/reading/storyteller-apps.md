@@ -72,7 +72,35 @@ If a downloaded read-along can't be read on your device, the app reports it to
 the server once. The server checks its copy and either fixes it in place,
 re-syncs the narration, or confirms the problem is on the device; the app
 downloads the fixed read-along again automatically. Your ebook and audiobook
-downloads are kept until a read-along has downloaded successfully.
+downloads are kept until the downloaded read-along opens successfully. If a book
+won't open, you can retry, download a fresh copy from your library or switch to
+another format already on this device. Removing a playing format stops playback
+and saves your place first.
+
+## Library and Activity on Android
+
+Use the bottom navigation on a phone or the side navigation on a wide tablet.
+**Library** shows all books available to the current reader. Switch between
+covers and a list, search across titles, authors, narrators, series and tags, or
+browse authors and collections. Books imported on this device share matching
+local author, series and tag entries without merging them into a server library.
+On a wide screen, select a book to open its details beside the list. Close the
+details or press Back to return to browsing.
+
+Combine **Filters** to narrow the results. For example, choose **Downloaded**,
+**Readaloud**, and **Under 10h** for short read-alongs you can use offline.
+Downloaded applies to the selected format. A time limit excludes books with no
+known duration. **X-Ray on device** uses the local index, not the server's
+generation queue. Choose **Shelves → Save as shelf** to reuse a search, filters
+and sort order. These shelves update as books change and stay on this device.
+You can also browse your server shelves. On narrow screens, **Browse** groups
+authors, collections, Shortlist and server shelves.
+
+**Activity** groups work by book. Check **Needs attention** for stalled
+downloads, edition choices and failed syncs. Tap **Request history** to see
+older requests. Swiping the activity strip hides the requests and syncs it
+shows. To hide one request, choose **Hide from Home**. Neither action closes a
+request or stops a download. Use **Show on Home** in Activity to restore it.
 
 ## Home
 
@@ -82,20 +110,22 @@ One activity strip at the top shows your open requests and narration syncs for
 books you've started or requested. It shows the lead item's status and counts
 the items together. Tap it to see the full list or retry a failed sync.
 
-- **Continue reading** or **Continue listening** — a slim strip for the book you
-  last had open, in the same format, with progress labeled **N% read**. A
+- **Continue reading** or **Continue listening** — the book currently playing
+  takes priority. Otherwise, resume your most recent reading session. A
   read-along offers both **Listen** and **Read along**. If you were reading it
   on another device and it isn't downloaded here, tap the download button; it
   opens once the download finishes.
-- **Jump back in** — other books you've opened in the last two weeks.
+- **Also reading** — pin a second book here or resume a recent one. Put a book
+  aside to take it out of rotation without marking it finished. Find it again in
+  **Set aside books** in the Home menu.
 - **Shortlist** — books you've bookmarked to read soon, in your order. It shows
   every bookmarked book, even one already in another row.
 - **Next in your series** — for each series you've started, the next book after
   the furthest one you've finished.
 - **For you** — recommendations (see
-  [Ask and recommendations](../managing/recommendations.md)). **Discover** in
-  the Home header opens all your picks and the reading helper. **Ask** is for
-  what you want right now; **Preferences** saves your usual tastes.
+  [Ask and recommendations](../managing/recommendations.md)). **Discover** opens
+  all your picks and the reading helper. **Ask** is for what you want right now;
+  **Preferences** saves your usual tastes.
 - **Nearly done** — books more than half read that you haven't opened for two
   weeks.
 - **Start a new series** — the first book you own of each series you haven't
@@ -103,11 +133,11 @@ the items together. Tap it to see the full list or retry a failed sync.
 - **To read** — unstarted books that aren't part of a series.
 - **Recently added**, then **Magazines**.
 
-Books you started but haven't opened for two months move to **Paused**, a link
-at the end of Home, so they don't crowd your other rows. To hide, show or
+Books you started but haven't opened for two months move to **Set aside**, a
+link at the end of Home, so they don't crowd your other rows. To hide, show or
 reorder sections (hold and drag a section), change the cover size, or show a row
 for each of your collections, open the Home menu and choose **Customize home**.
-Shelves you build in the web app appear as Home sections too.
+You can also choose which saved Library and server shelves to show on Home.
 
 If Home shows **Review nearly finished titles**, open it to mark books you have
 finished. **Collapse** hides the list without dismissing the review.
@@ -115,10 +145,9 @@ finished. **Collapse** hides the list without dismissing the review.
 ## Shortlist
 
 Bookmark a book for your Shortlist from its long-press menu, the **Add to
-Shortlist** button on its page, or by choosing **Shortlist** in its status
-picker. Bookmarked books show a small bookmark on their cover. Open the
-Shortlist from its Home row to see it in full and use **Edit order** to
-rearrange it.
+Shortlist** button on its page or its cover menu. Shortlist priority is
+independent of reading status. Open the Shortlist from Home or Library to move
+books to the top or edit their order.
 
 A book leaves the Shortlist when you start it, or when you finish it if you
 change that in **Settings → Shortlist**. The Shortlist belongs to your account,
@@ -126,7 +155,8 @@ so it's the same on every device and in the web app.
 
 ## Series
 
-Open **Series** from the top of Home to see every series you own. Each one shows
+Open **Series** to see every series you own. Follow a series, pause its
+suggestions or hide them from Home without removing any books. Each one shows
 where you stand: **3 ahead** counts the books after the furthest one you've
 finished, so earlier books you may have read elsewhere aren't counted. You'll
 also see **1 left**, **Caught up**, **Not started**, or **#2 not in library**
@@ -144,18 +174,38 @@ automatically, or turn this off in **Settings → Finishing books**.
 
 ## Returning after looking up a passage
 
-Opening a passage from X-Ray, Bookmarks, or Highlights lets you look around
-without replacing your saved reading position. Tap **Return** (it shows the page
-you came from) in the reader or player to return to the original passage, even
-after visiting more than one reference. If you want to save the place you found
-instead, open the navigation sheet and tap **Continue here**.
+On Android, use **Find in book** in the reader's navigation sheet or select a
+phrase to search for it. Search runs on the downloaded text, even without X-Ray
+or an internet connection. **What I’ve read** uses your saved place, not a later
+page you're previewing. **Current chapter** narrows the search. Choose **Entire
+book** only if you're willing to see later passages. Use **Contents** to revisit
+recent positions for this book and format.
+
+Opening a passage from search, X-Ray, Bookmarks, or Highlights lets you look
+around without replacing your saved reading position. Tap **Return** (it shows
+the page you came from) in the reader or player to return to the original
+passage, even after visiting more than one reference. If you want to save the
+place you found instead, tap **Continue here**, or **Play from here** in a
+read-along. On Android, Back closes an open sheet or text selection first, then
+returns from a preview before leaving the reader.
 
 Contents jumps outside a preview still move your saved position and offer a
 one-tap undo. During a preview, reading or listening progress stays at the
-original location, and X-Ray does not reveal information beyond it. Narration
-pauses for a preview and does not restart automatically when you return. If
-another device reports a newer position during a preview, it is offered after
-you return.
+original location, and X-Ray does not reveal information beyond it. Browsing a
+reference in the text doesn't seek the narration. If another device reports a
+newer position during a preview, it is offered after you return.
+
+## Chapter and book progress
+
+In the reader, tap the progress label to choose chapter or book pages, or
+listening time for a read-along. Page counts are paperback estimates, not the
+number of screens on your device. The cover opens book details. Drag the chapter
+bar to change your place when the chapter has multiple positions. The whole-book
+indicator in the reader is read-only. In the expanded audio player, choose
+**Book** to seek across the entire recording. Time left reflects your playback
+speed. Books without chapter markers use tracks. For a recording under an hour,
+the finish prompt uses your percentage setting rather than assuming the last ten
+minutes mean you're done.
 
 ## Turning pages during a read-along
 
@@ -175,8 +225,8 @@ on their own Magazines row near the end of the home screen, newest first.
 ## Highlighting and looking up selected text
 
 While reading an ebook, select a word or phrase to show the selection toolbar: a
-highlight swatch, Copy, Define, Wikipedia, and Google Search. When you tap an
-existing highlight, the toolbar also shows Delete.
+highlight swatch, Copy, Define, Wikipedia, Google Search and, on Android, Find
+in book. When you tap an existing highlight, the toolbar also shows Delete.
 
 Tap the swatch to highlight in your current color. To pick another color, long
 press the swatch (or tap an existing highlight's swatch); the color you pick

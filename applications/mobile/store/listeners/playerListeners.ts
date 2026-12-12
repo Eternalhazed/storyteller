@@ -16,6 +16,8 @@ import {
   getPreviousFragment,
 } from "@/modules/readium"
 import { nextFragmentPressed, previousFragmentPressed } from "@/store/actions"
+import { runBookOperation } from "@/store/bookOperations"
+import { stopBookPlayback } from "@/store/bookPlayback"
 import { localApi } from "@/store/localApi"
 import {
   getCurrentlyPlayingBookUuid,
@@ -23,6 +25,7 @@ import {
   getPlaybackRateFromAudioPreferences,
 } from "@/store/selectors/bookshelfSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
+import { holdsPlayerPosition } from "@/store/slices/passageSlice"
 import { type UUID } from "@/uuid"
 
 import { startAppListening } from "./listenerMiddleware"
@@ -212,9 +215,20 @@ startAppListening({
 
 startAppListening({
   actionCreator: bookshelfSlice.actions.miniPlayerWidgetSwiped,
-  effect: async () => {
-    logger.debug(`Mini player closed, unloading audio player`)
-    await Storyteller.pause()
-    await Storyteller.unload()
+  effect: async (_, { dispatch, getOriginalState }) => {
+    const { bookshelf, passage } = getOriginalState()
+    const open = bookshelf.bookOpen
+    const nav = passage.navigation
+    const preview =
+      nav?.context.bookUuid === open?.bookUuid &&
+      nav &&
+      holdsPlayerPosition(nav)
+    await runBookOperation(() =>
+      stopBookPlayback(
+        dispatch,
+        localApi.endpoints.updatePosition,
+        open?.phase === "ready" && !preview ? open : undefined,
+      ),
+    )
   },
 })

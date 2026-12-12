@@ -3,12 +3,12 @@ import { type SeriesSummaryBook } from "@storyteller/web/src/catalog/seriesSumma
 import { type UUID } from "@/uuid"
 
 import { isPeriodical, isPeriodicalsCollection } from "./periodicals"
+import { type BookPersonalization } from "./readingPersonalization"
 
 const DAY = 24 * 60 * 60 * 1000
 
 /** Opened this recently: a book you're actively going between. */
-export const JUMP_BACK_IN_DAYS = 14
-export const JUMP_BACK_IN_LIMIT = 6
+const ALSO_READING_DAYS = 14
 /** Untouched this long: the book is paused rather than in progress. */
 export const PAUSED_DAYS = 60
 export const NEARLY_DONE_FROM = 0.5
@@ -35,32 +35,60 @@ export type HomeCatalogItem = {
   releasedCount: number
 }
 
+export type HomeSeriesGap = {
+  seriesUuid: string
+  serverUuid: UUID | null
+  seriesName: string
+  missingPosition: number
+  known: boolean
+}
+
+type OwnedHomeItem<Book> = {
+  book: Book
+  reason?: string | null
+  seriesUuid?: string
+}
+
 export type HomeItem<Book> =
-  | { book: Book; reason?: string | null }
+  | OwnedHomeItem<Book>
   | HomeCatalogItem
+  | HomeSeriesGap
 
 export type HomeSection<Book> = {
-  /** A built-in section id, `collection:<uuid>`, or `shelf:<uuid>`. */
+  /** A built-in, collection, or saved-shelf id. */
   id: string
   /** The preference id that shows, hides and orders this section. */
   preferenceId: string
   title: string
   items: HomeItem<Book>[]
   viewAll: { pathname: string; params?: Record<string, string> } | null
+  /** Count in the destination, before Home-only deduping or preview limits. */
+  total?: number
 }
 
 export type HomeInputs<Book extends HomeBook> = {
   books: readonly Book[]
   now: number
-  /** The book on the Continue card, claimed before any row. */
+  /** The book on the Continue card. It is never suppressed by another row. */
   continueBookUuid: UUID | null
   shortlist: readonly UUID[]
   /** The next catalog or local book per started series, most recently active first. */
-  seriesNext: readonly ({ bookUuid: UUID; reason: string } | HomeCatalogItem)[]
+  seriesNext: readonly (
+    | { bookUuid: UUID; reason: string; seriesUuid?: string }
+    | HomeCatalogItem
+    | HomeSeriesGap
+  )[]
   /** The first owned book of each series not started yet. */
   seriesStarts: readonly { bookUuid: UUID; reason: string }[]
   /** The account's shelves from the web app, other than the Shortlist. */
   shelves: readonly { uuid: string; name: string; bookUuids: readonly UUID[] }[]
+  libraryShelves?: readonly {
+    id: string
+    title: string
+    books: readonly Book[]
+  }[]
+  personalization?: ReadonlyMap<UUID, BookPersonalization>
+  previewSize?: number
   collections: readonly { uuid: string; name: string }[]
   order: readonly string[]
   hidden: readonly string[]
@@ -112,16 +140,36 @@ export function isInProgress(book: HomeBook) {
   )
 }
 
-function lastOpened(book: HomeBook) {
-  return book.position?.timestamp ?? 0
+function lastOpened(book: HomeBook, personal?: BookPersonalization) {
+  return Math.max(
+    book.position?.timestamp ?? 0,
+    personal?.openedAt ?? 0,
+    personal?.restoredAt ?? 0,
+  )
 }
 
 function byNewest(a: HomeBook, b: HomeBook) {
   return new Date(b.createdAt).valueOf() - new Date(a.createdAt).valueOf()
 }
 
-export function isPaused(book: HomeBook, now: number) {
-  return isInProgress(book) && now - lastOpened(book) > PAUSED_DAYS * DAY
+export function isPaused(
+  book: HomeBook,
+  now: number,
+  personal?: BookPersonalization,
+) {
+  if (isFinished(book) || personal?.disposition === "removed") return false
+  if (personal?.disposition === "paused") return true
+  if (personal?.pinnedAt !== undefined) return false
+  return (
+    isInProgress(book) && now - lastOpened(book, personal) > PAUSED_DAYS * DAY
+  )
+}
+
+export function isSetAside(book: HomeBook, personal?: BookPersonalization) {
+  return (
+    !isFinished(book) &&
+    (personal?.disposition === "paused" || personal?.disposition === "removed")
+  )
 }
 
 /**
@@ -142,6 +190,13 @@ export function buildHomeSections<Book extends HomeBook>(
   const plain = (list: readonly Book[]) =>
     list.map((book) => ({ book, reason: null }))
   const reading = books.filter((book) => !isPeriodical(book))
+  const personalization = inputs.personalization
+  const setAside = (book: Book) =>
+    isSetAside(book, personalization?.get(book.uuid))
+  const openedAt = (book: Book) =>
+    lastOpened(book, personalization?.get(book.uuid))
+  const pinnedAt = (book: Book) =>
+    personalization?.get(book.uuid)?.pinnedAt ?? 0
 
   const build: Record<string, () => HomeSection<Book>[]> = {
     continue: () => {
@@ -162,28 +217,48 @@ export function buildHomeSections<Book extends HomeBook>(
       {
         id: "jumpBackIn",
         preferenceId: "jumpBackIn",
-        title: "Jump back in",
+        title: "Also reading",
         items: reading
-          .filter(
-            (book) =>
-              isInProgress(book) &&
-              now - lastOpened(book) <= JUMP_BACK_IN_DAYS * DAY,
+          .filter((book) => {
+            if (isFinished(book) || setAside(book)) return false
+            const personal = personalization?.get(book.uuid)
+            return (
+              personal?.pinnedAt !== undefined ||
+              ((isInProgress(book) ||
+                personal?.session !== undefined ||
+                personal?.disposition === "restored") &&
+                now - openedAt(book) <= ALSO_READING_DAYS * DAY)
+            )
+          })
+          .sort(
+            (a, b) => pinnedAt(b) - pinnedAt(a) || openedAt(b) - openedAt(a),
           )
-          .sort((a, b) => lastOpened(b) - lastOpened(a))
           .map((book) => {
-            const opened = timeAgo(lastOpened(book), now)
+            const opened = openedAt(book)
             const progress = progressOf(book)
+            const personal = personalization?.get(book.uuid)
             return {
               book,
-              reason:
-                progress > 0
-                  ? `${opened[0]!.toUpperCase()}${opened.slice(1)} · ${percent(progress)}`
-                  : `Opened ${opened}`,
+              reason: [
+                personal?.pinnedAt !== undefined
+                  ? "Pinned"
+                  : opened > 0
+                    ? `Opened ${timeAgo(opened, now)}`
+                    : null,
+                personal?.session
+                  ? personal.session.mode === "reading"
+                    ? "Read"
+                    : "Listen"
+                  : null,
+                progress > 0 ? percent(progress) : null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
             }
           }),
         viewAll: {
           pathname: "/shelf/[type]",
-          params: { type: "jump-back-in" },
+          params: { type: "also-reading" },
         },
       },
     ],
@@ -205,15 +280,24 @@ export function buildHomeSections<Book extends HomeBook>(
       {
         id: "nextInSeries",
         preferenceId: "nextInSeries",
-        title: "Next in your series",
+        title: "Next in series",
         items: inputs.seriesNext.flatMap((item): HomeItem<Book>[] => {
-          if ("catalog" in item) return [item]
+          if (!("bookUuid" in item)) return [item]
           const book = byUuid.get(item.bookUuid)
-          return book && !isFinished(book)
-            ? [{ book, reason: item.reason }]
+          return book && !isFinished(book) && !setAside(book)
+            ? [
+                {
+                  book,
+                  reason: item.reason,
+                  ...(item.seriesUuid ? { seriesUuid: item.seriesUuid } : {}),
+                },
+              ]
             : []
         }),
-        viewAll: { pathname: "/series" },
+        viewAll: {
+          pathname: "/shelf/[type]",
+          params: { type: "next-in-series" },
+        },
       },
     ],
     forYou: () => [
@@ -235,12 +319,13 @@ export function buildHomeSections<Book extends HomeBook>(
             (book) =>
               isInProgress(book) &&
               progressOf(book) >= NEARLY_DONE_FROM &&
-              now - lastOpened(book) > NEARLY_DONE_IDLE_DAYS * DAY,
+              !setAside(book) &&
+              now - openedAt(book) > NEARLY_DONE_IDLE_DAYS * DAY,
           )
           .sort((a, b) => progressOf(b) - progressOf(a))
           .map((book) => ({
             book,
-            reason: `${percent(progressOf(book))} · last opened ${timeAgo(lastOpened(book), now)}`,
+            reason: `${percent(progressOf(book))} · last opened ${timeAgo(openedAt(book), now)}`,
           })),
         viewAll: { pathname: "/shelf/[type]", params: { type: "nearly-done" } },
       },
@@ -252,7 +337,10 @@ export function buildHomeSections<Book extends HomeBook>(
         title: "Start a new series",
         items: inputs.seriesStarts.flatMap(({ bookUuid, reason }) => {
           const book = byUuid.get(bookUuid)
-          return book && !isInProgress(book) && !isFinished(book)
+          return book &&
+            !isInProgress(book) &&
+            !isFinished(book) &&
+            !setAside(book)
             ? [{ book, reason }]
             : []
         }),
@@ -271,6 +359,7 @@ export function buildHomeSections<Book extends HomeBook>(
               (book) =>
                 book.status?.name === "To read" &&
                 !isInProgress(book) &&
+                !setAside(book) &&
                 !book.series.some((series) => series.position !== null),
             )
             .sort(byNewest),
@@ -283,7 +372,7 @@ export function buildHomeSections<Book extends HomeBook>(
         id: "recentlyAdded",
         preferenceId: "recentlyAdded",
         title: "Recently added",
-        items: plain([...reading].sort(byNewest)),
+        items: plain(reading.filter((book) => !setAside(book)).sort(byNewest)),
         viewAll: {
           pathname: "/shelf/[type]",
           params: { type: "recently-added" },
@@ -302,15 +391,23 @@ export function buildHomeSections<Book extends HomeBook>(
       {
         id: "paused",
         preferenceId: "paused",
-        title: "Paused",
-        items: reading
-          .filter((book) => isPaused(book, now))
-          .sort((a, b) => lastOpened(b) - lastOpened(a))
+        title: "Set aside",
+        items: books
+          .filter(
+            (book) =>
+              setAside(book) ||
+              (!isPeriodical(book) &&
+                isPaused(book, now, personalization?.get(book.uuid))),
+          )
+          .sort((a, b) => openedAt(b) - openedAt(a))
           .map((book) => ({
             book,
-            reason: book.position
-              ? `${percent(progressOf(book))} · last opened ${timeAgo(lastOpened(book), now)}`
-              : null,
+            reason:
+              personalization?.get(book.uuid)?.disposition === "removed"
+                ? "Removed from Also reading"
+                : openedAt(book) > 0
+                  ? `Paused · ${percent(progressOf(book))} · opened ${timeAgo(openedAt(book), now)}`
+                  : "Paused",
           })),
         viewAll: { pathname: "/shelf/[type]", params: { type: "paused" } },
       },
@@ -354,25 +451,51 @@ export function buildHomeSections<Book extends HomeBook>(
     ]
   }
 
+  for (const shelf of inputs.libraryShelves ?? []) {
+    build[shelf.id] = () => [
+      {
+        id: shelf.id,
+        preferenceId: shelf.id,
+        title: shelf.title,
+        items: plain(shelf.books),
+        viewAll: { pathname: "/library", params: { shelf: shelf.id } },
+      },
+    ]
+  }
+
   const claimed = new Set<UUID>()
+  if (
+    inputs.dedupe &&
+    inputs.continueBookUuid &&
+    !inputs.hidden.includes("continue")
+  ) {
+    claimed.add(inputs.continueBookUuid)
+  }
+
   return resolveOrder(inputs.order, Object.keys(build))
     .filter((id) => !inputs.hidden.includes(id))
     .flatMap((id) => build[id]?.() ?? [])
     .map((section) => {
-      if (!inputs.dedupe || !DEDUPED[section.preferenceId]) return section
-      const items =
+      const dedupe = inputs.dedupe && DEDUPED[section.preferenceId]
+      const independent =
+        section.preferenceId === "continue" ||
         section.preferenceId === "shortlist"
-          ? section.items
-          : section.items.filter(
-              (item) => !("book" in item) || !claimed.has(item.book.uuid),
-            )
       const limit =
-        section.preferenceId === "jumpBackIn" ? JUMP_BACK_IN_LIMIT : Infinity
-      const shown = items.slice(0, limit)
-      for (const item of shown) {
-        if ("book" in item) claimed.add(item.book.uuid)
+        inputs.previewSize === undefined
+          ? Infinity
+          : section.preferenceId === "jumpBackIn"
+            ? Math.min(6, inputs.previewSize)
+            : inputs.previewSize
+      const shown: HomeItem<Book>[] = []
+      for (const item of section.items) {
+        if (shown.length >= limit) break
+        if ("book" in item && dedupe) {
+          if (!independent && claimed.has(item.book.uuid)) continue
+          claimed.add(item.book.uuid)
+        }
+        shown.push(item)
       }
-      return { ...section, items: shown }
+      return { ...section, items: shown, total: section.items.length }
     })
 }
 
@@ -389,7 +512,10 @@ export function resolveOrder(
   for (const id of available) {
     if (id === "forYou") continue
     if (order.includes(id)) continue
-    const before = id.startsWith("shelf:") ? order.indexOf("toRead") : -1
+    const before =
+      id.startsWith("shelf:") || id.startsWith("local:")
+        ? order.indexOf("toRead")
+        : -1
     if (before === -1) order.push(id)
     else order.splice(before, 0, id)
   }

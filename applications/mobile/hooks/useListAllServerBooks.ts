@@ -11,34 +11,37 @@ export function useListAllServerBooks() {
   const isLoading = useAppSelector((state) => {
     if (!servers?.length) return false
 
-    return servers.reduce((acc, server) => {
-      return (
-        acc &&
+    return servers.some(
+      (server) =>
         serverApi.endpoints.listBooks.select({ serverUuid: server.uuid })(state)
-          .isLoading
-      )
-    }, true)
+          .isLoading,
+    )
   })
 
   const listAllServerBooks = useCallback(
     ({ forceRefetch }: { forceRefetch: boolean }) => {
       if (!servers) return
 
-      for (const server of servers) {
+      const subscriptions = servers.map((server) =>
         dispatch(
           serverApi.endpoints.listBooks.initiate(
             { serverUuid: server.uuid },
-            { forceRefetch: forceRefetch },
+            { forceRefetch, subscribe: !forceRefetch },
           ),
-        )
+        ),
+      )
+      if (forceRefetch) return
+      return () => {
+        for (const subscription of subscriptions) subscription.unsubscribe()
       }
     },
     [dispatch, servers],
   )
 
-  useEffect(() => {
-    listAllServerBooks({ forceRefetch: false })
-  }, [listAllServerBooks])
+  useEffect(
+    () => listAllServerBooks({ forceRefetch: false }),
+    [listAllServerBooks],
+  )
 
   return {
     refetch: () => listAllServerBooks({ forceRefetch: true }),

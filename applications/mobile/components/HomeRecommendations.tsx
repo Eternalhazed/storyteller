@@ -20,7 +20,7 @@ export function HomeRecommendations({
 }) {
   const { feed } = useRecommendationFeed(serverUuid, focused)
   const { foreground } = useColorTheme()
-  // Nothing to show yet: Discover in the header is the way in.
+  const picks = feed?.forYou
   if (!feed || (!feed.forYou.length && !feed.running)) return null
   return (
     <View className="gap-2">
@@ -41,7 +41,9 @@ export function HomeRecommendations({
         </View>
         <Link href={recommendationsHref(serverUuid)} asChild>
           <Pressable accessibilityRole="button" hitSlop={8}>
-            <Text className="text-primary text-sm">View all</Text>
+            <Text className="text-primary text-sm">
+              {picks?.length ? `View all (${picks.length})` : "Discover"}
+            </Text>
           </Pressable>
         </Link>
       </View>
@@ -66,7 +68,7 @@ export function HomeRecommendations({
           contentContainerClassName="pr-safe-or-4 gap-3"
           showsHorizontalScrollIndicator={false}
         >
-          {feed.forYou.map((pick) => (
+          {feed.forYou.slice(0, 3).map((pick) => (
             <PickCard
               key={pick.uuid}
               pick={pick}

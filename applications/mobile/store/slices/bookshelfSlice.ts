@@ -1,11 +1,31 @@
-import { type PayloadAction, createSlice } from "@reduxjs/toolkit"
+import { type PayloadAction, createSlice, nanoid } from "@reduxjs/toolkit"
 
 import { logger } from "@/logger"
 import { type StorytellerTrack } from "@/modules/readium/src/Readium.types"
-import { localApi } from "@/store/localApi"
+import {
+  type BookFormat,
+  type BookRemoval,
+  matchesBookFormat,
+} from "@/store/bookOperations"
 import { type UUID } from "@/uuid"
 
+type BookOpen = BookFormat & {
+  attempt: string
+} & (
+    | { phase: "opening" }
+    | { phase: "ready"; readerUsername: string }
+    | { phase: "failed"; error: string }
+  )
+
+type AttachedPlayback = {
+  bookUuid: UUID
+  format: "readaloud" | "audiobook"
+  tracks: StorytellerTrack[]
+  readerUsername: string
+}
+
 export type BookshelfState = {
+  bookOpen: BookOpen | null
   currentlyPlayingBookUuid: UUID | null
   currentlyPlayingFormat: "readaloud" | "ebook" | "audiobook" | null
   playbackSpeedContext: "listening" | "reading"
@@ -20,6 +40,7 @@ export type BookshelfState = {
 }
 
 const initialState: BookshelfState = {
+  bookOpen: null,
   currentlyPlayingBookUuid: null,
   currentlyPlayingFormat: null,
   playbackSpeedContext: "listening",
@@ -33,47 +54,98 @@ const initialState: BookshelfState = {
   footnoteContent: null,
 }
 
+function clearPlayer(state: BookshelfState) {
+  state.currentlyPlayingBookUuid = null
+  state.currentlyPlayingFormat = null
+  state.playbackSpeedContext = "listening"
+  state.isAudioLoading = false
+  state.tracks = []
+  state.position = 0
+  state.isPlaying = false
+  state.currentTrack = null
+  state.currentTrackIndex = 0
+}
+
 export const bookshelfSlice = createSlice({
   name: "bookshelf",
   initialState,
   reducers: {
-    bookOpened(
+    bookOpened: {
+      prepare(target: BookFormat & { resumePlayback?: boolean }) {
+        return { payload: target, meta: { attempt: nanoid() } }
+      },
+      reducer(
+        state,
+        {
+          payload,
+          meta,
+        }: PayloadAction<
+          BookFormat & { resumePlayback?: boolean },
+          string,
+          { attempt: string }
+        >,
+      ) {
+        if (
+          state.bookOpen &&
+          matchesBookFormat(payload, state.bookOpen) &&
+          state.bookOpen.phase !== "failed"
+        )
+          return
+
+        clearPlayer(state)
+        state.bookOpen = {
+          bookUuid: payload.bookUuid,
+          format: payload.format,
+          attempt: meta.attempt,
+          phase: "opening",
+        }
+        state.currentlyPlayingBookUuid = payload.bookUuid
+        state.currentlyPlayingFormat = payload.format
+        state.isAudioLoading = true
+      },
+    },
+    bookOpenSucceeded(
       state,
       action: PayloadAction<{
-        bookUuid: UUID
-        format: "readaloud" | "ebook" | "audiobook"
+        attempt: string
+        readerUsername: string
+        tracks: StorytellerTrack[]
+        trackIndex: number
+        position: number
       }>,
     ) {
-      const { bookUuid, format } = action.payload
-
-      const openingSameBookFormat =
-        state.currentlyPlayingBookUuid === bookUuid &&
-        state.currentlyPlayingFormat === format
-
-      state.isAudioLoading = !openingSameBookFormat
-      state.currentlyPlayingBookUuid = bookUuid
-      state.currentlyPlayingFormat = format
-
-      if (!openingSameBookFormat) {
-        state.tracks = []
-        state.position = 0
-        state.currentTrack = null
-        state.currentTrackIndex = 0
-      }
-    },
-    playerQueued(state, action: PayloadAction<{ tracks: StorytellerTrack[] }>) {
-      const hasTracksFromAnotherBook = action.payload.tracks.some(
-        (track) => track.bookUuid !== state.currentlyPlayingBookUuid,
+      if (
+        state.bookOpen?.phase !== "opening" ||
+        state.bookOpen.attempt !== action.payload.attempt
       )
-      if (hasTracksFromAnotherBook) {
-        logger.debug(
-          `playerQueued: ignoring tracks for a different book while ${state.currentlyPlayingBookUuid ?? "none"} is open`,
-        )
         return
+      const { tracks, trackIndex, position } = action.payload
+      state.bookOpen = {
+        ...state.bookOpen,
+        phase: "ready",
+        readerUsername: action.payload.readerUsername,
       }
-
       state.isAudioLoading = false
-      state.tracks = action.payload.tracks
+      state.tracks = tracks
+      state.currentTrack = tracks[trackIndex] ?? null
+      state.currentTrackIndex = trackIndex
+      state.position = position
+    },
+    bookOpenFailed(
+      state,
+      action: PayloadAction<{ attempt: string; error: string }>,
+    ) {
+      if (
+        state.bookOpen?.phase !== "opening" ||
+        state.bookOpen.attempt !== action.payload.attempt
+      )
+        return
+      state.bookOpen = {
+        ...state.bookOpen,
+        phase: "failed",
+        error: action.payload.error,
+      }
+      clearPlayer(state)
     },
     playbackSpeedContextChanged(
       state,
@@ -85,21 +157,31 @@ export const bookshelfSlice = createSlice({
     // was started outside the app (e.g. Android Auto). Unlike bookOpened, this
     // has no listener side-effects: the native session is already playing, so we
     // only mirror its state into the store, never (re)load or seek the player.
-    playerAttached(
-      state,
-      action: PayloadAction<{
-        bookUuid: UUID
-        format: "readaloud" | "audiobook"
-        tracks: StorytellerTrack[]
-      }>,
-    ) {
-      state.currentlyPlayingBookUuid = action.payload.bookUuid
-      state.currentlyPlayingFormat = action.payload.format
-      state.tracks = action.payload.tracks
-      state.isAudioLoading = false
-      state.playbackSpeedContext = "listening"
+    playerAttached: {
+      prepare(payload: AttachedPlayback) {
+        return { payload, meta: { attempt: nanoid() } }
+      },
+      reducer(
+        state,
+        action: PayloadAction<AttachedPlayback, string, { attempt: string }>,
+      ) {
+        const { bookUuid, format, tracks, readerUsername } = action.payload
+        state.bookOpen = {
+          bookUuid,
+          format,
+          attempt: action.meta.attempt,
+          phase: "ready",
+          readerUsername,
+        }
+        state.currentlyPlayingBookUuid = bookUuid
+        state.currentlyPlayingFormat = format
+        state.tracks = tracks
+        state.isAudioLoading = false
+        state.playbackSpeedContext = "listening"
+      },
     },
     audioPositionChanged(state, action: PayloadAction<{ position: number }>) {
+      if (state.bookOpen?.phase !== "ready") return
       state.position = action.payload.position
     },
     audioTrackChanged(
@@ -110,7 +192,11 @@ export const bookshelfSlice = createSlice({
         index: number
       }>,
     ) {
-      if (action.payload.track.bookUuid !== state.currentlyPlayingBookUuid) {
+      if (
+        state.bookOpen?.phase !== "ready" ||
+        action.payload.track.bookUuid !== state.currentlyPlayingBookUuid ||
+        !state.tracks.some((track) => track.uri === action.payload.track.uri)
+      ) {
         logger.debug(
           `audioTrackChanged: ignoring track for ${action.payload.track.bookUuid} while ${state.currentlyPlayingBookUuid ?? "none"} is open`,
         )
@@ -128,33 +214,26 @@ export const bookshelfSlice = createSlice({
       state.currentTrackIndex = action.payload.index
     },
     isPlayingChanged(state, action: PayloadAction<{ isPlaying: boolean }>) {
+      if (state.bookOpen?.phase !== "ready") return
       state.isPlaying = action.payload.isPlaying
     },
-    bookDeleted(state, action: PayloadAction<{ bookUuid: UUID }>) {
-      const { bookUuid } = action.payload
-
-      if (state.currentlyPlayingBookUuid === bookUuid) {
-        state.currentlyPlayingBookUuid = null
-        state.currentlyPlayingFormat = null
-        state.playbackSpeedContext = "listening"
-        state.isAudioLoading = false
-        state.tracks = []
-        state.position = 0
-        state.isPlaying = false
-        state.currentTrack = null
-        state.currentTrackIndex = 0
+    bookDeleted(
+      state,
+      action: PayloadAction<BookRemoval & { error?: string }>,
+    ) {
+      if (!state.bookOpen || !matchesBookFormat(action.payload, state.bookOpen))
+        return
+      state.bookOpen = {
+        ...state.bookOpen,
+        phase: "failed",
+        error:
+          action.payload.error ?? "This format is no longer on your device.",
       }
+      clearPlayer(state)
     },
     miniPlayerWidgetSwiped(state) {
-      state.isAudioLoading = false
-      state.tracks = []
-      state.position = 0
-      state.isPlaying = false
-      state.currentlyPlayingBookUuid = null
-      state.currentlyPlayingFormat = null
-      state.playbackSpeedContext = "listening"
-      state.currentTrack = null
-      state.currentTrackIndex = 0
+      state.bookOpen = null
+      clearPlayer(state)
     },
     searchQueryChanged(state, action: PayloadAction<{ query: string }>) {
       state.currentSearchQuery = action.payload.query
@@ -165,26 +244,5 @@ export const bookshelfSlice = createSlice({
     footnoteClosed(state) {
       state.footnoteContent = null
     },
-  },
-  extraReducers: (builder) => {
-    builder.addMatcher(
-      localApi.endpoints.deleteBook.matchFulfilled,
-      (state, action) => {
-        if (
-          state.currentlyPlayingBookUuid ===
-          action.meta.arg.originalArgs.bookUuid
-        ) {
-          state.isAudioLoading = false
-          state.currentlyPlayingBookUuid = null
-          state.currentlyPlayingFormat = null
-          state.playbackSpeedContext = "listening"
-          state.tracks = []
-          state.position = 0
-          state.isPlaying = false
-          state.currentTrack = null
-          state.currentTrackIndex = 0
-        }
-      },
-    )
   },
 })

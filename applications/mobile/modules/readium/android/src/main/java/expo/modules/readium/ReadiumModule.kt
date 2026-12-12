@@ -69,95 +69,90 @@ class ReadiumModule : Module(), Listener {
             }
         }
 
-        AsyncFunction("getIsPlaying") { ->
-            player.getIsPlaying()
+        // Media3 requires every read and command on the same looper that
+        // creates the controller. Expo's async functions use a worker by default.
+        AsyncFunction("getIsPlaying") Coroutine { ->
+            withContext(Dispatchers.Main) { player.getIsPlaying() }
         }
 
         AsyncFunction("getCurrentClip") Coroutine { ->
-            val overlayPar = player.getCurrentClip() ?: return@Coroutine null
-            val bookUuid = player.bookUuid ?: return@Coroutine null
-
-            val locator = BookService.buildFragmentLocator(
-                bookUuid,
-                Url.fromEpubHref(overlayPar.textResource)!!,
-                overlayPar.fragmentId,
-            )
-
-            return@Coroutine overlayPar.toJson() + mapOf("locator" to locator.toJSON().toMap())
+            withContext(Dispatchers.Main) { player.getCurrentClipEvent() }
         }
 
-        AsyncFunction("loadTracks") Coroutine { tracksJson: List<Map<String, Any?>> ->
+        AsyncFunction("loadTracksForPlayback") Coroutine { tracksJson: List<Map<String, Any?>>, attempt: String, format: String ->
             val tracks = tracksJson.map { Track.fromJson(it) }
-            player.loadTracks(tracks)
+            withContext(Dispatchers.Main) { player.loadTracks(tracks, attempt, format) }
         }
 
-        AsyncFunction("connectToActiveSession") Coroutine { tracksJson: List<Map<String, Any?>> ->
+        AsyncFunction("connectToActiveSession") Coroutine { tracksJson: List<Map<String, Any?>>, attempt: String, format: String ->
             val tracks = tracksJson.map { Track.fromJson(it) }
-            player.connectToActiveSession(tracks)
+            withContext(Dispatchers.Main) { player.connectToActiveSession(tracks, attempt, format) }
         }
 
         AsyncFunction("getPosition") Coroutine { ->
-            return@Coroutine player.getPosition()
+            withContext(Dispatchers.Main) { player.getPosition() }
         }
 
         AsyncFunction("getCurrentTrack") Coroutine { ->
-            return@Coroutine player.getCurrentTrack()?.toJson()
+            withContext(Dispatchers.Main) { player.getCurrentTrack() }?.toJson()
         }
 
-        AsyncFunction("getCurrentTrackIndex") { ->
-            player.getCurrentTrackIndex()
+        AsyncFunction("getCurrentTrackIndex") Coroutine { ->
+            withContext(Dispatchers.Main) { player.getCurrentTrackIndex() }
         }
 
         AsyncFunction("getTracks") Coroutine { ->
-            return@Coroutine player.getTracks().map { it.toJson() }
+            withContext(Dispatchers.Main) { player.getTracks() }.map { it.toJson() }
         }
 
         AsyncFunction("play") Coroutine { automaticRewind: Boolean? ->
-            player.play(automaticRewind ?: true)
+            withContext(Dispatchers.Main) { player.play(automaticRewind ?: true) }
         }
 
         AsyncFunction("pause") Coroutine { ->
-            player.pause()
+            withContext(Dispatchers.Main) { player.pause() }
         }
 
-        AsyncFunction("setSleepTimer") { deadline: Double? ->
-            player.setSleepTimer(deadline)
+        AsyncFunction("setSleepTimer") Coroutine { deadline: Double? ->
+            withContext(Dispatchers.Main) { player.setSleepTimer(deadline) }
         }
 
         AsyncFunction("unload") Coroutine { ->
-            player.unload()
+            withContext(Dispatchers.Main) { player.unload() }
         }
 
         AsyncFunction("skip") Coroutine { position: Double ->
-            player.skip(position)
+            withContext(Dispatchers.Main) { player.skip(position) }
         }
 
         AsyncFunction("seekTo") Coroutine { relativeUri: String, position: Double, skipEmit: Boolean? ->
-            player.seekTo(relativeUri, position, skipEmit)
+            withContext(Dispatchers.Main) { player.seekTo(relativeUri, position, skipEmit) }
         }
 
         AsyncFunction("seekBy") Coroutine { amount: Double ->
-            player.seekBy(amount)
+            withContext(Dispatchers.Main) { player.seekBy(amount) }
         }
 
         AsyncFunction("next") Coroutine { ->
-            player.next()
+            withContext(Dispatchers.Main) { player.next() }
         }
 
         AsyncFunction("prev") Coroutine { ->
-            player.prev()
+            withContext(Dispatchers.Main) { player.prev() }
         }
 
         AsyncFunction("setRate") Coroutine { rate: Double ->
-            player.setRate(rate)
+            withContext(Dispatchers.Main) { player.setRate(rate) }
         }
 
         AsyncFunction("setAutomaticRewind") Coroutine { config: Map<String, Any> ->
-            player.setAutomaticRewind(
-                enabled = config["enabled"] as Boolean,
-                afterInterruption = config["afterInterruption"] as Double,
-                afterBreak = config["afterBreak"] as Double
-            )
+            withContext(Dispatchers.Main) {
+                player.setAutomaticRewind(
+                    enabled = config["enabled"] as Boolean,
+                    afterInterruption = config["afterInterruption"] as Double,
+                    afterBreak = config["afterBreak"] as Double
+                )
+            }
         }
 
         AsyncFunction("extractArchive") Coroutine
@@ -194,6 +189,16 @@ class ReadiumModule : Module(), Listener {
                     }
                     return@Coroutine resource?.readDecodeOrNull { it.decodeString() }
                 }
+
+        AsyncFunction("searchEpub") Coroutine { bookUuid: String, query: String, scope: String, boundaryMap: Map<String, Any>?, chapterMap: Map<String, Any>?, cursor: Map<String, Int>? ->
+            require(query.length <= 512)
+            require(scope == "read" || scope == "chapter" || scope == "entire")
+            val boundary = boundaryMap?.let { Locator.fromJSON(JSONObject(it)) }
+            val chapter = chapterMap?.let { Locator.fromJSON(JSONObject(it)) }
+            withContext(Dispatchers.IO) {
+                EpubSearch.search(bookUuid, query, scope, boundary, chapter, cursor)
+            }
+        }
 
         AsyncFunction("getPositions") Coroutine
                 { bookUuid: String ->
@@ -454,12 +459,8 @@ class ReadiumModule : Module(), Listener {
         }
     }
 
-    override fun onClipChanged(overlayPar: OverlayPar, locator: Locator) {
-        val json = overlayPar.toJson().toMutableMap()
-        json["locator"] = locator.toJSON().toMap()
-        this.sendEvent(
-            "clipChanged", json
-        )
+    override fun onClipChanged(overlayPar: OverlayPar, locator: Locator, source: PlaybackClipSource) {
+        sendEvent("clipChanged", overlayPar.toClipEvent(locator, source))
     }
 
     override fun onNarrationChanged() {
@@ -483,3 +484,6 @@ class ReadiumModule : Module(), Listener {
     }
 
 }
+
+internal fun OverlayPar.toClipEvent(locator: Locator, source: PlaybackClipSource): Map<String, Any> =
+    toJson() + mapOf("locator" to locator.toJSON().toMap(), "source" to source.toJson())

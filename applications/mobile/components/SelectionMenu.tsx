@@ -1,6 +1,6 @@
 import Clipboard from "@react-native-clipboard/clipboard"
 import { skipToken } from "@reduxjs/toolkit/query"
-import { ChevronLeft, Play } from "lucide-react-native"
+import { ChevronLeft, Play, TextSearch } from "lucide-react-native"
 import { useEffect, useMemo, useState } from "react"
 import {
   Pressable,
@@ -67,6 +67,7 @@ type Props = {
   onPlayFromHere?:
     | ((highlight: ReadiumLocator | null) => Promise<void>)
     | undefined
+  onFindInBook?: ((text: string) => void) | undefined
   onDefine: (term: string) => void
   onXray: (selection: XraySelection) => void
 }
@@ -81,6 +82,7 @@ export function SelectionMenu({
   onExternalLookupStart,
   onExternalLookupFailure,
   onPlayFromHere,
+  onFindInBook,
   onDefine,
   onXray,
 }: Props) {
@@ -213,6 +215,7 @@ export function SelectionMenu({
       : 2 +
         getSelectionLookupActionCount(!!selectedXray) +
         Number(!!onPlayFromHere) +
+        Number(!!onFindInBook) +
         (existingHighlight ? 1 : 0),
     topInset,
     width: dimensions.width,
@@ -301,6 +304,19 @@ export function SelectionMenu({
                 }
               >
                 <Play color={foreground} size={22} />
+              </Pressable>
+            )}
+            {onFindInBook && (
+              <Pressable
+                accessibilityLabel="Find in book"
+                accessibilityRole="button"
+                style={styles.action}
+                onPress={async () => {
+                  const text = (await getSelectedText())?.trim()
+                  if (text) onFindInBook(text)
+                }}
+              >
+                <TextSearch color={foreground} size={22} />
               </Pressable>
             )}
             <SelectionLookupActions

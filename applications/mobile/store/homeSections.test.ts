@@ -68,7 +68,11 @@ function section(
     sections
       .find((s) => s.id === id)
       ?.items.map((item) =>
-        "book" in item ? item.book.title : item.catalog.work.title,
+        "book" in item
+          ? item.book.title
+          : "catalog" in item
+            ? item.catalog.work.title
+            : item.seriesName,
       ) ?? []
   )
 }
@@ -101,7 +105,7 @@ test("keeps shortlisted books even when earlier sections already show them", () 
   assert.deepEqual(section(sections, "recentlyAdded"), [])
 })
 
-test("jump back in holds recently opened books; older ones are paused", () => {
+test("Also reading shows recently opened books; older ones are set aside", () => {
   const recent = book({
     status: { name: "Reading" },
     progress: 0.1,
@@ -280,4 +284,75 @@ test("a missing catalog next remains in Home next to other series' owned picks",
     "Missing volume",
     ownedNext.title,
   ])
+})
+
+test("a reordered preview claims only rendered books; hidden Continue does not claim", () => {
+  const books = Array.from({ length: 27 }, () =>
+    book({
+      status: { name: "Reading" },
+      progress: 0.1,
+      openedDaysAgo: 1,
+    }),
+  )
+  const current = books[25]!
+  const other = books[26]!
+  const input = {
+    ...defaults,
+    books,
+    continueBookUuid: current.uuid,
+    previewSize: 25,
+    order: ["recentlyAdded", "continue", "nearlyDone", "jumpBackIn"],
+  }
+  const shown = buildHomeSections(input)
+  assert.deepEqual(section(shown, "continue"), [current.title])
+  assert.deepEqual(section(shown, "jumpBackIn"), [other.title])
+  assert.equal(shown.find(({ id }) => id === "recentlyAdded")?.total, 27)
+  const hidden = buildHomeSections({ ...input, hidden: ["continue"] })
+  assert.deepEqual(section(hidden, "jumpBackIn"), [current.title, other.title])
+})
+
+test("pinned books precede recent opens, while set-aside books can be restored", () => {
+  const active = book({ progress: 0.2, openedDaysAgo: 1 })
+  const pinned = book({ progress: 0.2, openedDaysAgo: 200 })
+  const paused = book({ progress: 0.2, openedDaysAgo: 2 })
+  const restored = book({ progress: 0.2, openedDaysAgo: 90 })
+  const sections = buildHomeSections({
+    ...defaults,
+    books: [active, pinned, restored, paused],
+    personalization: new Map([
+      [pinned.uuid, { pinnedAt: now }],
+      [paused.uuid, { disposition: "paused" }],
+      [restored.uuid, { disposition: "restored", restoredAt: now }],
+    ]),
+  })
+  assert.deepEqual(section(sections, "jumpBackIn"), [
+    pinned.title,
+    restored.title,
+    active.title,
+  ])
+  assert.deepEqual(section(sections, "paused"), [paused.title])
+})
+
+test("a saved Library view stays intact despite earlier sections and links to its filter", () => {
+  const first = book({ progress: 0.2, openedDaysAgo: 1 })
+  const second = book()
+  const [saved] = buildHomeSections({
+    ...defaults,
+    books: [first, second],
+    continueBookUuid: first.uuid,
+    libraryShelves: [
+      { id: "local:sample", title: "My filter", books: [second, first] },
+    ],
+    order: ["local:sample", "continue"],
+    previewSize: 1,
+  })
+  assert.deepEqual(
+    saved?.items.map((item) => "book" in item && item.book.title),
+    [second.title],
+  )
+  assert.equal(saved?.total, 2)
+  assert.deepEqual(saved?.viewAll, {
+    pathname: "/library",
+    params: { shelf: "local:sample" },
+  })
 })

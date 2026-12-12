@@ -3,7 +3,9 @@
 package expo.modules.readium
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.text.Html
 import android.util.Base64
@@ -12,6 +14,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.webkit.JavascriptInterface
+import android.widget.Toast
 import androidx.annotation.ColorInt
 import androidx.core.graphics.toColorInt
 import androidx.fragment.app.FragmentActivity
@@ -264,7 +267,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var referenceNavigationJob: Job? = null
     private var referenceNavigationResult: CompletableDeferred<Boolean>? = null
     private var referenceViewport: Locator? = null
-    private data class XrayMention(val decoration: Decoration, val visibilityScript: String)
+    private data class XrayMention(val decoration: Decoration, val visibilityScript: String?)
     private var xrayMention: XrayMention? = null
     private var xrayDecorationJob: Job? = null
     // The first element on screen. A rotation or resize re-paginates the
@@ -525,6 +528,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private fun readerMoved(locator: Locator) {
+        referenceViewport = null
         detachedResizeAnchor = null
         detachedResizePending = false
         if (!narrationDetached && props?.isPlaying == true) {
@@ -645,13 +649,13 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             return
         }
         if (narrationIsProtected()) return
-        if (props?.narrationNavigationHeld == true && props?.isPlaying != true) {
+        if (props?.narrationNavigationHeld == true) {
             finishNarrationProtection()
             return
         }
         if (touchInProgress || readerScrollInProgress ||
             readerResourceChangingFrom != null || hasPendingReaderMovement() ||
-            props?.narrationNavigationHeld == true || referenceNavigationJob?.isActive == true ||
+            referenceNavigationJob?.isActive == true ||
             resizeRestoreJob?.isActive == true || !firstPageLoaded.isCompleted
         ) return
         val nav = navigator ?: return
@@ -1165,9 +1169,14 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     private suspend fun emitCurrentLocator() {
         val nav = navigator ?: return
+        if (referenceNavigationJob?.isActive == true) return
+        val generation = referenceNavigationGeneration
         val layoutRevision = viewportLayoutRevision
         val currentLocator = nav.currentLocator.value
-        val propLocator = props?.locator
+        // Readium can report the landing page before React echoes the confirmed
+        // sentence. Comparing against the previous page would save its first
+        // visible word over the sentence we just returned to.
+        val propLocator = referenceViewport ?: props?.locator
         val positionInResource = propLocator?.takeIf {
             it.href.removeFragment().isEquivalent(currentLocator.href.removeFragment())
         }
@@ -1187,6 +1196,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         } ?: false
 
         val measured = measureViewportLocator(nav, currentLocator, layoutRevision) ?: return
+        if (generation != referenceNavigationGeneration ||
+            !isSameLocatorPosition(propLocator, referenceViewport ?: props?.locator)
+        ) return
         readingAnchor = measured
         if (measured === currentLocator) {
             if (!isPropLocatorOnPage) emitLocatorChange(currentLocator)
@@ -1333,7 +1345,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         detachedResizePending = false
         if (props?.narrationEnabled == true) cancelNarrationMovement()
         beginProgrammaticMove()
-        if (mode == "browse") narrationDetached = true
         val arrived = if (mode == "here") {
             val nav = navigator ?: return false
             narrationViewportRelation(nav, target).relation == "visible"
@@ -1341,10 +1352,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             navigateToReference(
                 target,
                 markMention = markMention,
-                clearMention = mode == "return" || mode == "live",
+                clearMention = !markMention,
             )
         }
-        if (arrived && mode != "browse" && mode != "reference" && mode != "here") {
+        if (arrived && mode != "reference" && mode != "here") {
             narrationDetached = false
             narrationDirection = null
             finishNarrationProtection()
@@ -1393,6 +1404,18 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     const start = locations.domRange?.start;
                     node = start?.cssSelector ? document.querySelector(start.cssSelector) :
                         locations.fragments?.[0] ? document.getElementById(locations.fragments[0]) : null;
+                    if (!node && Number.isInteger(locations.textStart)) {
+                        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                        let offset = locations.textStart;
+                        search: for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+                            for (let i = 0; i < current.length; i++) {
+                                if (!/\s/.test(current.textContent[i]) && offset-- === 0) {
+                                    node = current;
+                                    break search;
+                                }
+                            }
+                        }
+                    }
                 } else {
                     const selected = document.getSelection();
                     if (!selected?.rangeCount || selected.isCollapsed) return null;
@@ -1459,8 +1482,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         referenceNavigationResult = result
 
         suspend fun arrive() {
-            if (markMention && script != null) {
-                val quote = if (fragments.isEmpty() && !target.text.highlight.isNullOrBlank()) {
+            if (markMention) {
+                val quote = if (script != null && fragments.isEmpty() && (!target.text.highlight.isNullOrBlank() ||
+                        target.locations.otherLocations["searchMatchLength"] is Number)) {
                     val exactQuote = nav.evaluateJavascript(
                         referenceVisibilityScript(target, resources, progression, allowScroll = false, quoteContext = true),
                     )
@@ -1468,11 +1492,17 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 } else null
                 // Another navigation may supersede this one while the WebView resolves the quote.
                 if (generation != referenceNavigationGeneration || navigator !== nav) return
-                val marked = if (quote == null) target else target.copy(text = target.text.copy(
-                    highlight = quote.getString("highlight"),
-                    before = quote.getString("before"),
-                    after = quote.getString("after"),
-                ))
+                val range = quote?.optJSONObject("domRange")?.toMap()
+                val marked = if (quote == null) target else target.copy(
+                    locations = if (range == null) target.locations else target.locations.copy(
+                        otherLocations = target.locations.otherLocations + ("domRange" to range),
+                    ),
+                    text = target.text.copy(
+                        highlight = quote.getString("highlight"),
+                        before = quote.getString("before"),
+                        after = quote.getString("after"),
+                    ),
+                )
                 if (fragments.isNotEmpty() || !marked.text.highlight.isNullOrBlank()) {
                     val darkPage = android.graphics.Color.luminance(props!!.background) < 0.4
                     val accent = if (darkPage) 0xffc5a9ff.toInt() else 0xff7544d5.toInt()
@@ -1543,7 +1573,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
         val displayed = displayedLocator ?: return false
         return displayed.href.removeFragment().isEquivalent(target.href) &&
-            target.text.highlight.isNullOrBlank() &&
+            (target.text.highlight.isNullOrBlank() || target.locations.otherLocations["searchMatchLength"] is Number) &&
             (afterRevision == null || displayedLocatorRevision > afterRevision)
     }
 
@@ -1634,6 +1664,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 return characterVisible(nodes[start.textNodeIndex], start.charOffset || 0);
             }
             const quote = target.text?.highlight?.replace(/\s+/g, "") || "";
+            const matchLength = locations.searchMatchLength || quote.length;
             if (Number.isInteger(locations.textStart) || quote) {
                 let offset = locations.textStart;
                 const rawText = (${quoteContext} || !Number.isInteger(offset))
@@ -1650,20 +1681,46 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                         offset = next;
                     }
                 }
-                if (${quoteContext} && quote) {
+                if (${quoteContext} && matchLength > 0) {
                     // Match Readium's text-quote anchor against the actual
                     // surrounding text when the same sentence occurs twice.
                     let start = -1;
-                    let remaining = quote.length;
+                    let remaining = matchLength;
                     for (let index = 0; index < rawText.length; index++) {
                         if (/\s/.test(rawText[index]) || offset-- > 0) continue;
                         if (start === -1) start = index;
                         if (--remaining === 0) {
                             const end = index + 1;
+                            let domRange;
+                            if (locations.searchMatchLength) {
+                                const endpoint = (node, charOffset) => {
+                                    let selector = "body";
+                                    const path = [];
+                                    for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+                                        path.unshift(`:nth-child(${'$'}{Array.prototype.indexOf.call(el.parentElement.children, el) + 1})`);
+                                    }
+                                    if (path.length) selector += ">" + path.join(">");
+                                    const nodes = Array.from(node.parentElement.childNodes)
+                                        .filter((child) => child.nodeType === Node.TEXT_NODE);
+                                    return { cssSelector: selector, textNodeIndex: nodes.indexOf(node), charOffset };
+                                };
+                                let consumed = 0, from;
+                                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                                    const through = consumed + node.length;
+                                    if (!from && start < through) from = endpoint(node, start - consumed);
+                                    if (from && end <= through) {
+                                        domRange = { start: from, end: endpoint(node, end - consumed) };
+                                        break;
+                                    }
+                                    consumed = through;
+                                }
+                            }
                             return {
                                 highlight: rawText.slice(start, end),
                                 before: rawText.slice(Math.max(0, start - 96), start),
                                 after: rawText.slice(end, end + 96),
+                                domRange,
                             };
                         }
                     }
@@ -1995,7 +2052,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private suspend fun clearXrayMentionIfOffPage(viewport: Locator) {
         val mention = xrayMention ?: return
         val nav = navigator ?: return
-        val visibility = nav.evaluateJavascript(mention.visibilityScript)
+        val visibility = mention.visibilityScript?.let { nav.evaluateJavascript(it) }
         val changedResource =
             !viewport.href.removeFragment().isEquivalent(mention.decoration.locator.href)
         if (navigator === nav && xrayMention === mention &&
@@ -2482,7 +2539,17 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     @ExperimentalReadiumApi
     override fun onExternalLinkActivated(url: AbsoluteUrl) {
-        TODO("Not yet implemented")
+        val uri = Uri.parse(url.toString())
+        if ((!uri.scheme.equals("http", ignoreCase = true) &&
+                !uri.scheme.equals("https", ignoreCase = true)) || uri.host.isNullOrBlank()) return
+        val hostActivity = activity ?: return
+        try {
+            hostActivity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(hostActivity, "No browser can open this link", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(hostActivity, "This link could not be opened", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onPageLoaded() {

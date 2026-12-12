@@ -1,6 +1,11 @@
 import { Link, useRouter } from "expo-router"
-import { BookOpen, BookmarkCheck, Headphones } from "lucide-react-native"
-import { Pressable, View, type ViewStyle } from "react-native"
+import {
+  BookOpen,
+  BookmarkCheck,
+  Ellipsis,
+  Headphones,
+} from "lucide-react-native"
+import { Alert, Pressable, View, type ViewStyle } from "react-native"
 
 import { type BookWithRelations } from "@/database/books"
 import { useAvailableFormats } from "@/hooks/useAvailableFormats"
@@ -9,6 +14,7 @@ import { useSeriesCoverLabel } from "@/hooks/useSeriesCoverLabel"
 import { useShortlist } from "@/hooks/useShortlist"
 import { cn } from "@/lib/utils"
 import { useAppSelector } from "@/store/appState"
+import { type ReadingSession } from "@/store/continueReading"
 import {
   useCancelDownloadMutation,
   useDownloadBookMutation,
@@ -39,6 +45,10 @@ interface Props {
   /** One line under the title saying why the book is shown here. */
   caption?: string | null | undefined
   showSeriesPosition?: boolean
+  showMenu?: boolean
+  resume?: ReadingSession | undefined
+  seriesUuid?: string | undefined
+  readingActions?: MenuAction[] | undefined
 }
 
 export function BookThumbnail({
@@ -46,6 +56,10 @@ export function BookThumbnail({
   width = DEFAULT_THUMBNAIL_WIDTH,
   caption,
   showSeriesPosition = true,
+  showMenu = false,
+  resume,
+  seriesUuid,
+  readingActions,
 }: Props) {
   const router = useRouter()
   const height = Math.round(width * THUMBNAIL_HEIGHT_RATIO)
@@ -78,6 +92,19 @@ export function BookThumbnail({
     })
   }
 
+  const resumeHref =
+    resume && downloadedFormats.includes(resume.format)
+      ? ({
+          pathname:
+            resume.mode === "listening" ? "/listen/[uuid]" : "/read/[uuid]",
+          params: { uuid: book.uuid, format: resume.format },
+        } as const)
+      : null
+  const readStatus =
+    readingActions &&
+    statuses?.find(
+      (status) => status.name === "Read" && status.uuid !== book.status?.uuid,
+    )
   const statusActions: MenuAction[] =
     statuses
       ?.filter((status) => status.uuid !== book.status?.uuid)
@@ -98,12 +125,57 @@ export function BookThumbnail({
       title: "Book details",
       onPress: openBookDetails,
     },
+    ...(seriesUuid
+      ? [
+          {
+            id: "view-series",
+            title: "View series",
+            onPress: () =>
+              router.push({
+                pathname: "/series/[uuid]",
+                params: {
+                  uuid: seriesUuid,
+                  ...(book.serverUuid ? { server: book.serverUuid } : {}),
+                },
+              }),
+          },
+        ]
+      : []),
+    ...(readingActions ?? []),
+    ...(readStatus
+      ? [
+          {
+            id: "mark-finished",
+            title: "Mark finished",
+            onPress: () => {
+              void updateStatus({
+                bookUuid: book.uuid,
+                statusUuid: readStatus.uuid,
+              })
+                .unwrap()
+                .catch(() => {
+                  Alert.alert("Could not mark this book as finished")
+                })
+            },
+          },
+        ]
+      : []),
     ...(downloadedFormats.length
       ? [
           {
             id: "open-book",
-            title: audioOnly ? "Play audiobook" : "Open book",
+            title: resumeHref
+              ? resume?.mode === "listening"
+                ? "Continue listening"
+                : "Continue reading"
+              : audioOnly
+                ? "Play audiobook"
+                : "Open book",
             onPress: () => {
+              if (resumeHref) {
+                router.push(resumeHref)
+                return
+              }
               router.push({
                 pathname: audioOnly ? "/listen/[uuid]" : "/read/[uuid]",
                 params: {
@@ -272,9 +344,9 @@ export function BookThumbnail({
     <View className="overflow-visible" style={{ width }}>
       <Menu actions={menuActions} shouldOpenOnLongPress>
         {/* asChild + Pressable instead of Link alone for Boox device compat */}
-        <Link asChild href={`/book/${book.uuid}`}>
+        <Link asChild href={resumeHref ?? `/book/${book.uuid}`}>
           <Pressable
-            accessibilityLabel={`Open details for ${book.title}`}
+            accessibilityLabel={`${resumeHref ? `Continue ${resume?.mode}` : "Open details for"} ${book.title}`}
             accessibilityRole="link"
             className="overflow-visible"
             style={{ width }}
@@ -284,7 +356,21 @@ export function BookThumbnail({
           </Pressable>
         </Link>
       </Menu>
-      <BookThumbnailActionButtons book={book} height={height} width={width} />
+      {!resume && (
+        <BookThumbnailActionButtons book={book} height={height} width={width} />
+      )}
+      {showMenu && (
+        <Menu actions={menuActions}>
+          <Button
+            size="icon"
+            variant="ghost"
+            className="min-h-11 min-w-11 self-start"
+            accessibilityLabel={`Actions for ${book.title}`}
+          >
+            <Icon as={Ellipsis} size={20} />
+          </Button>
+        </Menu>
+      )}
     </View>
   )
 }

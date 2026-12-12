@@ -15,7 +15,6 @@ export type Passage = { locator: ReadiumLocator; audio?: AudioPoint }
 type Destination = { locator: ReadiumLocator } | { audio: AudioPoint }
 type Purpose =
   | "reference"
-  | "browse"
   | "play-here"
   | "reveal-narration"
   | "resume-narration"
@@ -34,12 +33,14 @@ type Command =
   | "reveal-narration"
   | "resume-narration"
   | "retry"
+type SearchPosition = { matches: ReadiumLocator[]; index: number }
 type Jump = PassageContext & {
-  purpose: "reference" | "chapter" | "browse" | "play-here"
+  purpose: "reference" | "chapter" | "play-here"
   origin: ReadiumLocator
   target: Destination
   excerpt?: string
   markMention?: boolean
+  search?: SearchPosition
 }
 type Move = {
   id: string
@@ -58,6 +59,8 @@ type Navigation = {
   viewport: Passage
   preview: boolean
   detached?: boolean
+  livePreview?: boolean
+  search?: SearchPosition
   move: Move | null
   remote?: RemoteBookPosition
 }
@@ -100,6 +103,19 @@ export function getReaderViewportLocator(
   return undefined
 }
 
+export function getBookSearchAnchors(
+  navigation: Navigation | null,
+  saved: ReadiumLocator | null,
+) {
+  return {
+    boundary: navigation?.preview ? navigation.anchor.locator : saved,
+    chapter:
+      navigation?.preview || navigation?.detached
+        ? navigation.viewport.locator
+        : saved,
+  }
+}
+
 function isNarratedReader(context: PassageContext) {
   return context.format === "readaloud" && context.surface === "text"
 }
@@ -125,9 +141,18 @@ function detachNarration(
 }
 /** A text detour never owns the audio position. */
 export function holdsPlayerPosition(nav: Navigation) {
-  if (nav.move?.purpose === "play-here" && isMoving(nav.move)) return true
-  if (isNarratedReader(nav.context) && nav.detached) return false
-  return nav.preview || isMoving(nav.move)
+  const moving = isMoving(nav.move)
+  if (isNarratedReader(nav.context)) {
+    const purpose = nav.move?.purpose
+    if (
+      purpose === "reveal-narration" ||
+      purpose === "resume-narration" ||
+      (nav.preview && (purpose === "reference" || purpose === "return")) ||
+      (!moving && (nav.detached || nav.preview))
+    )
+      return false
+  }
+  return nav.preview || moving
 }
 
 export const passageSlice = createSlice({
@@ -139,12 +164,9 @@ export const passageSlice = createSlice({
       reducer(state, { payload }: PayloadAction<Jump & { id: string }>) {
         const previous = inContext(state, payload)
         if (isMoving(state.navigation?.move)) return
-        const browsing = payload.purpose === "browse"
         const playHere = payload.purpose === "play-here"
         const preview =
-          !browsing &&
-          (payload.purpose === "reference" ||
-            (!!previous?.preview && (playHere || !isNarratedReader(payload))))
+          payload.purpose === "reference" || (playHere && !!previous?.preview)
         const origin = { locator: payload.origin }
         const nav: Navigation =
           previous && (previous.preview || previous.detached)
@@ -164,17 +186,15 @@ export const passageSlice = createSlice({
         if (!previous?.preview && (preview || payload.purpose === "chapter"))
           nav.anchor = origin
         nav.preview = preview
-        if (browsing) nav.detached = true
-        else if (payload.purpose === "chapter") delete nav.detached
-        else if (preview) delete nav.detached
+        if (payload.search) nav.search = payload.search
+        else delete nav.search
+        if (payload.purpose === "chapter") {
+          delete nav.detached
+          delete nav.livePreview
+        } else if (preview) delete nav.detached
         nav.move = {
           id: payload.id,
-          purpose:
-            browsing || playHere
-              ? payload.purpose
-              : preview
-                ? "reference"
-                : "chapter",
+          purpose: payload.purpose,
           target: payload.target,
           state: "requested",
           openedPreview: preview && !previous?.preview && !playHere,
@@ -215,6 +235,8 @@ export const passageSlice = createSlice({
             if (nav.remote) {
               if (nav.preview) nav.viewport = nav.anchor
               nav.preview = false
+              delete nav.livePreview
+              delete nav.search
               delete nav.detached
               nav.move = null
             } else {
@@ -269,6 +291,10 @@ export const passageSlice = createSlice({
           openedPreview: false,
         }
       },
+    },
+    livePreviewStarted(state, { payload }: PayloadAction<{ id: string }>) {
+      const nav = state.navigation
+      if (nav?.move?.id === payload.id && nav.preview) nav.livePreview = true
     },
     originCaptured(
       state,
@@ -360,14 +386,18 @@ export const passageSlice = createSlice({
       const { purpose } = nav.move
       nav.viewport = payload.viewport
       nav.move = null
+      if (purpose === "reference" || purpose === "chapter") return
       if (
-        purpose === "reference" ||
-        purpose === "chapter" ||
-        purpose === "browse"
-      )
-        return
-      if ((purpose === "return" || purpose === "leave") && nav.remote) {
+        (purpose === "return" ||
+          purpose === "leave" ||
+          purpose === "reveal-narration" ||
+          purpose === "resume-narration") &&
+        nav.remote
+      ) {
         nav.preview = false
+        delete nav.livePreview
+        delete nav.search
+        delete nav.detached
         nav.anchor = payload.viewport
         return
       }

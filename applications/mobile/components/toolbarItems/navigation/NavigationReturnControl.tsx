@@ -1,8 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { skipToken } from "@reduxjs/toolkit/query"
-import { ArrowDown, ArrowUp, Undo2Icon } from "lucide-react-native"
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Undo2Icon,
+} from "lucide-react-native"
 import { useEffect, useState } from "react"
-import { View } from "react-native"
+import { Platform, View } from "react-native"
 
 import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
@@ -11,6 +17,7 @@ import { logger } from "@/logger"
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { useGetBookPositionsQuery } from "@/store/localApi"
+import { getIsPlaying } from "@/store/selectors/bookshelfSelectors"
 import {
   type PassageContext,
   isMoving,
@@ -53,6 +60,7 @@ export function NavigationReturnControl({
       !!passage.narrationHold &&
       samePassageContext(passage.narrationHold, context),
   )
+  const isPlaying = useAppSelector(getIsPlaying)
   const { data: positions } = useGetBookPositionsQuery(
     nav && surface === "text" && format !== "audiobook"
       ? { bookUuid, format }
@@ -88,7 +96,16 @@ export function NavigationReturnControl({
     }
   }, [showsPill, canPlayHere])
 
-  if (!nav || (placement === "menu" && (!nav.preview || nav.move))) return null
+  if (
+    !nav ||
+    (placement === "menu" &&
+      (!nav.preview ||
+        nav.move ||
+        (surface === "text" &&
+          format === "readaloud" &&
+          Platform.OS === "android")))
+  )
+    return null
   const failed = nav.move?.state === "failed"
   const narrationProgress = narrationLocator?.locations?.totalProgression
   const viewedProgress = nav.viewport.locator.locations?.totalProgression
@@ -98,7 +115,12 @@ export function NavigationReturnControl({
       ? narrationProgress >= viewedProgress
       : (narrationLocator?.locations?.progression ?? 0) >=
         (nav.viewport.locator.locations?.progression ?? 0)
-  const target = nav.detached ? "narration" : "place"
+  const target =
+    nav.detached ||
+    nav.livePreview ||
+    (nav.preview && surface === "text" && format === "readaloud" && isPlaying)
+      ? "narration"
+      : "place"
   const targetLocator =
     target === "narration" ? narrationLocator : nav.anchor.locator
   const pill = describeReturnPill({
@@ -112,6 +134,24 @@ export function NavigationReturnControl({
     canPlayHere,
     narrationHeld,
   })
+
+  function stepMatch(delta: number) {
+    const search = nav?.search
+    if (!nav || !search) return
+    const index = search.index + delta
+    const locator = search.matches[index]
+    if (!locator) return
+    dispatch(
+      passageSlice.actions.jump({
+        ...context,
+        purpose: "reference",
+        origin: nav.anchor.locator,
+        target: { locator },
+        markMention: true,
+        search: { matches: search.matches, index },
+      }),
+    )
+  }
 
   if (placement === "menu") {
     return (
@@ -146,7 +186,13 @@ export function NavigationReturnControl({
   }
 
   return (
-    <View className="max-w-full items-end gap-2 self-end">
+    <View
+      className={
+        placement === "reader"
+          ? "bg-background border-border max-w-full items-end self-end rounded-2xl border p-1 shadow-sm"
+          : "max-w-full items-end gap-2 self-end"
+      }
+    >
       {failed && (
         <View className="bg-background rounded-2xl px-3 pt-2">
           <Text accessibilityLiveRegion="polite" className="text-sm">
@@ -192,7 +238,7 @@ export function NavigationReturnControl({
           </View>
         </View>
       )}
-      {showHint && (
+      {showHint && !nav.search && (
         <Text
           accessibilityLiveRegion="polite"
           className="bg-background text-foreground rounded-full px-3 py-1 text-xs"
@@ -200,10 +246,35 @@ export function NavigationReturnControl({
           Double-tap a sentence to play from there.
         </Text>
       )}
+      {nav.preview && nav.search && !failed && (
+        <View className="bg-background flex-row items-center rounded-full px-1">
+          <Button
+            variant="ghost"
+            className="h-12 w-12 p-0"
+            accessibilityLabel="Previous match"
+            disabled={nav.search.index === 0}
+            onPress={() => stepMatch(-1)}
+          >
+            <Icon as={ChevronLeft} size={20} />
+          </Button>
+          <Text accessibilityLiveRegion="polite" className="text-sm">
+            {nav.search.index + 1} of {nav.search.matches.length}
+          </Text>
+          <Button
+            variant="ghost"
+            className="h-12 w-12 p-0"
+            accessibilityLabel="Next match"
+            disabled={nav.search.index + 1 === nav.search.matches.length}
+            onPress={() => stepMatch(1)}
+          >
+            <Icon as={ChevronRight} size={20} />
+          </Button>
+        </View>
+      )}
       {showsPill && (
         // The page's own background keeps text underneath from showing
         // through the tonal wash, so the pill reads in every reader theme.
-        <View className="bg-background rounded-full">
+        <View className="flex-row flex-wrap justify-end gap-2">
           <Button
             variant="secondary"
             accessibilityLabel={pill.accessibilityLabel}
@@ -214,7 +285,7 @@ export function NavigationReturnControl({
               }
             }}
             disabled={pill.disabled}
-            className="h-auto min-h-11 gap-1.5 rounded-full px-4"
+            className="bg-background h-auto min-h-12 gap-1.5 rounded-full px-4"
             onPress={() =>
               dispatch(
                 passageSlice.actions.command(
@@ -226,7 +297,9 @@ export function NavigationReturnControl({
           >
             <Icon as={Undo2Icon} size={16} className="text-foreground" />
             <Text className="text-foreground text-sm font-semibold">
-              Return
+              {target === "narration" && nav.preview
+                ? "Back to narration"
+                : "Return"}
             </Text>
             {pill.place && (
               <Text
@@ -244,6 +317,21 @@ export function NavigationReturnControl({
               />
             )}
           </Button>
+          {!failed && (nav.preview || canPlayHere) && (
+            <Button
+              variant="secondary"
+              className="bg-background h-auto min-h-12 rounded-full px-4"
+              disabled={narrationHeld}
+              onPress={() => {
+                if (canPlayHere) onPlayFromHere?.()
+                else dispatch(passageSlice.actions.command(context, "continue"))
+              }}
+            >
+              <Text className="font-semibold">
+                {canPlayHere ? "Play from here" : "Continue here"}
+              </Text>
+            </Button>
+          )}
         </View>
       )}
       {nav.preview && surface === "audio" && !failed && (

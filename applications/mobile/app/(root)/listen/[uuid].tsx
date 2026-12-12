@@ -1,5 +1,5 @@
 import { skipToken } from "@reduxjs/toolkit/query"
-import { router, useLocalSearchParams } from "expo-router"
+import { Redirect, router, useLocalSearchParams } from "expo-router"
 import { StatusBar, useVerticalBarEdgeIOS } from "expo-status-bar"
 import {
   ChevronDown,
@@ -8,11 +8,17 @@ import {
   SkipBack,
   SkipForward,
 } from "lucide-react-native"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { TouchableOpacity, View } from "react-native"
+import { useEffect, useMemo, useState } from "react"
+import {
+  ScrollView,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { AudiobookCover } from "@/components/AudiobookCover"
+import { BookOpenRecovery } from "@/components/BookOpenRecovery"
 import { FinishPrompt } from "@/components/FinishPrompt"
 import { LoadingView } from "@/components/LoadingView"
 import { PlayPause } from "@/components/PlayPause"
@@ -27,27 +33,28 @@ import {
   useClosePassageOnUnmount,
   usePassageNavigation,
 } from "@/hooks/usePassageSurface"
+import { useBookOpen } from "@/hooks/useBookOpen"
 import { useRememberReadingSession } from "@/hooks/useReadingSession"
 import { useSpansFold } from "@/lib/pose"
 import { cn } from "@/lib/utils"
 import {
-  AUDIOBOOK_TOC_LOOKAHEAD_SECONDS,
   Storyteller,
   areLocatorsEqual,
   getAudiobookLocatorPosition,
 } from "@/modules/readium"
+import { type StorytellerTrack } from "@/modules/readium/src/Readium.types"
+import { playerTrackChanged } from "@/store/actions"
 import {
-  type ReadiumLink,
-  type StorytellerTrack,
-} from "@/modules/readium/src/Readium.types"
-import { playerPositionSeeked } from "@/store/actions"
+  buildTimeline,
+  playbackWindow,
+  seekTarget,
+} from "@/store/audioTimeline"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { useGetBookBookmarksQuery, useGetBookQuery } from "@/store/localApi"
 import {
   formatTime,
-  getCurrentTrackDuration,
   getCurrentTrackIndex,
-  getHumanFormattedRemainingTime,
+  formatTimeHuman,
   getIsAudioLoading,
   getPlaybackRate,
   getPosition,
@@ -79,6 +86,23 @@ export default function PlayerScreen() {
     uuid: UUID
     format?: "readaloud" | "ebook" | "audiobook"
   }
+  if (format === "ebook")
+    return (
+      <Redirect href={{ pathname: "/read/[uuid]", params: { uuid, format } }} />
+    )
+  return <Player key={`${uuid}:${format}`} uuid={uuid} format={format} />
+}
+
+function Player({
+  uuid,
+  format,
+}: {
+  uuid: UUID
+  format: "audiobook" | "readaloud"
+}) {
+  const open = useBookOpen(uuid, format)
+  const { height, width } = useWindowDimensions()
+  const compact = height < 510
   const passageContext = { bookUuid: uuid, format, surface: "audio" as const }
   const navigation = usePassageNavigation(passageContext)
   const moving = isMoving(navigation?.move)
@@ -99,19 +123,17 @@ export default function PlayerScreen() {
       bookshelf.tracks.length > 0,
   )
   useRememberReadingSession(
-    !isLoading &&
+    open.phase === "ready" &&
+      !isLoading &&
       playerReadyForBook &&
-      (format === "audiobook" || format === "readaloud") &&
       book?.[format]?.downloadStatus === "DOWNLOADED"
       ? { bookUuid: uuid, mode: "listening", format }
       : null,
   )
-  const duration = useAppSelector(getCurrentTrackDuration)
   const position = useAppSelector(getPosition)
-  const remainingTime = useAppSelector(getHumanFormattedRemainingTime)
   const rate = useAppSelector(getPlaybackRate)
-  const panning = useRef(false)
-  const [eagerProgress, setEagerProgress] = useState(position)
+  const [wholeBook, setWholeBook] = useState(false)
+  const [preview, setPreview] = useState<number | null>(null)
 
   const insets = useSafeAreaInsets()
   const railEdge = useVerticalBarEdgeIOS()
@@ -131,20 +153,6 @@ export default function PlayerScreen() {
 
   const spansFold = useSpansFold()
 
-  useLayoutEffect(() => {
-    if (!panning.current) {
-      setEagerProgress(position)
-    }
-  }, [position, locator])
-
-  const progressTime = useMemo(() => {
-    return formatTime(eagerProgress, rate)
-  }, [eagerProgress, rate])
-
-  const remainingProgressTime = useMemo(() => {
-    return "-" + formatTime(duration - eagerProgress, rate)
-  }, [eagerProgress, rate, duration])
-
   useEffect(() => {
     dispatch(
       bookshelfSlice.actions.playbackSpeedContextChanged({
@@ -152,10 +160,6 @@ export default function PlayerScreen() {
       }),
     )
   }, [dispatch])
-
-  useEffect(() => {
-    dispatch(bookshelfSlice.actions.bookOpened({ bookUuid: uuid, format }))
-  }, [dispatch, format, uuid])
 
   const tracks = useAppSelector(getTracks)
   const currentTrackIndex = useAppSelector(getCurrentTrackIndex)
@@ -226,56 +230,32 @@ export default function PlayerScreen() {
     tracks,
   ])
 
-  const fromTracks = tracks.map((track) => ({
-    href: track.relativeUri + "#t=0",
-    title: track.title,
-  }))
-
-  const listing =
+  const toc =
     format === "audiobook"
-      ? (book?.audiobook?.manifest?.toc ?? fromTracks)
-      : (book?.readaloud?.audioManifest?.toc ?? fromTracks)
-
-  const readingOrder =
-    format === "audiobook"
-      ? book?.audiobook?.manifest?.readingOrder
-      : book?.readaloud?.audioManifest?.readingOrder
-
-  const hrefToReadingOrderIndex = readingOrder?.reduce(
-    (acc, link, index) => ({ ...acc, [link.href]: index }),
-    {} as Record<string, number>,
-  )
-
-  const chapters = listing.flatMap((item) => [
-    item,
-    ...("children" in item ? (item.children ?? []) : []),
-  ])
-
-  const currentChapterIndex = chapters.findLastIndex((link) => {
-    const [hrefWithoutFragment, fragment] = link.href.split("#t=")
-    const readingOrderIndex = hrefToReadingOrderIndex?.[hrefWithoutFragment!]
-    if (readingOrderIndex === undefined) return false
-    return (
-      readingOrderIndex <= currentTrackIndex &&
-      parseFloat(fragment ?? "0.0") <=
-        position + AUDIOBOOK_TOC_LOOKAHEAD_SECONDS
-    )
-  })
-
-  const chapterTitle =
-    currentChapterIndex >= 0 ? chapters[currentChapterIndex]?.title : undefined
-
-  const singleTrack = tracks.length === 1
-
-  const seekToChapter = (chapter: ReadiumLink) => {
-    const [relativeUri, fragment] = chapter.href.split("#t=")
-    const target = parseFloat(fragment ?? "0")
-    setEagerProgress(target)
-    dispatch(bookshelfSlice.actions.audioPositionChanged({ position: target }))
-    Storyteller.seekTo(relativeUri!, target)
+      ? book?.audiobook?.manifest?.toc
+      : book?.readaloud?.audioManifest?.toc
+  const timeline = useMemo(() => buildTimeline(tracks, toc), [tracks, toc])
+  const chapter = playbackWindow(timeline, currentTrackIndex, position)
+  const duration = wholeBook ? timeline.duration : chapter.duration
+  const elapsed = preview ?? (wholeBook ? chapter.absolute : chapter.elapsed)
+  const next = timeline.chapters[chapter.index + 1]
+  const unavailable = moving || !!navigation?.preview
+  function seek(seconds: number) {
+    if (unavailable) return
+    const target = seekTarget(timeline, seconds)
+    if (target) dispatch(playerTrackChanged(target))
   }
-
-  if (!book) return null
+  if (open.phase === "failed")
+    return (
+      <BookOpenRecovery
+        bookUuid={uuid}
+        format={format}
+        error={open.error}
+        retry={open.retry}
+      />
+    )
+  if (open.phase !== "ready" || !book || !playerReadyForBook || isLoading)
+    return <LoadingView />
 
   return (
     <View className="android:pt-safe relative h-full flex-1">
@@ -298,9 +278,10 @@ export default function PlayerScreen() {
           <TouchableOpacity
             accessibilityLabel="Minimize player"
             accessibilityRole="button"
-            className="size-8 items-center justify-center"
+            className="size-11 items-center justify-center"
             onPress={() => {
-              router.back()
+              if (router.canGoBack()) router.back()
+              else router.replace("/")
             }}
           >
             <Icon as={ChevronDown} size={24} />
@@ -312,103 +293,147 @@ export default function PlayerScreen() {
           />
         </View>
 
-        <View className="pr-safe mb-4 flex-1 items-center">
-          {isLoading && <LoadingView />}
-          <View
-            className="min-h-0 w-full grow items-center justify-center pt-2"
-            onLayout={({
-              nativeEvent: {
-                layout: { height, width },
-              },
-            }) => setCoverRegion({ height, width })}
-          >
+        <ScrollView
+          className="pr-safe flex-1"
+          contentContainerClassName="grow items-center pb-safe"
+        >
+          {!compact && (
             <View
-              className="overflow-hidden rounded-xl"
-              style={{ height: coverSize, width: coverSize }}
+              className="min-h-0 w-full flex-1 items-center justify-center pt-2"
+              onLayout={({
+                nativeEvent: {
+                  layout: { height, width },
+                },
+              }) => setCoverRegion({ height, width })}
             >
-              <AudiobookCover book={book} />
+              <View
+                className="overflow-hidden rounded-xl"
+                style={{ height: coverSize, width: coverSize }}
+              >
+                <AudiobookCover book={book} />
+              </View>
             </View>
-          </View>
-          <View className="w-full px-6 pt-6">
-            <Text variant="h4" numberOfLines={2}>
+          )}
+          <View className={cn("w-full px-6", !compact && "pt-4")}>
+            <Text variant="h4" numberOfLines={compact ? 1 : 2}>
               {book.title}
             </Text>
-            <Text numberOfLines={1} className="mb-4">
-              {chapterTitle}
+            <Text numberOfLines={2}>{chapter.title}</Text>
+            <Text className="text-muted-foreground text-sm">
+              {chapter.label} ·{" "}
+              {formatTimeHuman(
+                Math.max(0, timeline.duration - chapter.absolute),
+                rate,
+              )}{" "}
+              left in book
             </Text>
             <NavigationReturnControl {...passageContext} placement="player" />
           </View>
           <FinishPrompt bookUuid={uuid} placement="player" />
-          <View className="my-4 w-full px-6">
+          <View className="w-full px-6 pt-2">
+            <View className="flex-row items-center justify-between">
+              <Button
+                variant="ghost"
+                accessibilityState={{ selected: !wholeBook }}
+                onPress={() => setWholeBook(false)}
+              >
+                <Text
+                  className={
+                    wholeBook
+                      ? "text-muted-foreground"
+                      : "font-semibold underline"
+                  }
+                >
+                  {timeline.unit}{" "}
+                  {Math.round(
+                    (chapter.elapsed / (chapter.duration || 1)) * 100,
+                  )}
+                  %
+                </Text>
+              </Button>
+              <Button
+                variant="ghost"
+                accessibilityState={{ selected: wholeBook }}
+                onPress={() => setWholeBook(true)}
+              >
+                <Text
+                  className={
+                    wholeBook
+                      ? "font-semibold underline"
+                      : "text-muted-foreground"
+                  }
+                >
+                  Book{" "}
+                  {Math.round(
+                    (chapter.absolute / (timeline.duration || 1)) * 100,
+                  )}
+                  %
+                </Text>
+              </Button>
+            </View>
             <ProgressBar
-              accessibilityLabel="Playback position"
+              accessibilityLabel={
+                wholeBook ? "Book position" : `${timeline.unit} position`
+              }
               start={0}
               stop={duration}
-              progress={eagerProgress}
-              onProgressChange={(newProgress) => {
-                if (moving) return
-                setEagerProgress(newProgress)
-                dispatch(playerPositionSeeked({ progress: newProgress }))
-              }}
-              onPanStart={() => {
-                panning.current = true
-              }}
-              onPanStop={() => {
-                panning.current = false
-              }}
+              progress={elapsed}
+              onProgressChange={
+                unavailable
+                  ? undefined
+                  : (value) => seek(value + (wholeBook ? 0 : chapter.start))
+              }
+              onPreviewChange={setPreview}
             />
+            <View className="flex-row items-center justify-between">
+              <Text className="text-xs font-bold">
+                {formatTime(elapsed, rate)}
+              </Text>
+              <Text className="text-muted-foreground text-xs">
+                {wholeBook ? "Book" : timeline.unit} · {rate}×
+              </Text>
+              <Text className="text-xs font-bold">
+                −{formatTime(Math.max(0, duration - elapsed), rate)}
+              </Text>
+            </View>
           </View>
-          <View className="w-full flex-row items-center justify-between px-6 py-1">
-            <Text className="w-16 text-xs font-bold">{progressTime}</Text>
-            <Text className="text-muted-foreground text-xs">
-              {remainingTime} left
-            </Text>
-            <Text className="w-16 text-right text-xs font-bold">
-              {remainingProgressTime}
-            </Text>
-          </View>
-          <View className="mt-6 flex-row items-center gap-6 pb-6">
+          <View
+            className={cn(
+              "w-full max-w-lg flex-row items-center justify-evenly pb-2",
+              compact ? "mt-2" : "mt-5",
+            )}
+          >
             <Button
-              accessibilityLabel="Previous track"
+              accessibilityLabel={`Restart or previous ${timeline.unit.toLowerCase()}`}
               variant="ghost"
               size="icon"
-              disabled={moving}
-              onPress={() => {
-                if (singleTrack && currentChapterIndex >= 0) {
-                  const current = chapters[currentChapterIndex]!
-                  const startPos = parseFloat(
-                    current.href.split("#t=")[1] ?? "0",
-                  )
-                  if (position - startPos > 3) {
-                    seekToChapter(current)
-                  } else if (currentChapterIndex > 0) {
-                    seekToChapter(chapters[currentChapterIndex - 1]!)
-                  } else {
-                    seekToChapter(current)
-                  }
-                } else {
-                  Storyteller.prev()
-                }
-              }}
+              disabled={unavailable}
+              onPress={() =>
+                seek(
+                  chapter.elapsed > 3
+                    ? chapter.start
+                    : (timeline.chapters[chapter.index - 1]?.start ?? 0),
+                )
+              }
             >
-              <Icon as={SkipBack} size={32} />
+              <Icon as={SkipBack} size={30} />
             </Button>
             <Button
               accessibilityLabel="Rewind 15 seconds"
               variant="ghost"
               size="icon"
-              disabled={moving}
+              disabled={unavailable}
               onPress={() => {
                 Storyteller.seekBy(-15)
               }}
             >
               <Icon as={RotateCcw} size={32} />
             </Button>
-            <PlayPause size={80} />
+            <PlayPause size={compact || width < 370 ? 48 : 64} />
             <Button
               accessibilityLabel="Forward 30 seconds"
               variant="ghost"
-              disabled={moving}
+              disabled={unavailable}
               size="icon"
               onPress={() => {
                 Storyteller.seekBy(30)
@@ -417,26 +442,18 @@ export default function PlayerScreen() {
               <Icon as={RotateCw} size={32} />
             </Button>
             <Button
-              accessibilityLabel="Next track"
+              accessibilityLabel={`Next ${timeline.unit.toLowerCase()}`}
               variant="ghost"
               size="icon"
-              disabled={moving}
+              disabled={unavailable || !next}
               onPress={() => {
-                if (
-                  singleTrack &&
-                  currentChapterIndex >= 0 &&
-                  currentChapterIndex < chapters.length - 1
-                ) {
-                  seekToChapter(chapters[currentChapterIndex + 1]!)
-                } else {
-                  Storyteller.next()
-                }
+                if (next) seek(next.start)
               }}
             >
-              <Icon as={SkipForward} size={32} />
+              <Icon as={SkipForward} size={30} />
             </Button>
           </View>
-        </View>
+        </ScrollView>
       </PortalHost>
     </View>
   )

@@ -80,6 +80,19 @@ test("finish respects each configured threshold and never re-finishes Read books
   assert.equal(shouldFinish({ status: { name: "Reading" } }, 0.95), false)
 })
 
+test("a short read-along is not finished just because the entire recording fits in the end window", () => {
+  const shortStory = {
+    tracks: [{ relativeUri: "one.mp3", duration: 180 }],
+    trackIndex: 0,
+    position: 100,
+  }
+  assert.equal(shouldFinish(book(0.56), 0.95, shortStory), false)
+  assert.equal(
+    shouldFinish(book(0.95), 0.95, { ...shortStory, position: 171 }),
+    true,
+  )
+})
+
 test("audiobook locators count the final ten minutes across the whole track list", () => {
   const audio = { tracks }
   const finalTenMinutes = {

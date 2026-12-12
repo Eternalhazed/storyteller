@@ -1,4 +1,9 @@
 import { isAnyOf } from "@reduxjs/toolkit"
+import { Alert } from "react-native"
+
+import { logger } from "@/logger"
+import { seekAndConfirm } from "@/store/confirmedSeek"
+import { recordRecentPosition } from "@/store/recentPositions"
 
 import {
   Storyteller,
@@ -12,13 +17,8 @@ import {
 } from "@/modules/readium/src/Readium.types"
 import {
   bookLocatorChanged,
-  miniPlayerSliderChapterPositionChanged,
-  nextTrackPressed,
   playerClipChanged,
-  playerPositionSeeked,
-  playerTotalPositionSeeked,
   playerTrackChanged,
-  prevTrackPressed,
   serverPositionUpdated,
 } from "@/store/actions"
 import { localApi } from "@/store/localApi"
@@ -40,7 +40,6 @@ import { startAppListening } from "./listenerMiddleware"
 const { actions: passage } = passageSlice
 
 const matchReaderLocatorUpdate = isAnyOf(
-  miniPlayerSliderChapterPositionChanged,
   bookLocatorChanged,
   serverPositionUpdated,
 )
@@ -129,65 +128,92 @@ startAppListening({
   },
 })
 
-const matchPlayerPositionUpdate = isAnyOf(
-  playerTotalPositionSeeked,
-  playerPositionSeeked,
-  playerTrackChanged,
-  nextTrackPressed,
-  prevTrackPressed,
-)
-
 startAppListening({
-  matcher: matchPlayerPositionUpdate,
+  actionCreator: playerTrackChanged,
   effect: async (action, listenerApi) => {
-    listenerApi.unsubscribe()
-
-    try {
-      switch (action.type) {
-        // case playerTotalPositionSeeked.type: {
-        // const { progress } = action.payload
-
-        // let skipTo = progress
-        // let nextTrack = null
-
-        // const tracks = await TrackPlayer.getQueue()
-
-        // let acc = 0
-        // for (let i = 0; i < tracks.length; i++) {
-        //   const track = tracks[i]!
-        //   acc += track.duration ?? 0
-        //   if (acc > progress) break
-        //   nextTrack = i
-        //   skipTo -= track.duration ?? 0
-        // }
-        // if (nextTrack === null) return
-
-        // await TrackPlayer.skip(nextTrack, skipTo)
-        // break
-        // }
-        case playerPositionSeeked.type: {
-          const { progress } = action.payload
-
-          await Storyteller.skip(progress)
-          break
-        }
-        case playerTrackChanged.type: {
-          const { relativeUri, position } = action.payload
-          await Storyteller.seekTo(relativeUri, position ?? 0)
-          break
-        }
-        case nextTrackPressed.type: {
-          await Storyteller.next()
-          break
-        }
-        case prevTrackPressed.type: {
-          await Storyteller.prev()
-          break
-        }
-      }
-    } finally {
-      listenerApi.subscribe()
+    const state = listenerApi.getState()
+    const bookUuid = getCurrentlyPlayingBookUuid(state)
+    const format = getCurrentlyPlayingFormat(state)
+    const nav = state.passage.navigation
+    if (
+      !bookUuid ||
+      !format ||
+      (nav?.context.bookUuid === bookUuid && holdsPlayerPosition(nav))
+    )
+      return
+    const session = state.bookshelf.bookOpen
+    const selectBook = localApi.endpoints.getBook.select({ uuid: bookUuid })
+    const owner = selectBook(state).data
+    if (
+      session?.phase !== "ready" ||
+      !owner ||
+      owner.readerUsername !== session.readerUsername
+    )
+      return
+    const { relativeUri, position = 0 } = action.payload
+    const track = state.bookshelf.tracks.find(
+      (track) => track.relativeUri === relativeUri,
+    )
+    if (!track || track.bookUuid !== bookUuid) return
+    const current = () => {
+      const latest = listenerApi.getState()
+      const nav = latest.passage.navigation
+      return (
+        !listenerApi.signal.aborted &&
+        latest.bookshelf.bookOpen === session &&
+        selectBook(latest).data?.readerUsername === session.readerUsername &&
+        !(nav?.context.bookUuid === bookUuid && holdsPlayerPosition(nav))
+      )
     }
+    const timestamp = Date.now()
+    listenerApi.cancelActiveListeners()
+    let locator
+    try {
+      await seekAndConfirm({
+        bookUuid,
+        relativeUri,
+        seconds: position,
+        current,
+        delay: listenerApi.delay,
+      })
+      if (!current()) return
+      locator = await getLocatorFromTrackPosition(
+        bookUuid,
+        format,
+        track,
+        position,
+      )
+    } catch (error) {
+      if (current()) {
+        logger.warn("Could not confirm playback position", error)
+        Alert.alert(
+          "Couldn’t confirm the new position",
+          "Check the player and try again.",
+        )
+      }
+      return
+    }
+    if (!locator || !current()) return
+    await listenerApi
+      .dispatch(
+        localApi.endpoints.updatePosition.initiate(
+          {
+            bookUuid,
+            locator,
+            timestamp,
+            username: owner.readerUsername,
+          },
+          { track: false },
+        ),
+      )
+      .unwrap()
+    await recordRecentPosition(
+      { bookUuid, format },
+      locator,
+      "seek",
+      timestamp,
+      owner,
+    ).catch(() => logger.warn("Could not save recent listening position"))
   },
 })
 
@@ -277,29 +303,36 @@ startAppListening({
 
 startAppListening({
   actionCreator: playerClipChanged,
-  effect: async (action, listenerApi) => {
+  effect: async ({ payload }, listenerApi) => {
+    const { clip, source, readerUsername } = payload
+    const { bookshelf, passage } = listenerApi.getState()
+    const session = bookshelf.bookOpen
+    if (
+      session?.phase !== "ready" ||
+      session.format !== "readaloud" ||
+      source.format !== session.format ||
+      source.bookUuid !== session.bookUuid ||
+      source.attempt !== session.attempt ||
+      readerUsername !== session.readerUsername
+    )
+      return
+    const nav = passage.navigation
+    if (nav?.context.bookUuid === session.bookUuid && holdsPlayerPosition(nav))
+      return
+
     listenerApi.unsubscribe()
     try {
-      const { clip } = action.payload
-      const currentBookUuid = getCurrentlyPlayingBookUuid(
-        listenerApi.getState(),
-      )
-      if (!currentBookUuid) return
-      const nav = listenerApi.getState().passage.navigation
-      if (nav?.context.bookUuid === currentBookUuid && holdsPlayerPosition(nav))
-        return
-
-      const locator = clip.locator
-
-      const payload = {
-        bookUuid: currentBookUuid,
-        locator: locator,
-        timestamp: Date.now(),
-      }
-
       await listenerApi
         .dispatch(
-          localApi.endpoints.updatePosition.initiate(payload, { track: false }),
+          localApi.endpoints.updatePosition.initiate(
+            {
+              bookUuid: source.bookUuid,
+              locator: clip.locator,
+              timestamp: Date.now(),
+              username: readerUsername,
+            },
+            { track: false },
+          ),
         )
         .unwrap()
     } finally {

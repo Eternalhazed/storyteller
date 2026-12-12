@@ -86,6 +86,13 @@ test("the mutation operations use the same ordering rules", () => {
   assert.deepEqual(applyShortlistChange([a, b], a, "down"), [b, a])
 })
 
+test("move to top preserves every other book's relative order", () => {
+  const books = [a, b, c]
+  assert.deepEqual(applyShortlistChange(books, c, "top"), [c, a, b])
+  assert.equal(applyShortlistChange(books, a, "top"), books)
+  assert.equal(applyShortlistChange([a, b], c, "top").includes(c), false)
+})
+
 test("only a case-insensitive manual Shortlist is selected", () => {
   assert.equal(isShortlistShelf(shelf({ name: "SHORTlist" })), true)
   assert.equal(

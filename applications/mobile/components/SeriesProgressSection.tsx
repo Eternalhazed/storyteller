@@ -156,7 +156,11 @@ export function SeriesProgressSection({
       key={membership.uuid}
       book={book}
       membership={membership}
-      series={allSeries.find((entry) => entry.uuid === membership.uuid)}
+      series={allSeries.find(
+        (entry) =>
+          entry.uuid === membership.uuid &&
+          entry.books[0]?.serverUuid === book.serverUuid,
+      )}
       focused={focused}
     />
   ))
@@ -199,17 +203,26 @@ function BookSeriesMembership({
       (membership.position !== null &&
         membership.position === series?.furthestRead))
   const next = showLegacyNext ? series?.next : null
+  const nextMissing = showLegacyNext ? series?.nextMissing : null
   const nextLabel = catalogNext
     ? seriesNextLabel(catalogNext.entry, catalogNext.book?.title)
     : next
       ? `Next in series: ${next.title}`
-      : null
+      : nextMissing != null
+        ? `Next: #${nextMissing} isn’t in your library`
+        : null
   const ownedNext = catalogNext?.book ?? next
 
   return (
     <View className="mb-4 gap-2 self-stretch">
       <Link
-        href={{ pathname: "/series/[uuid]", params: { uuid: membership.uuid } }}
+        href={{
+          pathname: "/series/[uuid]",
+          params: {
+            uuid: membership.uuid,
+            ...(serverUuid ? { server: serverUuid } : {}),
+          },
+        }}
         asChild
       >
         <Button variant="link" className="h-auto justify-start px-0 py-2">

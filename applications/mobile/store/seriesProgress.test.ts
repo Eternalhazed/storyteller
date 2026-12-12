@@ -192,6 +192,27 @@ test("decimal positions participate in ordering but do not own or invent integer
   assert.equal(seriesCardLabel(fractionalFinish), "Caught up")
 })
 
+test("a series on one server cannot fill a gap for the same series on another", () => {
+  const first = { ...book(1, "Read"), serverUuid: "one" }
+  const third = { ...book(3), serverUuid: "one" }
+  const elsewhere = { ...book(2), serverUuid: "two" }
+  const [local, remote] = getSeriesProgress([first, third, elsewhere])
+  assert.deepEqual(local?.books, [first, third])
+  assert.equal(local?.nextMissing, 2)
+  assert.deepEqual(remote?.books, [elsewhere])
+  assert.equal(nextInSeriesAfter([first, third, elsewhere], first.uuid), null)
+})
+
+test("a known missing volume blocks a later owned volume, both from Home and after finishing", () => {
+  const first = book(1, "Read")
+  const third = book(3)
+  const [series] = getSeriesProgress([third, first])
+  assert.equal(series?.next, null)
+  assert.equal(series?.nextMissing, 2)
+  assert.equal(series?.state, "inProgress")
+  assert.equal(nextInSeriesAfter([first, third], first.uuid), null)
+})
+
 test("books at the completed position are neither ahead nor below the furthest volume", () => {
   const [series] = getSeriesProgress([
     book(2, "Read"),

@@ -123,10 +123,21 @@ export function getRequestCard({
   audio,
   sync,
   complete,
+  closedAt,
 }: Pick<
   RequestView,
-  "kind" | "work" | "ebook" | "audio" | "sync" | "complete"
+  "kind" | "work" | "ebook" | "audio" | "sync" | "complete" | "closedAt"
 >) {
+  if (closedAt && !complete) {
+    return {
+      title: work.title,
+      status: "Closed",
+      primary: null,
+      pick: [] as RequestFormat[],
+      retrySync: false,
+      dismissOnOpen: false,
+    }
+  }
   // An unrequested format is already on the shelf when adding the other.
   const addingFormat = kind === "add_format"
   const ebookReady =
@@ -160,6 +171,6 @@ export function getRequestCard({
     primary,
     pick,
     retrySync: sync.status === "failed",
-    dismissOnOpen: primary !== null && complete === true,
+    dismissOnOpen: !closedAt && primary !== null && complete === true,
   }
 }

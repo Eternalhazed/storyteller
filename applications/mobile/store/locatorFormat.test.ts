@@ -7,6 +7,7 @@ import {
   nearestClipToResource,
   normalizeResourceHref,
   positionForProgression,
+  positionIndexAtProgression,
 } from "./locatorFormat"
 
 const position = (href: string, totalProgression: number) => ({
@@ -103,6 +104,17 @@ test("maps a progression onto the last position at or before it", () => {
   )
   assert.equal(positionForProgression([], 0.5), null)
   assert.equal(positionForProgression(null, 0.5), null)
+})
+
+test("a chapter seek uses the containing position, not the next one or the book percentage", () => {
+  const pages = [0, 0.35, 0.8].map((progression) => ({
+    ...position("OPS/c02.xhtml", 0.6),
+    locations: { progression, totalProgression: 0.6 + progression / 10 },
+  }))
+  assert.equal(positionIndexAtProgression(pages, 0.2, "progression"), 0)
+  assert.equal(positionIndexAtProgression(pages, 0.35, "progression"), 1)
+  assert.equal(positionIndexAtProgression(pages, 0.79, "progression"), 1)
+  assert.equal(positionIndexAtProgression(pages, 1, "progression"), 2)
 })
 
 test("finds the first clip of a resource", () => {

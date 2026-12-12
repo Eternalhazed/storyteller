@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Alert,
   AppState,
+  BackHandler,
   DeviceEventEmitter,
   Platform,
   StatusBar,
@@ -34,6 +35,7 @@ import {
 } from "@/store/actions"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import {
+  localApi,
   useGetBookBookmarksQuery,
   useGetBookHighlightsQuery,
   useGetBookPreferencesQuery,
@@ -219,8 +221,19 @@ export function Epub({ book, format, locator }: Props) {
   const move = navigation?.move
   const preview = navigation?.preview ?? false
   const detached = !!navigation?.detached
-  const viewportLocator =
-    getReaderViewportLocator(navigation, passageContext) ?? locator
+  // Read the preview and the saved position from the same store snapshot.
+  // On Continue, the parent can still be rendering the old bookmark when
+  // preview mode ends. Echoing that prop makes Android jump back and save it.
+  const selectBook = useMemo(
+    () => localApi.endpoints.getBook.select({ uuid: book.uuid }),
+    [book.uuid],
+  )
+  const viewportLocator = useAppSelector(
+    (state) =>
+      getReaderViewportLocator(state.passage.navigation, passageContext) ??
+      selectBook(state).data?.position?.locator ??
+      locator,
+  )
 
   const startFromHere = (sentence: ReadiumLocator) => {
     dispatch(
@@ -262,13 +275,11 @@ export function Epub({ book, format, locator }: Props) {
                   ? "live"
                   : purpose === "play-here"
                     ? "here"
-                    : purpose === "browse"
-                      ? "browse"
-                      : purpose === "chapter"
-                        ? "follow"
-                        : purpose === "return"
-                          ? "return"
-                          : "reference",
+                    : purpose === "chapter"
+                      ? "follow"
+                      : purpose === "return"
+                        ? "return"
+                        : "reference",
                 markMention,
               )
             : await viewer.navigateToReference(target, purpose === "play-here")
@@ -286,7 +297,7 @@ export function Epub({ book, format, locator }: Props) {
           )
         if (arrived) {
           setPassageExcerpt(displayExcerpt ?? null)
-          if (purpose !== "browse") setNarrationDirection(null)
+          setNarrationDirection(null)
         }
         dispatch(readerArrivalReported({ id, arrived }))
       } catch {
@@ -337,6 +348,25 @@ export function Epub({ book, format, locator }: Props) {
     (selection?.y ?? 0) +
     readerPaddingTop +
     (floatingToolbar || rail ? 0 : toolbarHeight)
+
+  useEffect(() => {
+    if (
+      Platform.OS !== "android" ||
+      !isFocused ||
+      (!selection && !definition && !xrayCard)
+    )
+      return
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (xrayCard) setXrayCard(null)
+      else if (definition) setDefinition(null)
+      else {
+        setSelection(null)
+        void epubViewRef.current?.clearSelection()
+      }
+      return true
+    })
+    return () => back.remove()
+  }, [isFocused, selection, definition, xrayCard])
 
   const showingFootnote = useAppSelector(
     (state) => state.bookshelf.footnoteContent !== null,
@@ -468,6 +498,22 @@ export function Epub({ book, format, locator }: Props) {
                     "No narration here",
                     "Select text that has narration and try again.",
                   )
+                }
+              : undefined
+          }
+          onFindInBook={
+            Platform.OS === "android"
+              ? (query) => {
+                  closeSelection()
+                  router.push({
+                    pathname: "/navigation-menu/search",
+                    params: {
+                      uuid: book.uuid,
+                      format,
+                      mode: "text",
+                      query: query.slice(0, 512),
+                    },
+                  })
                 }
               : undefined
           }
@@ -675,7 +721,7 @@ export function Epub({ book, format, locator }: Props) {
               }),
             )
           }}
-          isPlaying={isPlaying && !preview}
+          isPlaying={isPlaying && (!preview || narratedReader)}
         />
         <View
           pointerEvents="box-none"
@@ -711,10 +757,14 @@ export function Epub({ book, format, locator }: Props) {
               narratedReader
                 ? async () => {
                     try {
+                      const viewer = epubViewRef.current
                       const sentence =
-                        await epubViewRef.current?.getNarrationViewportStart(
-                          null,
-                        )
+                        (viewportLocator.locations?.searchMatchLength
+                          ? await viewer?.getNarrationSelectionStart(
+                              viewportLocator,
+                            )
+                          : null) ??
+                        (await viewer?.getNarrationViewportStart(null))
                       if (sentence) {
                         startFromHere(sentence)
                         return

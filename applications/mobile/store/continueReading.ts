@@ -1,6 +1,10 @@
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 import { type UUID } from "@/uuid"
 
+import {
+  type BookDownloadActivity,
+  type DownloadTarget,
+} from "./downloadLifecycle"
 import { isStandaloneAudiobookLocator } from "./locatorFormat"
 
 export type ReadingSession = { bookUuid: UUID } & (
@@ -9,6 +13,29 @@ export type ReadingSession = { bookUuid: UUID } & (
 )
 
 type Download = { downloadStatus: string | null } | null
+
+/** Only this exact format's observed transfer may satisfy the opening intent. */
+export function continueDownloadOutcome({
+  target,
+  activity,
+  status,
+  observed,
+}: {
+  target: DownloadTarget
+  activity: BookDownloadActivity | null
+  status: string | undefined
+  observed: boolean
+}): "waiting" | "pending" | "open" | "clear" {
+  const exact =
+    activity?.bookUuid === target.bookUuid && activity.format === target.format
+      ? activity
+      : null
+  if (exact?.phase === "cancelling") return "clear"
+  if (status === "DOWNLOADED") return observed ? "open" : "clear"
+  if (status === "ERROR" && observed) return "clear"
+  if (exact || status === "QUEUED" || status === "DOWNLOADING") return "pending"
+  return observed ? "clear" : "waiting"
+}
 
 type ContinueBook = {
   uuid: UUID
@@ -67,9 +94,14 @@ function resolve(
 export function getContinueReading<Book extends ContinueBook>(
   books: readonly Book[],
   remembered: ReadingSession | null,
+  getSession?: (
+    uuid: UUID,
+  ) => { session?: ReadingSession; openedAt?: number } | undefined,
 ): ContinueCandidate<Book> | null {
-  let candidate: ContinueCandidate<Book> | null = null
-  let latest = -Infinity
+  let recentSession: ContinueCandidate<Book> | null = null
+  let recentProgress: ContinueCandidate<Book> | null = null
+  let lastSessionAt = -Infinity
+  let lastProgressAt = -Infinity
 
   for (const book of books) {
     if (book.status?.name === "Read") continue
@@ -79,46 +111,74 @@ export function getContinueReading<Book extends ContinueBook>(
       // Do not silently replace a known reading or listening format.
       continue
     }
-
-    const position = book.position
-    if (!position || position.timestamp <= latest) continue
-    const { locator } = position
-    const progress = locator.locations?.totalProgression ?? 0
-    if (
-      book.status?.name !== "Reading" &&
-      !(Number.isFinite(progress) && progress > 0)
-    ) {
+    const record = getSession?.(book.uuid)
+    if (record?.session) {
+      const openedAt = record.openedAt ?? 0
+      if (openedAt > lastSessionAt) {
+        const resolved = resolve(book, record.session)
+        if (resolved) {
+          recentSession = { book, ...resolved }
+          lastSessionAt = openedAt
+        }
+      }
       continue
     }
 
-    const resolved = isStandaloneAudiobookLocator(locator)
+    const position = book.position
+    if (!position || position.timestamp <= lastProgressAt || recentSession)
+      continue
+
+    const resolved = resolveBookProgress(book)
+    if (!resolved) continue
+
+    recentProgress = { book, ...resolved }
+    lastProgressAt = position.timestamp
+  }
+
+  return recentSession ?? recentProgress
+}
+
+export function getBookResume<Book extends ContinueBook>(
+  book: Book,
+  remembered?: ReadingSession,
+): ContinueCandidate<Book> | null {
+  const resolved = remembered
+    ? resolve(book, remembered)
+    : resolveBookProgress(book)
+  return resolved ? { book, ...resolved } : null
+}
+
+function resolveBookProgress(book: ContinueBook) {
+  const locator = book.position?.locator
+  if (!locator) return null
+  const progress = locator.locations?.totalProgression ?? 0
+  if (
+    book.status?.name !== "Reading" &&
+    !(Number.isFinite(progress) && progress > 0)
+  )
+    return null
+
+  return isStandaloneAudiobookLocator(locator)
+    ? resolve(book, {
+        bookUuid: book.uuid,
+        mode: "listening",
+        format: "audiobook",
+      })
+    : isDownloaded(book.readaloud) || isDownloaded(book.ebook)
       ? resolve(book, {
           bookUuid: book.uuid,
-          mode: "listening",
-          format: "audiobook",
+          mode: "reading",
+          format: isDownloaded(book.readaloud) ? "readaloud" : "ebook",
         })
-      : isDownloaded(book.readaloud) || isDownloaded(book.ebook)
+      : canDownloadReadaloud(book)
         ? resolve(book, {
             bookUuid: book.uuid,
             mode: "reading",
-            format: isDownloaded(book.readaloud) ? "readaloud" : "ebook",
+            format: "readaloud",
           })
-        : canDownloadReadaloud(book)
-          ? resolve(book, {
-              bookUuid: book.uuid,
-              mode: "reading",
-              format: "readaloud",
-            })
-          : resolve(book, {
-              bookUuid: book.uuid,
-              mode: "reading",
-              format: "ebook",
-            })
-    if (!resolved) continue
-
-    candidate = { book, ...resolved }
-    latest = position.timestamp
-  }
-
-  return candidate
+        : resolve(book, {
+            bookUuid: book.uuid,
+            mode: "reading",
+            format: "ebook",
+          })
 }

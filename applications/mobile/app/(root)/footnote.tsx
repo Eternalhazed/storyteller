@@ -1,5 +1,5 @@
 import { useNavigation } from "expo-router"
-import { memo, useEffect, useState } from "react"
+import { memo, useEffect } from "react"
 import { Platform, View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 
@@ -8,6 +8,7 @@ import {
   readerFormSheetBottomPadding,
   readerFormSheetGrabberHeight,
   useReaderFormSheetBottomInset,
+  useReaderFormSheetHeight,
 } from "@/components/toolbarItems/readerFormSheetLayout"
 import { PortalHost } from "@/components/ui/portal-context"
 import { useColorTheme } from "@/hooks/useColorTheme"
@@ -24,15 +25,14 @@ export default function FootnoteScreen() {
   const footnoteContent = useAppSelector(
     (state) => state.bookshelf.footnoteContent,
   )
-  const [height, setHeight] = useState(0)
+  const height = useReaderFormSheetHeight()
   const bottomInset = useReaderFormSheetBottomInset()
   const dispatch = useAppDispatch()
   const navigation = useNavigation()
-  const scrollHeight =
-    height -
-    readerFormSheetGrabberHeight -
-    readerFormSheetBottomPadding -
-    bottomInset
+  const scrollHeight = Math.max(
+    0,
+    height - readerFormSheetGrabberHeight - bottomInset,
+  )
 
   useEffect(() => {
     const unsubscribe = navigation.addListener("removed", () => {
@@ -48,9 +48,6 @@ export default function FootnoteScreen() {
     <View
       className="bg-background overflow-hidden"
       style={{ marginBottom: -bottomInset }}
-      onLayout={(event) => {
-        setHeight((prev) => prev ?? event.nativeEvent.layout.height)
-      }}
     >
       <View
         className="items-center justify-center"
@@ -60,8 +57,11 @@ export default function FootnoteScreen() {
       </View>
       <PortalHost>
         <ScrollView
-          style={{ height: scrollHeight }}
-          contentContainerClassName="px-6 pb-20"
+          style={{ maxHeight: scrollHeight, flexGrow: 0 }}
+          contentContainerClassName="px-6 pt-2"
+          contentContainerStyle={{
+            paddingBottom: readerFormSheetBottomPadding + bottomInset,
+          }}
         >
           <View>
             <FootnoteContent

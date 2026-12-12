@@ -57,19 +57,30 @@ export function positionForProgression(
   positions: ReadiumLocator[] | null | undefined,
   totalProgression?: number,
 ): ReadiumLocator | null {
-  const [firstPosition] = positions ?? []
-  if (!firstPosition) return null
+  if (!positions?.length) return null
+  const index = positionIndexAtProgression(
+    positions,
+    totalProgression,
+    "totalProgression",
+  )
+  return positions[index] ?? null
+}
 
-  if (totalProgression === undefined) return firstPosition
-
-  let match = firstPosition
-  for (const position of positions!) {
-    const positionProgression = position.locations?.totalProgression
-    if (positionProgression === undefined) continue
-    if (positionProgression > totalProgression) break
-    match = position
+export function positionIndexAtProgression(
+  positions: readonly ReadiumLocator[],
+  fraction: number | undefined,
+  field: "progression" | "totalProgression",
+): number {
+  if (!positions.length) return -1
+  if (fraction === undefined) return 0
+  // Each position marks the start of a range, not its end.
+  let match = 0
+  for (let index = 0; index < positions.length; index++) {
+    const start = positions[index]!.locations?.[field]
+    if (start === undefined) continue
+    if (start > fraction) break
+    match = index
   }
-
   return match
 }
 

@@ -68,12 +68,15 @@ import { type Shelf, changeShortlist, getShelves } from "@/database/shelves"
 import { type Status, getStatuses } from "@/database/statuses"
 import { type Tag, getTag } from "@/database/tags"
 import { deepEquals } from "@/deepEquals"
+import { describeError } from "@/describeError"
 import {
   type ReadiumClip,
   type ReadiumLocator,
 } from "@/modules/readium/src/Readium.types"
 import { type UUID, randomUUID } from "@/uuid"
 
+import { matchesBookFormat, runBookOperation } from "./bookOperations"
+import { stopBookPlayback } from "./bookPlayback"
 import { downloadLifecycle } from "./downloadLifecycle"
 import {
   type ShortlistChange,
@@ -88,6 +91,8 @@ import {
   writeLocalBookXray,
 } from "./persistence/xray"
 import { shouldDeleteBookXray } from "./persistence/xrayCache"
+import { bookshelfSlice } from "./slices/bookshelfSlice"
+import { holdsPlayerPosition } from "./slices/passageSlice"
 import { transferFeedbackSlice } from "./slices/transferFeedbackSlice"
 
 export const localApi = createApi({
@@ -363,12 +368,10 @@ export const localApi = createApi({
           !book?.serverUuid ||
           !book[format] ||
           book[format]!.downloadStatus === "DOWNLOADED" ||
-          downloadLifecycle.isCancelling({ bookUuid, format }) ||
+          downloadLifecycle.isReserved({ bookUuid, format }) ||
           (downloadLifecycle.active?.bookUuid === bookUuid &&
             downloadLifecycle.active.format === format) ||
-          (format === "readaloud" && book.readaloud?.status !== "ALIGNED") ||
-          (format !== "readaloud" &&
-            book.readaloud?.downloadStatus === "DOWNLOADED")
+          (format === "readaloud" && book.readaloud?.status !== "ALIGNED")
         ) {
           return { data: null }
         }
@@ -439,31 +442,65 @@ export const localApi = createApi({
         deleteRecord?: boolean
       }
     >({
-      async queryFn({ bookUuid, format, deleteRecord = false }, { dispatch }) {
-        const active = downloadLifecycle.active
-        if (
-          active?.bookUuid === bookUuid &&
-          (!format || active.format === format)
-        ) {
-          return {
-            error: "Wait for the download to finish before removing it.",
-          }
-        }
-        if (deleteRecord) {
-          await deleteBook(bookUuid)
-        } else {
-          await removeBookDownloads(bookUuid, format)
-        }
+      async queryFn(
+        { bookUuid, format, deleteRecord = false },
+        { dispatch, getState },
+      ) {
+        const target = { bookUuid, format: deleteRecord ? undefined : format }
+        const requestedState = getState() as RootState
+        try {
+          const removed = await runBookOperation(() =>
+            downloadLifecycle.withRemoval(target, async () => {
+              const state = getState() as RootState
+              const selected = state.bookshelf.bookOpen
+              // A pending route open may change the Redux selection before it
+              // can acquire the native player. The original format still owns
+              // the player until it is unloaded.
+              const playbackState =
+                selected?.phase === "ready" ? state : requestedState
+              const open = playbackState.bookshelf.bookOpen
+              if (!(await getBook(bookUuid)))
+                throw new Error(
+                  "This book is not available for the current reader.",
+                )
+              if (open?.phase === "ready" && matchesBookFormat(target, open)) {
+                const nav = playbackState.passage.navigation
+                const preview =
+                  nav?.context.bookUuid === bookUuid && holdsPlayerPosition(nav)
+                await stopBookPlayback(
+                  dispatch,
+                  localApi.endpoints.updatePosition,
+                  preview ? undefined : open,
+                  true,
+                )
+              }
 
-        const removeXray = shouldDeleteBookXray(format, await getBook(bookUuid))
-        await deleteLocalBookFiles(bookUuid, format, removeXray)
-        if (removeXray) {
-          dispatch(
-            localApi.util.invalidateTags([{ type: "Xray", id: bookUuid }]),
+              const latest = (getState() as RootState).bookshelf.bookOpen
+              if (latest && matchesBookFormat(target, latest)) {
+                dispatch(bookshelfSlice.actions.bookDeleted(target))
+              }
+
+              if (!deleteRecord)
+                await removeBookDownloads(bookUuid, target.format)
+              const removeXray =
+                deleteRecord ||
+                shouldDeleteBookXray(target.format, await getBook(bookUuid))
+              await deleteLocalBookFiles(bookUuid, target.format, removeXray)
+              if (deleteRecord) await deleteBook(bookUuid)
+              if (removeXray)
+                dispatch(
+                  localApi.util.invalidateTags([
+                    { type: "Xray", id: bookUuid },
+                  ]),
+                )
+            }),
           )
+          return removed
+            ? { data: null }
+            : { error: "Wait for this download to finish before removing it." }
+        } catch (error) {
+          return { error: describeError(error) }
         }
-
-        return { data: null }
       },
       invalidatesTags: ["Books"],
     }),
@@ -680,23 +717,39 @@ export const localApi = createApi({
         return { data: null }
       },
       async onQueryStarted(
-        { bookUuid, locator, timestamp },
-        { dispatch, queryFulfilled },
+        { bookUuid, locator, timestamp, username },
+        { dispatch, queryFulfilled, getState },
       ) {
-        const patchResult = dispatch(
-          localApi.util.updateQueryData(
-            "getBook",
-            { uuid: bookUuid },
-            (draft) => {
-              if (!draft?.position) return
-
-              draft.position.locator = locator
-              draft.position.timestamp = timestamp
-            },
-          ),
+        const owner =
+          username ??
+          localApi.endpoints.getBook.select({ uuid: bookUuid })(
+            getState() as RootState,
+          ).data?.readerUsername
+        function apply(book: BookWithRelations | null | undefined) {
+          if (
+            !book?.position ||
+            book.readerUsername !== owner ||
+            book.position.timestamp > timestamp
+          )
+            return
+          book.position.locator = locator
+          book.position.timestamp = timestamp
+        }
+        const patch = dispatch(
+          localApi.util.updateQueryData("getBook", { uuid: bookUuid }, apply),
         )
-
-        await queryFulfilled.catch(patchResult.undo)
+        await queryFulfilled.then(() => {
+          // Don't reload every book and its relations on every sentence.
+          // The list and the open book must still agree when returning to a tab.
+          dispatch(
+            localApi.util.updateQueryData("listBooks", undefined, (draft) => {
+              const index = current(draft).findIndex(
+                (row) => row.uuid === bookUuid,
+              )
+              if (index >= 0) apply(draft[index])
+            }),
+          )
+        }, patch.undo)
       },
     }),
     createServer: build.mutation<Server, { uuid: UUID; baseUrl: string }>({

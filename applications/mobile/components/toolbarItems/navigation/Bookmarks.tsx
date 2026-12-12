@@ -1,7 +1,7 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { Trash2 } from "lucide-react-native"
 import { useMemo } from "react"
-import { Platform, View } from "react-native"
+import { View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable"
 
@@ -22,7 +22,6 @@ import {
 import {
   formatTime,
   getCurrentlyPlayingFormat,
-  getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
 import { passageSlice } from "@/store/slices/passageSlice"
 import { type UUID } from "@/uuid"
@@ -43,7 +42,6 @@ export function Bookmarks({
   surface = "text",
 }: Props) {
   const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
-  const isPlaying = useAppSelector(getIsPlaying)
   const bookUuid = bookUuidProp
   const format = formatProp ?? selectedFormat
   const paddingBottom = useReaderFormSheetScrollPaddingBottom()
@@ -150,6 +148,7 @@ export function Bookmarks({
             <Button
               className="align-center h-full w-20 justify-center bg-red-500 sm:h-full sm:w-20"
               variant="destructive"
+              accessibilityLabel="Delete bookmark"
               onPress={() => {
                 deleteBookmarks({
                   bookUuid: bookmark.bookUuid,
@@ -161,7 +160,7 @@ export function Bookmarks({
             </Button>
           )}
         >
-          <View className="bg-background py-0.5">
+          <View className="bg-background flex-row items-center py-0.5">
             <Button
               onPress={() => {
                 if (!format || !book?.position) return
@@ -170,13 +169,7 @@ export function Bookmarks({
                     bookUuid,
                     format,
                     surface,
-                    purpose:
-                      Platform.OS === "android" &&
-                      surface === "text" &&
-                      format === "readaloud" &&
-                      isPlaying
-                        ? "browse"
-                        : "reference",
+                    purpose: "reference",
                     origin: book.position.locator,
                     target: { locator: bookmark.locator },
                   }),
@@ -184,7 +177,7 @@ export function Bookmarks({
                 onClose?.()
               }}
               variant="ghost"
-              className="active:bg-secondary h-auto flex-col items-start rounded-md border border-transparent px-3 py-3 sm:h-auto"
+              className="active:bg-secondary h-auto min-w-0 flex-1 flex-col items-start rounded-md border border-transparent px-3 py-3 sm:h-auto"
             >
               {format === "audiobook" ? (
                 <>
@@ -207,6 +200,19 @@ export function Bookmarks({
                   )}
                 </>
               )}
+            </Button>
+            <Button
+              variant="ghost"
+              accessibilityLabel={`Delete bookmark for ${audiobookBookmarkDetails[index]?.title ?? bookmarkTitles[index]}`}
+              className="h-12 w-12 p-0"
+              onPress={() => {
+                void deleteBookmarks({
+                  bookUuid,
+                  bookmarkUuids: [bookmark.uuid],
+                })
+              }}
+            >
+              <Icon as={Trash2} size={18} className="text-muted-foreground" />
             </Button>
           </View>
         </Swipeable>

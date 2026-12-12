@@ -3,32 +3,60 @@ import { useCallback, useMemo } from "react"
 import { seriesCardLabel, seriesCoverLabel } from "@/components/seriesLabel"
 import { type BookWithRelations } from "@/database/books"
 import { type UUID } from "@/uuid"
-import { type HomeCatalogItem } from "@/store/homeSections"
+import { type HomeCatalogItem, type HomeSeriesGap } from "@/store/homeSections"
+import { type SeriesSuggestionState } from "@/store/readingPersonalization"
 import { seriesPosition } from "@/store/seriesProgress"
 
 import { useSeriesProgress } from "./useSeriesProgress"
 
 /** The series-driven inputs for Home: next books, series to start, labels. */
-export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
+export function useHomeSeriesInputs(
+  books: readonly BookWithRelations[],
+  getSeriesState: (
+    seriesUuid: string,
+    serverUuid: UUID | null,
+  ) => SeriesSuggestionState | undefined,
+) {
   const progress = useSeriesProgress(books)
 
   const seriesNext = useMemo(
     () =>
       progress
-        .filter((series) => series.state !== "notStarted")
-        .sort((a, b) => b.lastActivity - a.lastActivity)
+        .map((series) => ({
+          series,
+          preference: getSeriesState(
+            series.uuid,
+            series.books[0]?.serverUuid ?? null,
+          ),
+        }))
+        .filter(
+          ({ series, preference }) =>
+            preference !== "paused" &&
+            preference !== "hidden" &&
+            (preference === "following" || series.state !== "notStarted"),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.preference === "following") -
+              Number(a.preference === "following") ||
+            b.series.lastActivity - a.series.lastActivity,
+        )
         .flatMap(
-          (
+          ({
             series,
-          ): ({ bookUuid: UUID; reason: string } | HomeCatalogItem)[] => {
+          }): (
+            | { bookUuid: UUID; reason: string; seriesUuid: string }
+            | HomeCatalogItem
+            | HomeSeriesGap
+          )[] => {
             if (series.catalog) {
               const { next, announced, summary, releasedCount } = series.catalog
               if (next?.book) {
                 return [
                   {
                     bookUuid: next.book.uuid,
-                    // The card already names the book and "Book 3 of 24".
-                    reason: `Next in ${series.name}`,
+                    seriesUuid: series.uuid,
+                    reason: `Next in ${series.name} · #${next.entry.position}`,
                   },
                 ]
               }
@@ -50,22 +78,38 @@ export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
               ? [
                   {
                     bookUuid: series.next.uuid,
+                    seriesUuid: series.uuid,
                     reason:
                       series.furthestRead === null
                         ? `Next in ${series.name} · ${seriesCardLabel(series)}`
                         : `You finished ${series.name} #${series.furthestRead} · ${seriesCardLabel(series)}`,
                   },
                 ]
-              : []
+              : series.nextMissing !== null
+                ? [
+                    {
+                      seriesUuid: series.uuid,
+                      serverUuid: series.books[0]?.serverUuid ?? null,
+                      seriesName: series.name,
+                      missingPosition: series.nextMissing,
+                      known: series.missing.includes(series.nextMissing),
+                    },
+                  ]
+                : []
           },
         ),
-    [progress],
+    [progress, getSeriesState],
   )
 
   const seriesStarts = useMemo(
     () =>
       progress
-        .filter((series) => series.state === "notStarted")
+        .filter(
+          (series) =>
+            series.state === "notStarted" &&
+            getSeriesState(series.uuid, series.books[0]?.serverUuid ?? null) ===
+              undefined,
+        )
         .flatMap((series) => {
           const first = series.catalog
             ? series.catalog.mainRows.find(({ book }) => !!book)?.book
@@ -92,7 +136,7 @@ export function useHomeSeriesInputs(books: readonly BookWithRelations[]) {
                 : `First you own: ${series.name} #${number}`,
           }
         }),
-    [progress],
+    [progress, getSeriesState],
   )
 
   const coverLabel = useCallback(

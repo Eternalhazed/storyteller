@@ -8,10 +8,13 @@ import {
   passageSurfaceEntered,
   readerArrivalReported,
 } from "@/store/actions"
+import { seekAndConfirm } from "@/store/confirmedSeek"
 import { localApi } from "@/store/localApi"
+import { recordRecentPosition } from "@/store/recentPositions"
 import {
   getCurrentlyPlayingBookUuid,
   getCurrentlyPlayingFormat,
+  getIsPlaying,
 } from "@/store/selectors/bookshelfSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 import {
@@ -26,8 +29,6 @@ import { startAppListening } from "./listenerMiddleware"
 import { getLocatorFromTrackPosition } from "./syncListeners"
 
 const { actions: passage } = passageSlice
-// The speed controls go up to 4x.
-const MAX_PLAYBACK_RATE = 4
 
 startAppListening({
   actionCreator: bookDoubleTapped,
@@ -80,14 +81,25 @@ startAppListening({
     const { id, purpose, target } = move
     const { bookUuid, format, surface } = nav.context
     const isCurrent = () => api.getState().passage.navigation?.move?.id === id
+    const session = api.getState().bookshelf.bookOpen
     const ownsPlayer = () =>
+      api.getState().bookshelf.bookOpen === session &&
       getCurrentlyPlayingBookUuid(api.getState()) === bookUuid &&
       getCurrentlyPlayingFormat(api.getState()) === format
-    const writePosition = (locator: ReadiumLocator, timestamp = Date.now()) =>
+    const writePosition = (
+      locator: ReadiumLocator,
+      timestamp = Date.now(),
+      username?: string,
+    ) =>
       api
         .dispatch(
           localApi.endpoints.updatePosition.initiate(
-            { bookUuid, locator, timestamp },
+            {
+              bookUuid,
+              locator,
+              timestamp,
+              ...(username !== undefined && { username }),
+            },
             { track: false },
           ),
         )
@@ -107,31 +119,14 @@ startAppListening({
       return { track, point: { relativeUri: track.relativeUri, seconds } }
     }
 
-    async function seekAudio({
-      relativeUri,
-      seconds,
-    }: NonNullable<Passage["audio"]>) {
-      if (!isCurrent() || !ownsPlayer()) throw new Error("Player changed")
-      await Storyteller.seekTo(relativeUri, seconds, true)
-      const sought = Date.now()
-      for (
-        let attempt = 0;
-        isCurrent() && ownsPlayer() && attempt < 12;
-        attempt++
-      ) {
-        const sample = await captureAudio()
-        // Narration that is playing keeps moving while the seek is
-        // confirmed, by up to the fastest playback speed.
-        const played = ((Date.now() - sought) / 1000) * MAX_PLAYBACK_RATE
-        if (
-          sample?.point.relativeUri === relativeUri &&
-          sample.point.seconds > seconds - 0.5 &&
-          sample.point.seconds < seconds + 0.5 + played
-        )
-          return
-        await api.delay(80)
-      }
-      throw new Error("Player did not reach the selected position")
+    function seekAudio(point: NonNullable<Passage["audio"]>) {
+      return seekAndConfirm({
+        bookUuid,
+        ...point,
+        current: () => isCurrent() && ownsPlayer(),
+        delay: api.delay,
+        skipEmit: true,
+      })
     }
 
     async function confirmReaderArrival(locator: ReadiumLocator) {
@@ -152,8 +147,33 @@ startAppListening({
       const returnToNarration =
         purpose === "reveal-narration" || purpose === "resume-narration"
       let anchor = nav.anchor
+      const book = returnToNarration
+        ? null
+        : await api
+            .dispatch(
+              localApi.endpoints.getBook.initiate(
+                { uuid: bookUuid },
+                { subscribe: false },
+              ),
+            )
+            .unwrap()
+      if (!isCurrent() || !ownsPlayer()) return
+      if (
+        !returnToNarration &&
+        (!book?.position || book[format]?.downloadStatus !== "DOWNLOADED")
+      ) {
+        throw new Error("Edition unavailable")
+      }
+      if (
+        move.openedPreview &&
+        format === "readaloud" &&
+        surface === "text" &&
+        getIsPlaying(api.getState())
+      )
+        api.dispatch(passage.livePreviewStarted({ id }))
       if (
         format !== "ebook" &&
+        surface === "audio" &&
         !returnToNarration &&
         ((nav.preview && purpose !== "play-here") ||
           purpose === "return" ||
@@ -179,7 +199,8 @@ startAppListening({
         if (!isCurrent() || !ownsPlayer()) return
         anchor = { locator: locator ?? anchor.locator, audio: sample.point }
         // The pause event cannot save while we hold the checkpoint.
-        if (move.openedPreview && locator) await writePosition(locator)
+        if (move.openedPreview && locator)
+          await writePosition(locator, undefined, book?.readerUsername)
         if (!isCurrent() || !ownsPlayer()) return
         api.dispatch(passage.originCaptured({ id, origin: anchor }))
       }
@@ -189,25 +210,6 @@ startAppListening({
           api.dispatch(passage.moveCompleted({ id, viewport: anchor }))
         return
       }
-
-      const book =
-        returnToNarration || purpose === "browse"
-          ? null
-          : await api
-              .dispatch(
-                localApi.endpoints.getBook.initiate(
-                  { uuid: bookUuid },
-                  { subscribe: false },
-                ),
-              )
-              .unwrap()
-      if (!isCurrent() || !ownsPlayer()) return
-      if (
-        !returnToNarration &&
-        purpose !== "browse" &&
-        (!book?.position || book[format]?.downloadStatus !== "DOWNLOADED")
-      )
-        throw new Error("Edition unavailable")
 
       let locator =
         purpose === "keep"
@@ -245,7 +247,7 @@ startAppListening({
         await confirmReaderArrival(locator)
       }
       if (!isCurrent() || !ownsPlayer()) return
-      if (returnToNarration || purpose === "browse") {
+      if (returnToNarration) {
         api.dispatch(
           passage.moveCompleted({
             id,
@@ -285,7 +287,12 @@ startAppListening({
           if (clip)
             audio = { relativeUri: clip.relativeUrl, seconds: clip.start }
         }
-        if (!audio && (surface === "audio" || purpose === "play-here"))
+        if (
+          !audio &&
+          (surface === "audio" ||
+            purpose === "play-here" ||
+            (purpose === "chapter" && getIsPlaying(api.getState())))
+        )
           throw new Error("Passage has no audio position")
         if (purpose === "play-here" && surface === "text" && locator) {
           if (!isCurrent() || !ownsPlayer()) return
@@ -319,13 +326,34 @@ startAppListening({
       if (!locator) throw new Error("Passage has no saved position")
       const latestRemote = api.getState().passage.navigation?.remote
       if (purpose !== "reference" && !(purpose === "return" && nav.preview)) {
+        if (locator.locations?.searchMatchLength && locator.text) {
+          const { text: _, ...coordinate } = locator
+          locator = coordinate
+        }
         const timestamp =
           purpose === "remote"
             ? nav.remote?.timestamp
             : latestRemote
               ? Math.max(Date.now(), latestRemote.timestamp + 1)
               : undefined
-        await writePosition(locator, timestamp)
+        await writePosition(locator, timestamp, book?.readerUsername)
+        if (
+          book &&
+          (purpose === "remote" ||
+            purpose === "chapter" ||
+            purpose === "continue" ||
+            purpose === "play-here")
+        ) {
+          void recordRecentPosition(
+            nav.context,
+            locator,
+            purpose === "remote" ? "remote" : "jump",
+            undefined,
+            book,
+          ).catch((error) =>
+            logger.warn("Could not save recent reading position", error),
+          )
+        }
       }
       if (!isCurrent() || !ownsPlayer()) return
       api.dispatch(passage.moveCompleted({ id, viewport: { locator } }))

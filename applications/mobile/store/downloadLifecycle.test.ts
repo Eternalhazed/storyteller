@@ -10,6 +10,44 @@ import {
 const ebook = { bookUuid: "book", format: "ebook" } as const
 const audiobook = { bookUuid: "book", format: "audiobook" } as const
 
+test("file removal holds an exclusive reservation without blocking sibling transfers", async () => {
+  const lifecycle = createDownloadLifecycle()
+  const removed = Promise.withResolvers<void>()
+  const deletion = lifecycle.withRemoval(ebook, () => removed.promise)
+  assert.equal(lifecycle.begin(ebook), null)
+  const sibling = lifecycle.begin(audiobook)!
+  assert.ok(sibling)
+  assert.equal(
+    await lifecycle.withRemoval({ bookUuid: "book" }, async () => {
+      assert.fail("whole-title deletion would erase active audiobook files")
+    }),
+    false,
+  )
+  removed.resolve()
+  assert.equal(await deletion, true)
+  sibling.finish()
+  assert.ok(lifecycle.begin(ebook))
+})
+
+test("an unstartable queue head is skipped for this drain and reconsidered on wake", async () => {
+  const remaining = [ebook, audiobook]
+  const downloaded: string[] = []
+  let blocked = true
+  const wake = createDownloadQueue<void>(async (_, skipped) => {
+    const next = remaining.find((target) => !skipped.includes(target))
+    if (!next) return "empty"
+    if (next === ebook && blocked) return { skip: next }
+    downloaded.push(next.format)
+    remaining.splice(remaining.indexOf(next), 1)
+    return "processed"
+  })
+  await wake(undefined, true)
+  assert.deepEqual(downloaded, ["audiobook"])
+  blocked = false
+  await wake(undefined)
+  assert.deepEqual(downloaded, ["audiobook", "ebook"])
+})
+
 test("only one format owns the download lifecycle at a time", () => {
   const lifecycle = createDownloadLifecycle()
   const task = lifecycle.begin(ebook)!

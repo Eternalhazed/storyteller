@@ -2,12 +2,16 @@ import { type ListenerEffectAPI, isAnyOf } from "@reduxjs/toolkit"
 import { Directory, File } from "expo-file-system"
 import * as FileSystem from "expo-file-system/legacy"
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake"
-import * as SecureStore from "expo-secure-store"
-import { sql } from "kysely"
+import { router } from "expo-router"
+import { Alert, AppState } from "react-native"
 
-import { getBook, removeBookDownloads } from "@/database/books"
+import { readServerSession } from "@/auth/serverSession"
+import {
+  getBook,
+  getNextQueuedDownload,
+  getVisibleBookReader,
+} from "@/database/books"
 import { db, rawDb } from "@/database/db"
-import { getServer } from "@/database/servers"
 import { describeError } from "@/describeError"
 import { logger } from "@/logger"
 import {
@@ -22,6 +26,7 @@ import type {
   ReadiumClip,
   ReadiumLocator,
 } from "@/modules/readium/src/Readium.types"
+import { serverBooksSynced } from "@/store/actions"
 import type { AppDispatch, RootState } from "@/store/appState"
 import {
   type DownloadFormat,
@@ -33,6 +38,7 @@ import {
   deleteLocalBookFiles,
   getLocalBookArchiveUrl,
   getLocalBookExtractedUrl,
+  getLocalBookFileUrl,
 } from "@/store/persistence/files"
 import {
   requestReadaloudRepair,
@@ -40,6 +46,7 @@ import {
   startReadaloudRepairWatching,
 } from "@/store/readaloudRepair"
 import { getDownloadUrl, serverApi } from "@/store/serverApi"
+import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 import { transferFeedbackSlice } from "@/store/slices/transferFeedbackSlice"
 import { type UUID } from "@/uuid"
 
@@ -48,6 +55,8 @@ import {
   getDownloadProgress,
 } from "./downloadProgress"
 import { startAppListening } from "./listenerMiddleware"
+
+const readerChanged = Symbol("reader changed during download")
 
 async function downloadBook(
   bookUuid: UUID,
@@ -67,6 +76,8 @@ async function downloadBook(
   let keepAwake = false
   let parsingReadaloud = false
   let cached = false
+  let ownsFiles = false
+  let reader: string | undefined
   let repairInput:
     | {
         serverUuid: UUID
@@ -75,7 +86,7 @@ async function downloadBook(
       }
     | undefined
   function updateCachedDownloadState(state: {
-    downloadStatus?: "ERROR" | "DOWNLOADED" | "DOWNLOADING"
+    downloadStatus?: "ERROR" | "DOWNLOADED" | "DOWNLOADING" | "QUEUED"
     downloadProgress?: number
   }) {
     listenerApi.dispatch(
@@ -92,14 +103,22 @@ async function downloadBook(
   try {
     logger.debug(`Starting download for ${bookUuid} (${format})`)
     const book = await getBook(bookUuid)
+    const edition = book?.[format]
     if (
-      !book?.[format] ||
-      !["DOWNLOADING", "QUEUED", "PAUSED"].includes(
-        book[format]!.downloadStatus,
-      ) ||
+      !book?.serverUuid ||
+      !edition ||
+      !["DOWNLOADING", "QUEUED", "PAUSED"].includes(edition.downloadStatus) ||
       task.isCancelled()
     )
-      return true
+      return false
+
+    // Read the token and its owner together; a switch between a catalog lookup
+    // and a SecureStore read must not start an old reader's download.
+    const { server, token } = await readServerSession(book.serverUuid)
+    if (server.username !== book.readerUsername || task.isCancelled())
+      return false
+    reader = book.readerUsername
+    if (!token) throw new Error("Sign in again to download this book.")
 
     await db
       .updateTable(format)
@@ -110,16 +129,10 @@ async function downloadBook(
       downloadStatus: "DOWNLOADING",
       downloadProgress: 0,
     })
-    if (!book.serverUuid) {
-      throw new Error(
-        `Attempted to download a book that did not originate from a server`,
-      )
-    }
-
-    logger.debug(`Getting server for ${bookUuid} (${format})`)
-    const server = await getServer(book.serverUuid)
-    const token = await SecureStore.getItemAsync(`server.${server.uuid}.token`)
-
+    // Recover both partial archives and partial extraction from an interrupted
+    // run. This task owns this non-downloaded format until finally settles.
+    ownsFiles = true
+    await deleteLocalBookFiles(bookUuid, format)
     logger.debug(`Getting local book archive URI for ${bookUuid} (${format})`)
     const localBookArchiveUri = getLocalBookArchiveUrl(book.uuid, format)
 
@@ -206,6 +219,7 @@ async function downloadBook(
     }
 
     if (task.isCancelled()) return true
+    if ((await getVisibleBookReader(bookUuid)) !== reader) throw readerChanged
     if (!result) throw new Error("Download stopped before completion")
     if (result.status !== 200) {
       throw new Error(`Download failed (HTTP ${result.status})`)
@@ -234,12 +248,6 @@ async function downloadBook(
     const localExtractedUri = getLocalBookExtractedUrl(bookUuid, format)
     logger.debug(`Getting extracted directory for ${localExtractedUri}`)
     const extractedDirectory = new Directory(localExtractedUri)
-    logger.debug(
-      `Checking if extracted directory exists for ${localExtractedUri}`,
-    )
-    if (extractedDirectory.exists) {
-      extractedDirectory.delete()
-    }
     logger.debug(`Creating extracted directory for ${localExtractedUri}`)
     extractedDirectory.create({
       idempotent: true,
@@ -261,6 +269,15 @@ async function downloadBook(
       )
       const manifestText = await manifestFile.text()
       const manifest = JSON.parse(manifestText) as ReadiumManifest
+      if (
+        !manifest.readingOrder?.length ||
+        manifest.readingOrder.some(
+          (link) =>
+            !new File(getLocalBookFileUrl(bookUuid, format, link.href)).exists,
+        )
+      ) {
+        throw new Error("The audiobook download is missing its audio tracks.")
+      }
 
       logger.debug(`Updating audiobook manifest for ${bookUuid} (${format})`)
       await db
@@ -272,18 +289,20 @@ async function downloadBook(
         .execute()
     } else {
       logger.debug(`Reading EPUB manifest`)
+      // Preparation must not replace the native publication of a same-title
+      // ebook/read-along that is still open in the reader.
       const epubManifest = await openPublication(
-        bookUuid,
-        getLocalBookExtractedUrl(bookUuid, format),
+        edition.uuid,
+        extractedDirectory.uri,
       )
       let narration: {
         audioManifest: ReadiumManifest
         clips: ReadiumClip[]
       } | null = null
       if (format === "readaloud") {
-        const audioManifest = await buildAudiobookManifest(bookUuid)
-        const clips = await Storyteller.getOverlayClips(bookUuid)
-        if (!audioManifest.readingOrder.length) {
+        const audioManifest = await buildAudiobookManifest(edition.uuid)
+        const clips = await Storyteller.getOverlayClips(edition.uuid)
+        if (!audioManifest.readingOrder.length || !clips.length) {
           const overlays =
             epubManifest.resources?.filter(
               (resource) => resource.type === "application/smil+xml",
@@ -292,11 +311,30 @@ async function downloadBook(
             `Read-along has no audio tracks (${overlays} overlay files found, ${clips.length} clips parsed, 0 audio resources matched).`,
           )
         }
+        if (
+          audioManifest.readingOrder.some(
+            (link) =>
+              !new File(getLocalBookFileUrl(bookUuid, format, link.href))
+                .exists,
+          )
+        ) {
+          throw new Error(
+            "The read-along download is missing its audio tracks.",
+          )
+        }
+        const audioHrefs = new Set(
+          audioManifest.readingOrder.map((link) => link.href),
+        )
+        if (clips.some((clip) => !audioHrefs.has(clip.relativeUrl))) {
+          throw new Error(
+            "The read-along download has narration clips without matching audio tracks.",
+          )
+        }
         narration = { audioManifest, clips }
       }
-      const positions = await getPositions(bookUuid)
-      if (format === "readaloud" && !positions.length) {
-        throw new Error("Read-along has no readable text positions.")
+      const positions = await getPositions(edition.uuid)
+      if (!positions.length) {
+        throw new Error("The download has no readable text positions.")
       }
       parsingReadaloud = false
 
@@ -328,14 +366,23 @@ async function downloadBook(
       logger.debug("Cached publication metadata in local db")
     }
 
-    await db
+    const published = await db
       .updateTable(format)
       .set({
         downloadProgress: 100,
         downloadStatus: "DOWNLOADED",
       })
       .where("bookUuid", "=", bookUuid)
-      .execute()
+      .where(
+        "bookUuid",
+        "in",
+        db
+          .selectFrom("visibleBook")
+          .select("uuid")
+          .where("username", "=", reader),
+      )
+      .executeTakeFirst()
+    if (!published.numUpdatedRows) throw readerChanged
     cached = true
 
     await rawDb.flushPendingReactiveQueries()
@@ -346,19 +393,6 @@ async function downloadBook(
     })
     logger.debug(`Download complete`)
 
-    if (format === "readaloud") {
-      logger.debug(`Removing standalone formats of ${bookUuid}`)
-
-      for (const standaloneFormat of ["ebook", "audiobook"] as const) {
-        try {
-          await removeBookDownloads(bookUuid, standaloneFormat)
-          await deleteLocalBookFiles(bookUuid, standaloneFormat)
-        } catch (error) {
-          logger.error(describeError(error))
-        }
-      }
-    }
-
     listenerApi.dispatch(
       localApi.util.invalidateTags([{ type: "Books", id: bookUuid }]),
     )
@@ -368,23 +402,95 @@ async function downloadBook(
         { track: false },
       ),
     )
+    if (format === "readaloud") {
+      const { dispatch, getState } = listenerApi
+      const open = getState().bookshelf.bookOpen
+      if (
+        open?.phase === "ready" &&
+        open.bookUuid === bookUuid &&
+        open.format === "audiobook"
+      ) {
+        const title = book.title
+        const canSwitchEdition = async () => {
+          return (
+            getState().bookshelf.bookOpen === open &&
+            (await getVisibleBookReader(bookUuid)) === reader &&
+            getState().bookshelf.bookOpen === open
+          )
+        }
+        const offerSwitch = async () => {
+          if (!(await canSwitchEdition())) return
+          Alert.alert(
+            "Read-along ready",
+            `The read-along for ${title} is downloaded. Switch at your current position or keep listening to the audiobook.`,
+            [
+              { text: "Keep listening", style: "cancel" },
+              {
+                text: "Switch to read-along",
+                onPress() {
+                  void canSwitchEdition()
+                    .then((canSwitch) => {
+                      if (!canSwitch) return
+                      dispatch(
+                        bookshelfSlice.actions.bookOpened({
+                          bookUuid,
+                          format: "readaloud",
+                          resumePlayback: true,
+                        }),
+                      )
+                      router.navigate({
+                        pathname: "/listen/[uuid]",
+                        params: { uuid: bookUuid, format: "readaloud" },
+                      })
+                    })
+                    .catch((error: unknown) =>
+                      logger.error(describeError(error)),
+                    )
+                },
+              },
+            ],
+          )
+        }
+        if (AppState.currentState === "active") {
+          await offerSwitch()
+        } else {
+          const subscription = AppState.addEventListener("change", (state) => {
+            if (state !== "active") return
+            subscription.remove()
+            void offerSwitch().catch((error: unknown) =>
+              logger.error(describeError(error)),
+            )
+          })
+        }
+      }
+    }
   } catch (e) {
-    if (task.isCancelled()) return true
-    logger.error(`Failed to download book`)
-    logger.error(describeError(e))
-    if (cached) return true
+    if (task.isCancelled() || cached) return true
+    const accountChanged =
+      e === readerChanged ||
+      (reader !== undefined &&
+        (await getVisibleBookReader(bookUuid)) !== reader)
+    if (!accountChanged) logger.error(describeError(e))
 
+    if (ownsFiles) {
+      try {
+        await deleteLocalBookFiles(bookUuid, format)
+      } catch (error) {
+        logger.error(describeError(error))
+      }
+    }
+
+    const downloadStatus = accountChanged ? "QUEUED" : "ERROR"
     await db
       .updateTable(format)
-      .set({ downloadStatus: "ERROR" })
+      .set({ downloadStatus, downloadProgress: 0 })
       .where("bookUuid", "=", bookUuid)
       .execute()
 
     await rawDb.flushPendingReactiveQueries()
 
-    updateCachedDownloadState({
-      downloadStatus: "ERROR",
-    })
+    updateCachedDownloadState({ downloadStatus, downloadProgress: 0 })
+    if (accountChanged) return false
 
     const error = describeError(e)
     if (parsingReadaloud && repairInput) {
@@ -409,7 +515,7 @@ async function downloadBook(
       transferFeedbackSlice.actions.bookDownloadSettled(target),
     )
   }
-  if (repairInput?.error) {
+  if (repairInput?.error && (await getVisibleBookReader(bookUuid)) === reader) {
     void requestReadaloudRepair(listenerApi.dispatch, {
       ...repairInput,
       bookUuid,
@@ -422,45 +528,16 @@ async function downloadBook(
 
 const processDownloadQueue = createDownloadQueue<
   ListenerEffectAPI<RootState, AppDispatch>
->(async (listenerApi) => {
-  const next = await db
-    .selectFrom("audiobook")
-    .select([
-      "bookUuid",
-      "downloadQueuePosition",
-      sql.lit("audiobook").as("format"),
-    ])
-    .where("downloadStatus", "in", ["QUEUED", "DOWNLOADING", "PAUSED"])
-    .union(
-      db
-        .selectFrom("ebook")
-        .select([
-          "bookUuid",
-          "downloadQueuePosition",
-          sql.lit("ebook").as("format"),
-        ])
-        .where("downloadStatus", "in", ["QUEUED", "DOWNLOADING", "PAUSED"]),
-    )
-    .union(
-      db
-        .selectFrom("readaloud")
-        .select([
-          "bookUuid",
-          "downloadQueuePosition",
-          sql.lit("readaloud").as("format"),
-        ])
-        .where("downloadStatus", "in", ["QUEUED", "DOWNLOADING", "PAUSED"]),
-    )
-    .orderBy("downloadQueuePosition", "asc")
-    .limit(1)
-    .executeTakeFirst()
-  if (!next) return "empty"
-  const started = await downloadBook(
-    next.bookUuid,
-    next.format as DownloadFormat,
+>(async (listenerApi, skipped) => {
+  const target = await getNextQueuedDownload(skipped)
+  if (!target) return "empty"
+  if (downloadLifecycle.isReserved(target)) return { skip: target }
+  const processed = await downloadBook(
+    target.bookUuid,
+    target.format,
     listenerApi,
   )
-  return started ? "processed" : "blocked"
+  return processed ? "processed" : { skip: target }
 })
 
 startAppListening({
@@ -468,11 +545,15 @@ startAppListening({
     localApi.endpoints.downloadBook.matchFulfilled,
     localApi.endpoints.cancelDownload.matchFulfilled,
     localApi.endpoints.cancelDownload.matchRejected,
+    localApi.endpoints.deleteBook.matchFulfilled,
+    localApi.endpoints.deleteBook.matchRejected,
+    serverBooksSynced,
   ),
   effect: async (action, listenerApi) => {
     await processDownloadQueue(
       listenerApi,
-      localApi.endpoints.downloadBook.matchFulfilled(action),
+      localApi.endpoints.downloadBook.matchFulfilled(action) ||
+        serverBooksSynced.match(action),
     )
   },
 })
@@ -481,7 +562,10 @@ startAppListening({
   matcher: localApi.endpoints.getGlobalPreferences.matchFulfilled,
   effect: async (_, listenerApi) => {
     listenerApi.unsubscribe()
-    await startReadaloudRepairWatching(listenerApi.dispatch)
+    await Promise.all([
+      startReadaloudRepairWatching(listenerApi.dispatch),
+      processDownloadQueue(listenerApi, true),
+    ])
   },
 })
 

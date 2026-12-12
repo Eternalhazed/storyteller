@@ -5,7 +5,9 @@ import { type UUID } from "@/uuid"
 
 import {
   type PassageContext,
+  getBookSearchAnchors,
   getReaderViewportLocator,
+  holdsPlayerPosition,
   passageSlice,
 } from "./passageSlice"
 
@@ -48,7 +50,7 @@ test("repeated jumps and preview page turns never replace the first return ancho
   const second = actions.jump({
     ...reader,
     origin: chapter(9),
-    purpose: "chapter",
+    purpose: "reference",
     target: { locator: chapter(12) },
   })
   const requested = reducer(browsing, second)
@@ -63,6 +65,118 @@ test("repeated jumps and preview page turns never replace the first return ancho
   expect(result.navigation?.move?.target).toEqual({ locator: chapter(19) })
   expect(result.navigation?.viewport.locator).toEqual(chapter(12))
   expect(result.navigation?.preview).toBe(true)
+})
+
+test("search step navigation keeps one saved anchor, then Contents commits its jump", () => {
+  const anchors = [chapter(21), chapter(32)]
+  const first = actions.jump({
+    ...reader,
+    purpose: "reference",
+    origin: chapter(19),
+    target: { locator: anchors[0]! },
+    search: { matches: anchors, index: 0 },
+  })
+  const before = reducer(
+    reducer(undefined, first),
+    actions.moveCompleted({
+      id: first.payload.id,
+      viewport: { locator: anchors[0]! },
+    }),
+  )
+  const next = actions.jump({
+    ...reader,
+    purpose: "reference",
+    origin: anchors[0]!,
+    target: { locator: anchors[1]! },
+    search: { matches: anchors, index: 1 },
+  })
+  const match = reducer(
+    reducer(before, next),
+    actions.moveCompleted({
+      id: next.payload.id,
+      viewport: { locator: anchors[1]! },
+    }),
+  )
+  expect(
+    reducer(match, actions.command(reader, "return")).navigation?.move?.target,
+  ).toEqual({ locator: chapter(19) })
+
+  const contents = actions.jump({
+    ...reader,
+    purpose: "chapter",
+    origin: chapter(19),
+    target: { locator: chapter(4) },
+  })
+  const moving = reducer(match, contents)
+  expect(moving.navigation?.move?.purpose).toBe("chapter")
+  expect(moving.navigation?.preview).toBe(false)
+  expect(moving.navigation?.search).toBeUndefined()
+  expect(moving.navigation?.anchor.locator).toEqual(chapter(19))
+})
+
+test("search can target the viewed chapter but never use it as a spoiler boundary", () => {
+  const saved = chapter(19)
+  const context = { ...reader, format: "readaloud" } as const
+  const detached = reducer(
+    undefined,
+    actions.narrationDetached({
+      context,
+      locator: chapter(30),
+    }),
+  )
+  expect(getBookSearchAnchors(detached.navigation, saved)).toEqual({
+    boundary: saved,
+    chapter: chapter(30),
+  })
+  const reference = actions.jump({
+    ...context,
+    purpose: "reference",
+    origin: saved,
+    target: { locator: chapter(37) },
+  })
+  const preview = reducer(
+    reducer(detached, reference),
+    actions.moveCompleted({
+      id: reference.payload.id,
+      viewport: { locator: chapter(37) },
+    }),
+  )
+  expect(getBookSearchAnchors(preview.navigation, chapter(20))).toEqual({
+    boundary: saved,
+    chapter: chapter(37),
+  })
+})
+
+test("narrated preview never holds audio progress until deliberately playing from there", () => {
+  const narrated: PassageContext = { ...reader, format: "readaloud" }
+  const reference = actions.jump({
+    ...narrated,
+    purpose: "reference",
+    origin: chapter(19),
+    target: { locator: chapter(8) },
+  })
+  const requested = reducer(undefined, reference)
+  expect(holdsPlayerPosition(requested.navigation!)).toBe(false)
+  const arrived = reducer(
+    requested,
+    actions.moveCompleted({
+      id: reference.payload.id,
+      viewport: { locator: chapter(8) },
+    }),
+  )
+  expect(holdsPlayerPosition(arrived.navigation!)).toBe(false)
+  const returning = reducer(
+    arrived,
+    actions.command(narrated, "reveal-narration"),
+  )
+  expect(holdsPlayerPosition(returning.navigation!)).toBe(false)
+  const playHere = actions.jump({
+    ...narrated,
+    purpose: "play-here",
+    origin: chapter(8),
+    target: { locator: chapter(8) },
+  })
+  expect(holdsPlayerPosition(reducer(arrived, playHere).navigation!)).toBe(true)
 })
 
 test("a failed return and a stale native completion do not clear the anchor", () => {

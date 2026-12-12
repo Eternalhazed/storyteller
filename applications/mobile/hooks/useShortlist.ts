@@ -51,5 +51,16 @@ export function useShortlist() {
     [change],
   )
 
-  return { bookUuids, isShortlisted, canShortlist, toggle, add, remove, move }
+  const moveToTop = useCallback((uuid: UUID) => change(uuid, "top"), [change])
+
+  return {
+    bookUuids,
+    isShortlisted,
+    canShortlist,
+    toggle,
+    add,
+    remove,
+    move,
+    moveToTop,
+  }
 }

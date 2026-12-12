@@ -396,6 +396,20 @@ test("zero-entity files have no X-Ray controls in any reader mode", () => {
   )
 })
 
+test("a committed search anchor does not grant the rest of the match to X-Ray", () => {
+  assert.equal(
+    getXrayBoundary({
+      xray,
+      locator: locator(secondChapter, {
+        textStart: 600,
+        searchMatchLength: 1200,
+      }),
+      mode: "text",
+    }),
+    6,
+  )
+})
+
 test("a measured page bottom beats fragments and overshooting layout without any allowance", () => {
   for (const [textEnd, expected] of [
     [600, 6],

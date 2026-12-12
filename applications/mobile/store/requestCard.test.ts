@@ -24,9 +24,10 @@ function card(
     stageLabel = null,
     etaSeconds = null,
     complete = false,
+    closedAt = null,
     kind = "title",
   }: Partial<RequestView["sync"]> &
-    Partial<Pick<RequestView, "complete" | "kind">> = {},
+    Partial<Pick<RequestView, "complete" | "kind" | "closedAt">> = {},
 ) {
   return getRequestCard({
     kind,
@@ -42,6 +43,7 @@ function card(
       etaSeconds,
     },
     complete,
+    closedAt,
   })
 }
 
@@ -49,6 +51,20 @@ const ready = format("ready", 1)
 const none = format("none")
 
 describe("request card", () => {
+  test("history never advertises live progress or a retry for closed unfinished work", () => {
+    expect(
+      card(format("downloading", 0.42), format("failed"), {
+        closedAt: "2026-01-01T00:00:00Z",
+      }),
+    ).toEqual({
+      title: "Book title",
+      primary: null,
+      status: "Closed",
+      pick: [],
+      retrySync: false,
+      dismissOnOpen: false,
+    })
+  })
   test("combines two downloads into one percentage", () => {
     expect(
       card(format("downloading", 0.34), format("downloading", 0.46)),

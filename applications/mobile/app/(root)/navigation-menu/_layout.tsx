@@ -5,8 +5,9 @@ import {
   Highlighter,
   ListTree,
   ScanSearch,
+  Search,
 } from "lucide-react-native"
-import { View } from "react-native"
+import { Platform, View } from "react-native"
 import { useCSSVariable } from "uniwind"
 
 import { NavigationReturnControl } from "@/components/toolbarItems/navigation/NavigationReturnControl"
@@ -44,8 +45,12 @@ export default function NavigationMenuLayout() {
     mode: params.mode ?? "text",
   })
 
+  const hasSearch =
+    Platform.OS === "android" &&
+    params.mode !== "audio" &&
+    (params.format === "ebook" || params.format === "readaloud")
   const navigateToTab =
-    (name: "toc" | "bookmarks" | "highlights" | "xray") =>
+    (name: "toc" | "bookmarks" | "highlights" | "xray" | "search") =>
     (event: { preventDefault: () => void }) => {
       event.preventDefault()
       router.navigate({ pathname: `/navigation-menu/${name}`, params })
@@ -74,6 +79,7 @@ export default function NavigationMenuLayout() {
       <View className="flex-1">
         <Tabs
           safeAreaInsets={{ bottom: 0 }}
+          backBehavior="none"
           screenOptions={{
             headerShown: false,
             tabBarPosition: "top",
@@ -145,6 +151,23 @@ export default function NavigationMenuLayout() {
               tabBarIcon: ({ color, focused }) => (
                 <Icon
                   as={Highlighter}
+                  color={color}
+                  size={focused ? 20 : 19}
+                  strokeWidth={focused ? 2.5 : 2}
+                />
+              ),
+            }}
+          />
+          <Tabs.Screen
+            name="search"
+            listeners={{ tabPress: navigateToTab("search") }}
+            options={{
+              title: "Find",
+              ...(hasSearch ? {} : { href: null }),
+              tabBarAccessibilityLabel: "Find in book",
+              tabBarIcon: ({ color, focused }) => (
+                <Icon
+                  as={Search}
                   color={color}
                   size={focused ? 20 : 19}
                   strokeWidth={focused ? 2.5 : 2}

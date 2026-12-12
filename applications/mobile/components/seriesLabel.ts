@@ -75,7 +75,11 @@ export function seriesCoverLabel<Book extends SeriesProgressBook>(
 ): string | null {
   const membership = getFeaturedSeries(book)
   if (!membership) return null
-  const current = progress.find((entry) => entry.uuid === membership.uuid)
+  const current = progress.find(
+    (entry) =>
+      entry.uuid === membership.uuid &&
+      entry.books[0]?.serverUuid === book.serverUuid,
+  )
   return current
     ? bookSeriesPositionLabel(book, membership, current)
     : `${membership.name ?? ""}${membership.position === null ? "" : ` #${membership.position}`}`

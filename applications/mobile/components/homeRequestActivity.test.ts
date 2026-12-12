@@ -2,6 +2,9 @@ import type { RequestView } from "@storyteller/web/src/requests/http"
 import type { ReaderSync } from "@storyteller/web/src/syncs"
 import { expect, test } from "vitest"
 
+import type { BookWithRelations } from "@/database/books"
+import type { Server } from "@/database/servers"
+import { groupBookActivity } from "./readingActivity"
 import type { UUID } from "@/uuid"
 
 import {
@@ -45,6 +48,43 @@ const sync = {
   jobUuid: "00000000-0000-0000-0000-000000000004",
   hiddenFromHome: false,
 } satisfies ReaderSync
+
+test("Activity keeps hidden requests, prioritizes device failures and never combines readers", () => {
+  const server = { uuid: "server", username: "one" } as unknown as Server
+  const device = {
+    uuid: request.bookUuid,
+    serverUuid: server.uuid,
+    readerUsername: "one",
+    ebook: { downloadStatus: "ERROR", downloadProgress: 0 },
+  } as unknown as BookWithRelations
+  const rows = groupBookActivity(
+    [
+      { server, request: { ...request, hiddenFromHome: true } },
+      {
+        server: { ...server, username: "two" },
+        request: {
+          ...request,
+          complete: true,
+          ebook: { ...request.ebook, status: "ready" },
+        },
+      },
+    ],
+    [device],
+    null,
+  )
+  expect(
+    rows.map(({ section, transfers }) => [
+      section,
+      transfers.map(({ state }) => state.action),
+    ]),
+  ).toEqual([
+    ["Needs attention", ["retry"]],
+    ["Ready", []],
+  ])
+  expect(rows[0]?.remote[0]).toMatchObject({
+    request: { hiddenFromHome: true },
+  })
+})
 
 test("an empty feed has no strip, and an unavailable sync feed does not hide requests", () => {
   expect(getHomeRequestActivity([])).toBeNull()

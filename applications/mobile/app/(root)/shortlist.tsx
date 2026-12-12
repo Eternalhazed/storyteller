@@ -1,6 +1,6 @@
 import { LegendList } from "@legendapp/list/react-native"
 import { Stack as RouterStack } from "expo-router"
-import { ArrowDown, ArrowUp, Trash2 } from "lucide-react-native"
+import { ArrowDown, ArrowUp, ArrowUpToLine, Trash2 } from "lucide-react-native"
 import { useMemo, useState } from "react"
 import {
   Alert,
@@ -34,7 +34,7 @@ const ShortlistGrid = withUniwind(LegendList<BookWithRelations>)
 
 export default function ShortlistScreen() {
   const [editing, setEditing] = useState(false)
-  const { bookUuids, move, remove } = useShortlist()
+  const { bookUuids, move, remove, moveToTop } = useShortlist()
   const { data: allBooks, isLoading: loadingBooks } = useListBooksQuery()
   const {
     data: shelves,
@@ -141,7 +141,7 @@ export default function ShortlistScreen() {
               </View>
               {editing && (
                 <Text className="text-muted-foreground text-sm">
-                  Move books up or down, or remove them.
+                  Change the order on each server’s Shortlist, or remove books.
                 </Text>
               )}
               {isError && (
@@ -172,9 +172,24 @@ export default function ShortlistScreen() {
                 className="mx-1.5 my-2 gap-3"
                 style={{ width: thumbnailWidth }}
               >
-                <BookThumbnail book={book} width={thumbnailWidth} />
+                <BookThumbnail
+                  book={book}
+                  width={thumbnailWidth}
+                  showMenu={!editing}
+                />
                 {editing && (
                   <View className="gap-2">
+                    <Button
+                      variant="outline"
+                      size="flex"
+                      className="min-h-11"
+                      disabled={!position || position.index === 0}
+                      accessibilityLabel={`Move ${book.title} to the top of its Shortlist`}
+                      onPress={() => update(moveToTop(book.uuid))}
+                    >
+                      <Icon as={ArrowUpToLine} size={18} />
+                      <Text>Move to top</Text>
+                    </Button>
                     <Button
                       variant="outline"
                       size="flex"

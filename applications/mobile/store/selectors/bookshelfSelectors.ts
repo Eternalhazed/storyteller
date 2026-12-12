@@ -55,6 +55,7 @@ export function formatTime(time: number, rate = 1) {
 
 export function formatTimeHuman(time: number, rate = 1) {
   time = time / rate
+  if (time < 60) return `${Math.max(0, Math.floor(time))} sec`
   const hours = Math.floor(time / 3600)
   const minutes = Math.floor(time / 60 - hours * 60)
 

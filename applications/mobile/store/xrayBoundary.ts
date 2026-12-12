@@ -71,7 +71,12 @@ function boundaryAtLocator(
     // A malformed href cannot anchor text offsets or layout progression.
   }
   const chapter = xray.chapters[chapterIndex]
-  const textEnd = boundaryLocator.locations?.textEnd
+  const locations = boundaryLocator.locations
+  // An explicitly kept search hit is a text coordinate, not a measured page.
+  // Use its start; the search result's match length does not advance X-Ray.
+  const textEnd =
+    locations?.textEnd ??
+    (locations?.searchMatchLength ? locations.textStart : undefined)
   if (
     chapter?.lengths.length &&
     textEnd !== undefined &&

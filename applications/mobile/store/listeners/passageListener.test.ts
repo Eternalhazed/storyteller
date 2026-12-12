@@ -1,17 +1,30 @@
 import { setImmediate } from "node:timers/promises"
 
 import { configureStore } from "@reduxjs/toolkit"
+import { Alert } from "react-native"
 import { afterEach, expect, test, vi } from "vitest"
 
-import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
+import {
+  type PlaybackClip,
+  type PlaybackClipSource,
+  type ReadiumLocator,
+  type StorytellerTrack,
+} from "@/modules/readium/src/Readium.types"
 import {
   bookDoubleTapped,
   bookLocatorChanged,
   playerClipChanged,
+  playerTrackChanged,
   readerArrivalReported,
   serverPositionUpdated,
 } from "@/store/actions"
-import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
+import { type AppStore } from "@/store/appState"
+import { addStorytellerEventListeners } from "@/store/events/storytellerEvents"
+import { recordRecentPosition } from "@/store/recentPositions"
+import {
+  type BookshelfState,
+  bookshelfSlice,
+} from "@/store/slices/bookshelfSlice"
 import { type PassageContext, passageSlice } from "@/store/slices/passageSlice"
 import { type UUID } from "@/uuid"
 
@@ -23,6 +36,8 @@ const db = vi.hoisted(() => ({
   updatePosition: vi.fn(),
 }))
 const playback = vi.hoisted(() => ({
+  addListener:
+    vi.fn<(event: string, listener: (clip: PlaybackClip) => void) => void>(),
   getCurrentTrack: vi.fn(),
   getPosition: vi.fn(),
   pause: vi.fn(),
@@ -32,8 +47,16 @@ const playback = vi.hoisted(() => ({
   getFragment: vi.fn(),
 }))
 
+vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
+  Platform: { OS: "android" },
+  AppState: { currentState: "active", addEventListener: vi.fn() },
+}))
 vi.mock("@sentry/react-native", () => ({ captureException: vi.fn() }))
 vi.mock("@/logger", () => ({ logger: { debug: vi.fn(), warn: vi.fn() } }))
+vi.mock("@/store/recentPositions", () => ({
+  recordRecentPosition: vi.fn(async () => {}),
+}))
 vi.mock("@/modules/readium", () => ({
   Storyteller: playback,
   getClip: playback.getClip,
@@ -43,7 +66,10 @@ vi.mock("@/store/localApi", () => ({
   localApi: {
     endpoints: {
       deleteBook: { matchFulfilled: () => false },
-      getBook: { initiate: () => () => ({ unwrap: db.getBook }) },
+      getBook: {
+        initiate: () => () => ({ unwrap: db.getBook }),
+        select: () => () => ({ data: { readerUsername: "reader" } }),
+      },
       getBookPositions: { initiate: () => () => ({ unwrap: async () => [] }) },
       updatePosition: {
         initiate: (position: unknown) => () => ({
@@ -64,6 +90,7 @@ const chapter = (number: number): ReadiumLocator => ({
 
 const reader: PassageContext = { ...context, format: "readaloud" }
 const anotherBook = "30414408-4fc3-44d8-b9f9-d56873d76543" as UUID
+const readerUsername = "reader"
 
 function sentence(chapterNumber: number, number = 17) {
   return {
@@ -72,7 +99,10 @@ function sentence(chapterNumber: number, number = 17) {
   }
 }
 
-function openBook(format: PassageContext["format"] = "ebook") {
+function openBook(
+  format: PassageContext["format"] = "ebook",
+  tracks: StorytellerTrack[] = [],
+) {
   db.getBook.mockResolvedValue({
     position: { locator: chapter(19), timestamp: 1 },
     [format]: { downloadStatus: "DOWNLOADED" },
@@ -86,8 +116,26 @@ function openBook(format: PassageContext["format"] = "ebook") {
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware().prepend(listenerMiddleware.middleware),
   })
-  store.dispatch(bookshelfSlice.actions.bookOpened({ bookUuid, format }))
+  const request = store.dispatch(
+    bookshelfSlice.actions.bookOpened({ bookUuid, format }),
+  )
+  store.dispatch(
+    bookshelfSlice.actions.bookOpenSucceeded({
+      attempt: request.meta.attempt,
+      readerUsername,
+      tracks,
+      trackIndex: 0,
+      position: 0,
+    }),
+  )
   return store
+}
+
+function currentClipSource(store: {
+  getState: () => { bookshelf: BookshelfState }
+}): PlaybackClipSource {
+  const open = store.getState().bookshelf.bookOpen!
+  return { bookUuid: open.bookUuid, format: "readaloud", attempt: open.attempt }
 }
 
 async function openTapViewport(
@@ -203,6 +251,7 @@ test("no saved progress changes on a reference, a preview page turn, a remote up
     expect(store.getState().passage.navigation?.preview).toBe(false),
   )
   expect(db.updatePosition).not.toHaveBeenCalled()
+  expect(recordRecentPosition).not.toHaveBeenCalled()
   expect(store.getState().passage.navigation?.remote?.locator).toEqual(
     chapter(22),
   )
@@ -241,7 +290,105 @@ test("a failed chapter target writes nothing; retry saves only after the reader 
   expect(store.getState().passage.navigation?.anchor.locator).toEqual(
     chapter(19),
   )
+  expect(recordRecentPosition).toHaveBeenCalledExactlyOnceWith(
+    context,
+    chapter(25),
+    "jump",
+    undefined,
+    expect.objectContaining({ position: expect.anything() }),
+  )
 })
+
+test.each([true, false])(
+  "a manual seek only saves a position the player reached (arrived: %s)",
+  async (arrived) => {
+    const track: StorytellerTrack = {
+      bookUuid,
+      bookTitle: "Book",
+      title: "Chapter 3",
+      relativeUri: "03.mp3",
+      uri: "file:///03.mp3",
+      duration: 120,
+      mimeType: "audio/mpeg",
+      narrator: null,
+      author: null,
+      coverUri: null,
+    }
+    const store = openBook("readaloud", [track])
+    playback.getCurrentTrack.mockResolvedValue(track)
+    playback.getPosition.mockResolvedValue(arrived ? 48 : 50)
+    playback.getFragment.mockResolvedValue({ locator: sentence(3) })
+    playback.seekTo.mockResolvedValue(undefined)
+    store.dispatch(
+      playerTrackChanged({ relativeUri: track.relativeUri, position: 48 }),
+    )
+    if (arrived) {
+      await vi.waitFor(() =>
+        expect(recordRecentPosition).toHaveBeenCalledWith(
+          { bookUuid, format: "readaloud" },
+          sentence(3),
+          "seek",
+          expect.any(Number),
+          expect.objectContaining({ readerUsername: "reader" }),
+        ),
+      )
+      expect(db.updatePosition).toHaveBeenCalledWith(
+        expect.objectContaining({ bookUuid, locator: sentence(3) }),
+      )
+    } else {
+      await vi.waitFor(() => expect(Alert.alert).toHaveBeenCalled(), {
+        timeout: 2000,
+      })
+      expect(db.updatePosition).not.toHaveBeenCalled()
+      expect(recordRecentPosition).not.toHaveBeenCalled()
+    }
+  },
+)
+
+test.each([true, false])(
+  "a playing page jump requires a visible sentence and its audio (mapped: %s)",
+  async (mapped) => {
+    const store = openBook("readaloud")
+    const relativeUri = "03.mp3"
+    store.dispatch(bookshelfSlice.actions.isPlayingChanged({ isPlaying: true }))
+    playback.getClip.mockResolvedValue(
+      mapped ? { relativeUrl: relativeUri, start: 14 } : null,
+    )
+    playback.getCurrentTrack.mockResolvedValue({ bookUuid, relativeUri })
+    playback.getPosition.mockResolvedValue(14)
+    const jump = actions.jump({
+      ...reader,
+      purpose: "chapter",
+      origin: chapter(1),
+      target: { locator: chapter(3) },
+    })
+    store.dispatch(jump)
+    await vi.waitFor(() =>
+      expect(store.getState().passage.navigation?.move?.state).toBe("display"),
+    )
+    expect(db.updatePosition).not.toHaveBeenCalled()
+    const id = jump.payload.id
+    if (mapped)
+      store.dispatch(
+        actions.displayLocatorResolved({ id, locator: sentence(3) }),
+      )
+    store.dispatch(readerArrivalReported({ id, arrived: true }))
+    if (mapped) {
+      await vi.waitFor(() =>
+        expect(db.updatePosition).toHaveBeenCalledWith(
+          expect.objectContaining({ bookUuid, locator: sentence(3) }),
+        ),
+      )
+      expect(playback.seekTo).toHaveBeenCalledWith(relativeUri, 14, true)
+    } else {
+      await vi.waitFor(() =>
+        expect(store.getState().passage.navigation?.move?.state).toBe("failed"),
+      )
+      expect(db.updatePosition).not.toHaveBeenCalled()
+      expect(recordRecentPosition).not.toHaveBeenCalled()
+    }
+  },
+)
 
 test("Continue here saves the preview page that the reader reached after the jump", async () => {
   const store = openBook()
@@ -341,6 +488,8 @@ test("listening pauses during a preview and returns to the original audio tick",
 
   store.dispatch(
     playerClipChanged({
+      source: currentClipSource(store),
+      readerUsername,
       clip: {
         locator: chapter(8),
         relativeUrl: relativeUri,
@@ -360,17 +509,20 @@ test("listening pauses during a preview and returns to the original audio tick",
   )
 })
 
-test("browsing mentions during playback saves the live narration, never the viewed pages", async () => {
+test("previewing a reference during playback saves live narration, never the viewed pages", async () => {
   const store = openBook("readaloud")
   const reader: PassageContext = { ...context, format: "readaloud" }
   store.dispatch(bookshelfSlice.actions.isPlayingChanged({ isPlaying: true }))
   const bookmark = actions.jump({
     ...reader,
-    purpose: "browse",
+    purpose: "reference",
     origin: chapter(19),
     target: { locator: chapter(8) },
   })
   store.dispatch(bookmark)
+  await vi.waitFor(() =>
+    expect(store.getState().passage.navigation?.move?.state).toBe("display"),
+  )
   const clip = {
     locator: chapter(20),
     relativeUrl: "audio.m4b",
@@ -379,7 +531,13 @@ test("browsing mentions during playback saves the live narration, never the view
     end: 124,
     duration: 4,
   }
-  store.dispatch(playerClipChanged({ clip }))
+  store.dispatch(
+    playerClipChanged({
+      clip,
+      source: currentClipSource(store),
+      readerUsername,
+    }),
+  )
   store.dispatch(
     readerArrivalReported({ id: bookmark.payload.id, arrived: true }),
   )
@@ -393,14 +551,104 @@ test("browsing mentions during playback saves the live narration, never the view
       timestamp: Date.now(),
     }),
   )
-  expect(store.getState().passage.navigation?.viewport.locator).toEqual(
-    chapter(9),
-  )
+  expect(store.getState().passage.navigation).toMatchObject({
+    preview: true,
+    livePreview: true,
+    anchor: { locator: chapter(19) },
+    viewport: { locator: chapter(9) },
+  })
   expect(db.updatePosition).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ bookUuid, locator: chapter(20) }),
   )
   expect(playback.pause).not.toHaveBeenCalled()
   expect(playback.seekTo).not.toHaveBeenCalled()
+})
+
+test("a delayed native clip cannot save to another book or a newer opening of the same book", async () => {
+  const store = openBook("readaloud")
+  addStorytellerEventListeners(store as unknown as AppStore)
+  const emitClip = playback.addListener.mock.calls.find(
+    ([event]) => event === "clipChanged",
+  )![1]
+  const firstSource = currentClipSource(store)
+  const clip = {
+    locator: chapter(20),
+    relativeUrl: "audio.m4b",
+    fragmentId: "chapter20-s1",
+    start: 120,
+    end: 124,
+    duration: 4,
+  }
+  function beginOpen(uuid: UUID) {
+    return store.dispatch(
+      bookshelfSlice.actions.bookOpened({
+        bookUuid: uuid,
+        format: "readaloud",
+      }),
+    ).meta.attempt
+  }
+  function finishOpen(attempt: string) {
+    store.dispatch(
+      bookshelfSlice.actions.bookOpenSucceeded({
+        attempt,
+        readerUsername,
+        tracks: [],
+        trackIndex: 0,
+        position: 0,
+      }),
+    )
+  }
+
+  const secondAttempt = beginOpen(anotherBook)
+  emitClip({
+    ...clip,
+    source: {
+      bookUuid: anotherBook,
+      format: "readaloud",
+      attempt: secondAttempt,
+    },
+  })
+  finishOpen(secondAttempt)
+  emitClip({ ...clip, source: firstSource })
+
+  finishOpen(beginOpen(bookUuid))
+  emitClip({ ...clip, source: firstSource })
+  emitClip(clip)
+  expect(db.updatePosition).not.toHaveBeenCalled()
+
+  emitClip({ ...clip, source: currentClipSource(store) })
+  await vi.waitFor(() =>
+    expect(db.updatePosition).toHaveBeenCalledExactlyOnceWith({
+      bookUuid,
+      locator: clip.locator,
+      timestamp: expect.any(Number),
+      username: readerUsername,
+    }),
+  )
+})
+
+test("a ready read-along does not persist a clip under a different account or format", () => {
+  const store = openBook("readaloud")
+  const source = currentClipSource(store)
+  const clip = {
+    locator: chapter(20),
+    relativeUrl: "audio.m4b",
+    fragmentId: "chapter20-s1",
+    start: 120,
+    end: 124,
+    duration: 4,
+  }
+  store.dispatch(
+    playerClipChanged({ clip, source, readerUsername: "other reader" }),
+  )
+  store.dispatch(
+    playerClipChanged({
+      clip,
+      source: { ...source, format: "audiobook" },
+      readerUsername,
+    }),
+  )
+  expect(db.updatePosition).not.toHaveBeenCalled()
 })
 
 test.each(["preview", "detached"] as const)(
@@ -518,6 +766,8 @@ test.each([
   await vi.waitFor(() => expect(playback.seekTo).toHaveBeenCalled())
   view.store.dispatch(
     playerClipChanged({
+      source: currentClipSource(view.store),
+      readerUsername,
       clip: {
         locator: view.target,
         relativeUrl: view.relativeUri,

@@ -1,6 +1,7 @@
 import { router, useGlobalSearchParams } from "expo-router"
 import { View } from "react-native"
 
+import { RecentPositions } from "@/components/toolbarItems/navigation/RecentPositions"
 import { TableOfContents } from "@/components/toolbarItems/navigation/TableOfContents"
 import { TrackLisk } from "@/components/toolbarItems/navigation/TrackList"
 import { type UUID } from "@/uuid"
@@ -16,6 +17,14 @@ export default function ContentsScreen() {
 
   return (
     <View className="bg-background flex-1">
+      {uuid && format && (
+        <RecentPositions
+          bookUuid={uuid}
+          format={format}
+          surface={mode ?? "text"}
+          onClose={() => router.dismiss()}
+        />
+      )}
       {mode === "audio" ? (
         <TrackLisk
           bookUuid={uuid}

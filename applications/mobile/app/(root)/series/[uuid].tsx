@@ -1,5 +1,6 @@
 import { skipToken } from "@reduxjs/toolkit/query"
-import { Stack as RouterStack, useLocalSearchParams } from "expo-router"
+import { Link, Stack as RouterStack, useLocalSearchParams } from "expo-router"
+import { Ellipsis } from "lucide-react-native"
 import { useMemo, useState } from "react"
 import { ActivityIndicator, FlatList, View } from "react-native"
 
@@ -30,11 +31,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Icon } from "@/components/ui/icon"
+import { Menu } from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
 import type { BookWithRelations } from "@/database/books"
 import { describeError } from "@/describeError"
 import { useRequestServer, useRequestsEnabled } from "@/hooks/useBookRequests"
 import { useIsFocused } from "@/hooks/useIsFocused"
+import { useReadingPersonalization } from "@/hooks/useReadingPersonalization"
 import { useSeriesProgress } from "@/hooks/useSeriesProgress"
 import { usesSystemHeader } from "@/lib/nativeChrome"
 import {
@@ -43,6 +47,8 @@ import {
   useListStatusesQuery,
   useUpdateStatusMutation,
 } from "@/store/localApi"
+import { type SeriesSuggestionState } from "@/store/readingPersonalization"
+import { requestDetailHref, requestPickerHref } from "@/store/requestNavigation"
 import { serverApi } from "@/store/serverApi"
 import { seriesPosition } from "@/store/seriesProgress"
 import type { UUID } from "@/uuid"
@@ -50,10 +56,14 @@ import type { UUID } from "@/uuid"
 const EMPTY_BOOKS: BookWithRelations[] = []
 
 export default function SeriesScreen() {
-  const { uuid } = useLocalSearchParams() as { uuid: UUID }
+  const { uuid, server } = useLocalSearchParams<{ uuid: UUID; server?: UUID }>()
   const { data: books = EMPTY_BOOKS, isLoading } = useListBooksQuery()
   const allSeries = useSeriesProgress(books)
-  const series = allSeries.find((entry) => entry.uuid === uuid)
+  const personalization = useReadingPersonalization(books)
+  const series = allSeries.find(
+    (entry) =>
+      entry.uuid === uuid && (!server || entry.books[0]?.serverUuid === server),
+  )
   const { data: metadata } = useGetSeriesQuery({ uuid })
   const { data: statuses } = useListStatusesQuery()
   const [updateStatus] = useUpdateStatusMutation()
@@ -70,6 +80,10 @@ export default function SeriesScreen() {
     seriesServerUuid ?? undefined,
   )
   const requestsEnabled = useRequestsEnabled(seriesServerUuid)
+  const suggestionState = personalization.getSeriesState(
+    uuid,
+    seriesServerUuid ?? null,
+  )
   const account =
     seriesServerUuid && serverUuid && username
       ? { serverUuid, username, seriesUuid: uuid }
@@ -122,6 +136,45 @@ export default function SeriesScreen() {
   const missing =
     series?.missing.filter((position) => !requestedPositions.get(position)) ??
     []
+  const nextMissing = !catalog ? series?.nextMissing : null
+  const knownGap = nextMissing != null && series?.missing.includes(nextMissing)
+  const gapRequest =
+    nextMissing == null ? null : requestedPositions.get(nextMissing)
+  const gapHref =
+    account && gapRequest
+      ? requestDetailHref(account.serverUuid, gapRequest)
+      : knownGap && nextMissing != null && requestsEnabled && account
+        ? requestPickerHref(account.serverUuid, {
+            kind: "gap",
+            input: {
+              seriesUuid: uuid,
+              seriesName: title,
+              position: nextMissing,
+            },
+            work: {
+              title: `${title} #${nextMissing}`,
+              authors: [
+                ...new Set(
+                  series?.books.flatMap((book) =>
+                    book.authors.map(({ name }) => name),
+                  ),
+                ),
+              ],
+              series: { name: title, position: nextMissing },
+            },
+          })
+        : null
+
+  function saveSuggestion(
+    state: SeriesSuggestionState | "restore" | undefined,
+  ) {
+    setError(null)
+    void personalization
+      .setSeriesState(uuid, seriesServerUuid ?? null, state)
+      .catch(() => {
+        setError("Could not save your series preference.")
+      })
+  }
 
   async function markEarlierBooks() {
     if (!readStatus || marking) return
@@ -177,9 +230,76 @@ export default function SeriesScreen() {
         ListHeaderComponent={
           <View className="gap-3 py-3">
             {series && (
-              <Text className="text-primary font-semibold">
-                {seriesCardLabel(series)}
-              </Text>
+              <View className="flex-row items-center justify-between gap-2">
+                <View className="min-w-0 flex-1">
+                  <Text className="text-primary font-semibold">
+                    {seriesCardLabel(series)}
+                  </Text>
+                  <Text className="text-muted-foreground text-sm">
+                    {suggestionState === "following"
+                      ? "Following"
+                      : suggestionState === "paused"
+                        ? "Suggestions paused"
+                        : suggestionState === "hidden"
+                          ? "Suggestions hidden"
+                          : "Series suggestions"}
+                  </Text>
+                </View>
+                <Menu
+                  actions={[
+                    ...(suggestionState === "following"
+                      ? [
+                          {
+                            id: "unfollow",
+                            title: "Unfollow",
+                            onPress: () => saveSuggestion(undefined),
+                          },
+                        ]
+                      : [
+                          {
+                            id: "follow",
+                            title: "Follow series",
+                            onPress: () => saveSuggestion("following"),
+                          },
+                        ]),
+                    ...(suggestionState === "paused" ||
+                    suggestionState === "hidden"
+                      ? [
+                          {
+                            id: "restore",
+                            title: "Restore suggestions",
+                            onPress: () => saveSuggestion("restore"),
+                          },
+                        ]
+                      : [
+                          {
+                            id: "pause",
+                            title: "Pause series suggestions",
+                            onPress: () => saveSuggestion("paused"),
+                          },
+                        ]),
+                    ...(suggestionState === "hidden"
+                      ? []
+                      : [
+                          {
+                            id: "hide",
+                            title: "Stop suggesting this series",
+                            onPress: () => saveSuggestion("hidden"),
+                          },
+                        ]),
+                  ]}
+                >
+                  <Button
+                    variant="outline"
+                    size="flex"
+                    className="min-h-11 gap-2 px-3"
+                    accessibilityLabel={`Suggestion controls for ${title}`}
+                  >
+                    <Icon as={Ellipsis} size={18} />
+                    <Text>Suggestions</Text>
+                  </Button>
+                </Menu>
+              </View>
             )}
             {catalog && (
               <>
@@ -215,6 +335,25 @@ export default function SeriesScreen() {
                 featured
               />
             )}
+            {knownGap && (
+              <View className="bg-card border-border items-start gap-2 rounded-lg border p-3">
+                <Text className="font-semibold">Next: Book {nextMissing}</Text>
+                <Text className="text-muted-foreground text-sm">
+                  This volume isn’t in your library.
+                </Text>
+                {gapHref && (
+                  <Link href={gapHref} asChild>
+                    <Button variant="outline" className="min-h-11">
+                      <Text>
+                        {gapRequest
+                          ? "View request"
+                          : `Find book ${nextMissing}`}
+                      </Text>
+                    </Button>
+                  </Link>
+                )}
+              </View>
+            )}
             {isFetching && !catalog && !currentData && (
               <View className="flex-row items-center gap-2">
                 <ActivityIndicator size="small" />
@@ -228,7 +367,7 @@ export default function SeriesScreen() {
                 <Text className="text-muted-foreground text-sm">
                   The catalog doesn’t list this series.
                 </Text>
-                {series && (
+                {series && !knownGap && !next && (
                   <SeriesRequestActions seriesUuid={uuid} series={series} />
                 )}
               </>

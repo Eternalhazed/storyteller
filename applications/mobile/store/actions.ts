@@ -2,6 +2,7 @@ import { createAction } from "@reduxjs/toolkit"
 
 import type { ReaderAccount } from "@/database/accounts"
 import {
+  type PlaybackClipSource,
   type ReadiumClip,
   type ReadiumLocator,
 } from "@/modules/readium/src/Readium.types"
@@ -27,29 +28,8 @@ export const bookDoubleTapped = createAction(
   }),
 )
 
-export const bookDetailPressed = createAction(
-  "bookDetailPressed",
-  (payload: {
-    bookUuid: UUID
-    format: "audiobook" | "ebook" | "readaloud"
-  }) => ({
-    payload,
-  }),
-)
-
 export const bookLocatorChanged = createAction(
   "bookLocatorChanged",
-  (payload: {
-    bookUuid: UUID
-    locator: ReadiumLocator
-    timestamp: number
-  }) => ({
-    payload,
-  }),
-)
-
-export const miniPlayerSliderChapterPositionChanged = createAction(
-  "miniPlayerSliderChapterPositionChanged",
   (payload: {
     bookUuid: UUID
     locator: ReadiumLocator
@@ -84,20 +64,6 @@ export const passageSurfaceEntered = createAction<{
 
 export const playerPositionUpdated = createAction("playerPositionUpdated")
 
-export const playerPositionSeeked = createAction(
-  "playerPositionSeeked",
-  (payload: { progress: number }) => ({
-    payload,
-  }),
-)
-
-export const playerTotalPositionSeeked = createAction(
-  "playerTotalPositionSeeked",
-  (payload: { progress: number }) => ({
-    payload,
-  }),
-)
-
 export const playerTrackChanged = createAction(
   "playerTrackChanged",
   (payload: { relativeUri: string; position?: number }) => ({
@@ -107,14 +73,12 @@ export const playerTrackChanged = createAction(
 
 export const playerClipChanged = createAction(
   "playerClipChanged",
-  (payload: { clip: ReadiumClip }) => ({
-    payload,
-  }),
+  (payload: {
+    clip: ReadiumClip
+    source: PlaybackClipSource
+    readerUsername: string
+  }) => ({ payload }),
 )
-
-export const nextTrackPressed = createAction("nextTrackPressed")
-
-export const prevTrackPressed = createAction("prevTrackPressed")
 
 export const nextFragmentPressed = createAction("nextFragmentPressed")
 
