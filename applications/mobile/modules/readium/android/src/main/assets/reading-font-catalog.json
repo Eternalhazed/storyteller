@@ -1,0 +1,348 @@
+[
+  {
+    "name": "Literata",
+    "fallback": "serif",
+    "license": "reading-fonts/literata/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/literata/Literata-Variable.ttf",
+        "italic": false,
+        "minWeight": 200,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/literata/Literata-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 200,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "Source Serif 4",
+    "fallback": "serif",
+    "license": "reading-fonts/sourceserif4/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/sourceserif4/SourceSerif4-Variable.ttf",
+        "italic": false,
+        "minWeight": 200,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/sourceserif4/SourceSerif4-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 200,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "Charis",
+    "fallback": "serif",
+    "license": "reading-fonts/charis/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/charis/Charis-Regular.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "reading-fonts/charis/Charis-Italic.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "reading-fonts/charis/Charis-Bold.ttf",
+        "italic": false,
+        "minWeight": 700,
+        "maxWeight": 700
+      },
+      {
+        "asset": "reading-fonts/charis/Charis-BoldItalic.ttf",
+        "italic": true,
+        "minWeight": 700,
+        "maxWeight": 700
+      }
+    ]
+  },
+  {
+    "name": "Alegreya",
+    "fallback": "serif",
+    "license": "reading-fonts/alegreya/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/alegreya/Alegreya-Variable.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/alegreya/Alegreya-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "Lora",
+    "fallback": "serif",
+    "license": "reading-fonts/lora/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/lora/Lora-Variable.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 700
+      },
+      {
+        "asset": "reading-fonts/lora/Lora-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 700
+      }
+    ]
+  },
+  {
+    "name": "Newsreader",
+    "fallback": "serif",
+    "license": "reading-fonts/newsreader/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/newsreader/Newsreader-Variable.ttf",
+        "italic": false,
+        "minWeight": 200,
+        "maxWeight": 800
+      },
+      {
+        "asset": "reading-fonts/newsreader/Newsreader-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 200,
+        "maxWeight": 800
+      }
+    ]
+  },
+  {
+    "name": "Crimson Pro",
+    "fallback": "serif",
+    "license": "reading-fonts/crimsonpro/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/crimsonpro/CrimsonPro-Variable.ttf",
+        "italic": false,
+        "minWeight": 200,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/crimsonpro/CrimsonPro-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 200,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "EB Garamond",
+    "fallback": "serif",
+    "license": "reading-fonts/ebgaramond/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/ebgaramond/EBGaramond-Variable.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 800
+      },
+      {
+        "asset": "reading-fonts/ebgaramond/EBGaramond-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 800
+      }
+    ]
+  },
+  {
+    "name": "Vollkorn",
+    "fallback": "serif",
+    "license": "reading-fonts/vollkorn/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/vollkorn/Vollkorn-Variable.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/vollkorn/Vollkorn-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "Gentium Plus",
+    "fallback": "serif",
+    "license": "reading-fonts/gentiumplus/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/gentiumplus/GentiumPlus-Regular.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "reading-fonts/gentiumplus/GentiumPlus-Italic.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "reading-fonts/gentiumplus/GentiumPlus-Bold.ttf",
+        "italic": false,
+        "minWeight": 700,
+        "maxWeight": 700
+      },
+      {
+        "asset": "reading-fonts/gentiumplus/GentiumPlus-BoldItalic.ttf",
+        "italic": true,
+        "minWeight": 700,
+        "maxWeight": 700
+      }
+    ]
+  },
+  {
+    "name": "Noto Serif",
+    "fallback": "serif",
+    "license": "reading-fonts/notoserif/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/notoserif/NotoSerif-Variable.ttf",
+        "italic": false,
+        "minWeight": 100,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/notoserif/NotoSerif-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 100,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "Atkinson Hyperlegible Next",
+    "fallback": "sans-serif",
+    "license": "reading-fonts/atkinsonhyperlegiblenext/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext-Variable.ttf",
+        "italic": false,
+        "minWeight": 200,
+        "maxWeight": 800
+      },
+      {
+        "asset": "reading-fonts/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 200,
+        "maxWeight": 800
+      }
+    ]
+  },
+  {
+    "name": "Andika",
+    "fallback": "sans-serif",
+    "license": "reading-fonts/andika/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/andika/Andika-Regular.ttf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "reading-fonts/andika/Andika-Italic.ttf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "reading-fonts/andika/Andika-Bold.ttf",
+        "italic": false,
+        "minWeight": 700,
+        "maxWeight": 700
+      },
+      {
+        "asset": "reading-fonts/andika/Andika-BoldItalic.ttf",
+        "italic": true,
+        "minWeight": 700,
+        "maxWeight": 700
+      }
+    ]
+  },
+  {
+    "name": "Lexend",
+    "fallback": "sans-serif",
+    "license": "reading-fonts/lexend/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/lexend/Lexend-Variable.ttf",
+        "italic": false,
+        "minWeight": 100,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "Public Sans",
+    "fallback": "sans-serif",
+    "license": "reading-fonts/publicsans/OFL.txt",
+    "faces": [
+      {
+        "asset": "reading-fonts/publicsans/PublicSans-Variable.ttf",
+        "italic": false,
+        "minWeight": 100,
+        "maxWeight": 900
+      },
+      {
+        "asset": "reading-fonts/publicsans/PublicSans-Italic-Variable.ttf",
+        "italic": true,
+        "minWeight": 100,
+        "maxWeight": 900
+      }
+    ]
+  },
+  {
+    "name": "OpenDyslexic",
+    "fallback": "sans-serif",
+    "license": "reading-fonts/opendyslexic/OFL.txt",
+    "faces": [
+      {
+        "asset": "fonts/OpenDyslexic-Regular.otf",
+        "italic": false,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "fonts/OpenDyslexic-Italic.otf",
+        "italic": true,
+        "minWeight": 400,
+        "maxWeight": 400
+      },
+      {
+        "asset": "fonts/OpenDyslexic-Bold.otf",
+        "italic": false,
+        "minWeight": 700,
+        "maxWeight": 700
+      },
+      {
+        "asset": "fonts/OpenDyslexic-Bold-Italic.otf",
+        "italic": true,
+        "minWeight": 700,
+        "maxWeight": 700
+      }
+    ]
+  }
+]

@@ -161,6 +161,11 @@ jobs:
           fi
           echo "APK_PATH=$apk" >> "$GITHUB_ENV"
 
+      - name: Verify bundled reading fonts
+        run:
+          python3 applications/mobile/scripts/verify-android-reading-fonts.py
+          "$APK_PATH"
+
       - name: Attach the APK to the run
         if: github.ref_type != 'tag' && !inputs.publish
         uses: actions/upload-artifact@v7

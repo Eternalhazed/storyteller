@@ -17,14 +17,13 @@ import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.EpubPreferences
 import org.readium.r2.navigator.epub.css.FontStyle
-import org.readium.r2.navigator.epub.css.FontWeight
-import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.preferences.FontFamily
 import org.readium.r2.navigator.util.BaseActionModeCallback
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.InternalReadiumApi
 import org.readium.r2.shared.extensions.toMap
 import org.readium.r2.shared.publication.Publication
+import org.json.JSONArray
 import kotlin.math.ceil
 
 class SelectionActionModeCallback(private val epubView: EpubView) : BaseActionModeCallback() {
@@ -63,6 +62,13 @@ class EpubFragment(
     var navigator: EpubNavigatorFragment? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The settings picker reads this same catalog. Readium serves only its listed font assets,
+        // and WebView loads a face on demand instead of injecting every font into every chapter.
+        val fonts = JSONArray(
+            requireContext().assets.open("reading-font-catalog.json").bufferedReader()
+                .use { it.readText() }
+        )
+        val fontAssets = mutableListOf<String>()
         childFragmentManager.fragmentFactory = EpubNavigatorFactory(
             publication,
             EpubNavigatorFactory.Configuration(
@@ -75,17 +81,31 @@ class EpubFragment(
             listener = listener,
             paginationListener = listener,
             configuration = EpubNavigatorFragment.Configuration {
-                servedAssets = listOf("fonts/Literata_500Medium.ttf")
                 shouldApplyInsetsPadding = false
                 disablePageTurnsWhileScrolling = true
 
-                addFontFamilyDeclaration(FontFamily("Literata")) {
-                    addFontFace {
-                        addSource("fonts/Literata_500Medium.ttf")
-                        setFontStyle(FontStyle.NORMAL)
-                        setFontWeight(FontWeight.NORMAL)
+                for (index in 0 until fonts.length()) {
+                    val family = fonts.getJSONObject(index)
+                    val faces = family.getJSONArray("faces")
+                    addFontFamilyDeclaration(
+                        FontFamily(family.getString("name")),
+                        alternates = listOf(FontFamily(family.getString("fallback")))
+                    ) {
+                        for (faceIndex in 0 until faces.length()) {
+                            val face = faces.getJSONObject(faceIndex)
+                            val asset = face.getString("asset")
+                            fontAssets.add(asset)
+                            addFontFace {
+                                addSource(asset)
+                                setFontStyle(
+                                    if (face.getBoolean("italic")) FontStyle.ITALIC else FontStyle.NORMAL
+                                )
+                                setFontWeight(face.getInt("minWeight")..face.getInt("maxWeight"))
+                            }
+                        }
                     }
                 }
+                servedAssets = fontAssets
 
                 // Custom fonts are imported at runtime, so they live outside the app's assets,
                 // which is the only place Readium can serve an `addSource` path from on Android.

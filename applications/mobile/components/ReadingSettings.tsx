@@ -2,8 +2,15 @@ import { skipToken } from "@reduxjs/toolkit/query"
 import deepmerge from "deepmerge"
 import { dequal } from "dequal"
 import { Link } from "expo-router"
-import { useMemo } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { useMemo, useState } from "react"
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native"
 
 import { Switch } from "@/components/ui/switch"
 import {
@@ -19,12 +26,14 @@ import {
   useUpdateBookPreferenceMutation,
   useUpdateGlobalPreferenceMutation,
 } from "@/store/localApi"
+import catalog from "@/modules/readium/android/src/main/assets/reading-font-catalog.json"
 import { type UUID } from "@/uuid"
 
 import { ColorPickerDialog } from "./ColorPickerDialog"
 import { LoadingView } from "./LoadingView"
 import { ButtonGroup, ButtonGroupButton } from "./ui/ButtonGroup"
 import { Button } from "./ui/button"
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog"
 import { Select, SelectItem, SelectTrigger, SelectValue } from "./ui/select"
 import { Slider } from "./ui/slider"
 import { Text } from "./ui/text"
@@ -531,17 +540,11 @@ export function ReadingSettings({ bookUuid }: Props) {
         <Text maxFontSizeMultiplier={1.25} className="text-lg">
           Font family
         </Text>
-        <Select
-          value={{
-            value: preferences.typography.fontFamily,
-            label: preferences.typography.fontFamily,
-          }}
-          onValueChange={(option) => {
-            if (!option) return
-            const update = {
-              ...preferences.typography,
-              fontFamily: option.value,
-            }
+        <ReaderFontPicker
+          selected={preferences.typography.fontFamily}
+          customFonts={preferences.customFonts.map(({ name }) => name)}
+          onSelect={(fontFamily) => {
+            const update = { ...preferences.typography, fontFamily }
             if (bookUuid) {
               updateBookPreference({
                 bookUuid,
@@ -552,25 +555,7 @@ export function ReadingSettings({ bookUuid }: Props) {
               updateGlobalPreference({ name: "typography", value: update })
             }
           }}
-        >
-          <SelectTrigger
-            accessibilityLabel={`Font family, ${preferences.typography.fontFamily}`}
-          >
-            <SelectValue
-              placeholder=""
-              style={{
-                fontFamily: getFontPreviewFamily(
-                  preferences.typography.fontFamily,
-                ),
-              }}
-            />
-          </SelectTrigger>
-          <SelectItem label="Literata" value="Literata" />
-          <SelectItem label="OpenDyslexic" value="OpenDyslexic" />
-          {preferences.customFonts.map(({ name }) => (
-            <SelectItem key={name} label={name} value={name} />
-          ))}
-        </Select>
+        />
       </View>
       <Link href="custom-fonts" asChild>
         <Button
@@ -584,6 +569,91 @@ export function ReadingSettings({ bookUuid }: Props) {
         </Button>
       </Link>
     </View>
+  )
+}
+
+const androidFontNames = catalog.map(({ name }) => name)
+const legacyFontNames = ["Literata", "OpenDyslexic"]
+
+function ReaderFontPicker({
+  selected,
+  customFonts,
+  onSelect,
+}: {
+  selected: string
+  customFonts: string[]
+  onSelect: (fontFamily: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const { height } = useWindowDimensions()
+  const android = Platform.OS === "android"
+  const choices = [
+    ...new Set([
+      ...(android ? androidFontNames : legacyFontNames),
+      ...customFonts,
+    ]),
+  ]
+  const accessibilityLabel = `Font family, ${selected}`
+  const previewFamily =
+    android &&
+    androidFontNames.includes(selected) &&
+    !legacyFontNames.includes(selected)
+      ? undefined
+      : getFontPreviewFamily(selected)
+
+  if (!android) {
+    return (
+      <Select
+        value={{ value: selected, label: selected }}
+        onValueChange={(option) => {
+          if (option) onSelect(option.value)
+        }}
+      >
+        <SelectTrigger accessibilityLabel={accessibilityLabel}>
+          <SelectValue placeholder="" style={{ fontFamily: previewFamily }} />
+        </SelectTrigger>
+        {choices.map((name) => (
+          <SelectItem key={name} label={name} value={name} />
+        ))}
+      </Select>
+    )
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          accessibilityLabel={accessibilityLabel}
+          size="flex"
+          variant="outline"
+        >
+          <Text style={{ fontFamily: previewFamily }}>{selected}</Text>
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Reading font</DialogTitle>
+        <ScrollView style={{ maxHeight: height * 0.6 }}>
+          {choices.map((name) => (
+            <Pressable
+              key={name}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: name === selected }}
+              className={cn(
+                "min-h-11 flex-row items-center justify-between rounded px-3 py-2",
+                name === selected ? "bg-accent" : "active:bg-accent",
+              )}
+              onPress={() => {
+                onSelect(name)
+                setOpen(false)
+              }}
+            >
+              <Text>{name}</Text>
+              {name === selected && <Text className="text-primary">✓</Text>}
+            </Pressable>
+          ))}
+        </ScrollView>
+      </DialogContent>
+    </Dialog>
   )
 }
 
