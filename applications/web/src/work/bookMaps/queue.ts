@@ -1,0 +1,175 @@
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises"
+import { join } from "node:path"
+import { cwd } from "node:process"
+
+import Piscina from "piscina"
+
+import { BOOK_MAPS_DIR, isMissing, mapStorage } from "@/assets/bookMaps"
+import { getBook } from "@/database/books"
+import { db } from "@/database/connection"
+import { DECIDER_MODELS, getDeciderKey } from "@/decider/client"
+import { env } from "@/env"
+import { logger } from "@/logging"
+import {
+  BOOK_MAP_GENERATOR_VERSION,
+  BookMapsSchemaV2,
+} from "@/schemas/v2/bookMaps"
+import type { UUID } from "@/uuid"
+
+import type { BookMapTask } from "./generate"
+
+declare global {
+  var bookMapPool: Piscina | undefined
+  var bookMapTail: Promise<void> | undefined
+  var bookMapSweep: boolean | undefined
+}
+
+async function readOptional(path: string) {
+  try {
+    return await readFile(path, "utf8")
+  } catch (err) {
+    if (isMissing(err)) return null
+    throw err
+  }
+}
+
+async function current(directory: string, useDecider: boolean) {
+  const data = await readOptional(join(directory, "maps.json"))
+  if (!data) return false
+  try {
+    const generator = BookMapsSchemaV2.safeParse(JSON.parse(data)).data
+      ?.generator
+    return (
+      generator?.version === BOOK_MAP_GENERATOR_VERSION &&
+      (!useDecider ||
+        DECIDER_MODELS.some((model) => generator.decider === model))
+    )
+  } catch (err) {
+    if (err instanceof SyntaxError) return false
+    throw err
+  }
+}
+
+async function generate(uuid: UUID, valid: () => boolean) {
+  const destination = join(BOOK_MAPS_DIR, uuid)
+  const key = await getDeciderKey()
+  if (!valid() || (await current(destination, !!key))) return
+  const book = await getBook(uuid)
+  const epubPath =
+    book?.ebook?.filepath && !book.ebook.missing
+      ? book.ebook.filepath
+      : !book?.readaloud?.missing && book?.readaloud?.filepath
+  if (!epubPath || !valid()) return
+  const pool = (globalThis.bookMapPool ??= new Piscina({
+    filename: join(cwd(), "work-dist", env.STORYTELLER_WORKER),
+    minThreads: 0,
+    maxThreads: 1,
+    idleTimeout: 30_000,
+    ...(env.NODE_ENV === "development" && {
+      env: {
+        ...process.env,
+        NODE_OPTIONS:
+          "--conditions=@storyteller-node --disable-warning=ExperimentalWarning --experimental-transform-types",
+      },
+    }),
+  }))
+  await mkdir(BOOK_MAPS_DIR, { recursive: true })
+  const directory = await mkdtemp(`${destination}.tmp-`)
+  const previous = `${directory}.previous`
+  try {
+    await pool.run({ epubPath, directory, key } satisfies BookMapTask, {
+      name: "generateBookMaps",
+    })
+    await mapStorage.lock.lock()
+    try {
+      if (!valid()) return
+      let replacing = false
+      try {
+        await rename(destination, previous)
+        replacing = true
+      } catch (err) {
+        if (!isMissing(err)) throw err
+      }
+      try {
+        await rename(directory, destination)
+      } catch (err) {
+        if (replacing) await rename(previous, destination)
+        throw err
+      }
+      if (replacing) await rm(previous, { recursive: true, force: true })
+    } finally {
+      mapStorage.lock.unlock()
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+/** One book at a time; imports never wait for a worker or an earlier book. */
+export function enqueueBookMaps(uuid: UUID): Promise<void> {
+  const pending = mapStorage.pending.get(uuid)
+  if (pending) return pending
+  const valid = (): boolean => mapStorage.pending.get(uuid) === task
+  const task: Promise<void> = (globalThis.bookMapTail ?? Promise.resolve())
+    .then(() => generate(uuid, valid))
+    .catch((err: unknown) => {
+      logger.warn({ msg: "Could not generate book maps", uuid, err })
+    })
+    .finally(() => {
+      if (valid()) mapStorage.pending.delete(uuid)
+    })
+  mapStorage.pending.set(uuid, task)
+  globalThis.bookMapTail = task
+  return task
+}
+
+export async function backfillBookMaps(sweep = false) {
+  if (globalThis.bookMapSweep) return
+  globalThis.bookMapSweep = true
+  const marker = join(BOOK_MAPS_DIR, "backfill-version")
+  try {
+    const useDecider = !!(await getDeciderKey())
+    const stamp = useDecider
+      ? `${BOOK_MAP_GENERATOR_VERSION}:${DECIDER_MODELS[0]}`
+      : String(BOOK_MAP_GENERATOR_VERSION)
+    if (!sweep && (await readOptional(marker))?.trim() === stamp) return
+    const books = await db
+      .selectFrom("ebook")
+      .select("bookUuid")
+      .where("missing", "=", false)
+      .union(
+        db
+          .selectFrom("readaloud")
+          .select("bookUuid")
+          .where("missing", "=", false)
+          .where("filepath", "is not", null),
+      )
+      .execute()
+    // The queue isn't persistent. Mark only after the pass finishes so an
+    // interrupted startup resumes, and allow fresh imports between books.
+    let complete = true
+    for (const { bookUuid } of books) {
+      const directory = join(BOOK_MAPS_DIR, bookUuid)
+      if (await current(directory, useDecider)) continue
+      await enqueueBookMaps(bookUuid)
+      if (!(await current(directory, useDecider))) complete = false
+    }
+    if (!complete) {
+      await rm(marker, { force: true })
+      return
+    }
+    await mkdir(BOOK_MAPS_DIR, { recursive: true })
+    await writeFile(marker, `${stamp}\n`)
+  } catch (err) {
+    logger.warn({ msg: "Could not backfill book maps", err })
+  } finally {
+    globalThis.bookMapSweep = false
+  }
+}

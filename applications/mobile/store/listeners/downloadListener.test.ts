@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => ({
   manifest: vi.fn(),
   clips: vi.fn(),
   repair: vi.fn(),
+  refreshMaps: vi.fn(),
 }))
 
 vi.mock("@sentry/react-native", () => ({ captureException: vi.fn() }))
@@ -140,6 +141,9 @@ vi.mock("@/store/localApi", () => ({
       deleteBook: { matchFulfilled: () => false, matchRejected: () => false },
       getGlobalPreferences: { matchFulfilled: () => false },
       refreshBookXray: { initiate: () => ({ type: "refresh" }) },
+      refreshBookMaps: {
+        initiate: (args: unknown) => () => fixture.refreshMaps(args),
+      },
     },
     util: {
       updateQueryData: () => ({ type: "update" }),
@@ -190,7 +194,11 @@ test("HTTP and extraction failure discard only their partial format before a cle
     progress: 0,
   })
 
+  expect(fixture.refreshMaps).not.toHaveBeenCalled()
   await run("DOWNLOADED")
+  expect(fixture.refreshMaps).toHaveBeenCalledWith({
+    bookUuid: fixture.bookUuid,
+  })
   expect(fixture.parse).toHaveBeenCalledWith(
     fixture.editionUuid,
     "file:///ebook/",

@@ -28,6 +28,7 @@ import {
   getLocalBookCoverUrl,
   getLocalBookExtractedUrl,
   getLocalBookXrayDirectoryUrl,
+  getLocalServerMapsDirectoryUrl,
 } from "./files"
 
 export function persistServerCatalog(
@@ -103,8 +104,12 @@ function moveLegacyFiles(oldUuid: UUID, newUuid: UUID) {
   ]) {
     if (file.exists) file.delete()
   }
-  const xray = new Directory(getLocalBookXrayDirectoryUrl(oldUuid))
-  if (xray.exists) xray.delete()
+  for (const directory of [
+    new Directory(getLocalBookXrayDirectoryUrl(oldUuid)),
+    new Directory(getLocalServerMapsDirectoryUrl(oldUuid)),
+  ]) {
+    if (directory.exists) directory.delete()
+  }
   for (const format of ["readaloud", "audiobook", "ebook"] as const) {
     const archive = format === "audiobook" ? Directory : File
     move(

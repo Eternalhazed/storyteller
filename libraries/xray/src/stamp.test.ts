@@ -119,13 +119,13 @@ describe("stampEntities", () => {
   })
 })
 
-describe("buildIndex", () => {
+describe("buildIndex", async () => {
   const sentences = new Map([
     [2, "Strider sat in the corner."],
     [13, "Gandalf had written of one called Aragorn."],
     [16, "“I am Aragorn,” said Strider."],
   ])
-  const index = buildIndex(
+  const index = await buildIndex(
     [
       draft(0, "Strider", [
         ["Strider", 2],
@@ -159,10 +159,10 @@ describe("buildIndex", () => {
     assert.deepStrictEqual(viewXray(xray, 19)[0]?.mentions, [2, 13, 16])
   })
 
-  it("stamps merged names without revealing a later name early", () => {
+  it("stamps merged names without revealing a later name early", async () => {
     const merged = {
       ...xray,
-      ...buildIndex(
+      ...(await buildIndex(
         [
           draft(0, "Macro", [["Macro", 0]]),
           draft(1, "Centurion Macro", [["Centurion Macro", 13]]),
@@ -174,7 +174,7 @@ describe("buildIndex", () => {
           [5, "Cato waited beside him."],
           [13, "Centurion Macro saluted."],
         ]),
-      ),
+      )),
     }
     assert.deepStrictEqual(
       merged.entities.map((entity) => entity.id),
@@ -197,16 +197,18 @@ describe("buildIndex", () => {
 })
 
 describe("buildIndex common words", () => {
-  const mentionsOf = (name: string, sentences: string[]) =>
-    buildIndex(
-      [draft(0, name, [[name, 0]])],
-      [{ start: 0, end: sentences.length }],
-      new Map(sentences.entries()),
+  const mentionsOf = async (name: string, sentences: string[]) =>
+    (
+      await buildIndex(
+        [draft(0, name, [[name, 0]])],
+        [{ start: 0, end: sentences.length }],
+        new Map(sentences.entries()),
+      )
     ).entities[0]?.mentions.map(([ordinal]) => ordinal)
 
-  it("skips sentence-start common words but keeps mid-sentence names", () => {
+  it("skips sentence-start common words but keeps mid-sentence names", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Keep", [
+      await mentionsOf("Keep", [
         "Keep it down, he said.",
         "They keep their voices low.",
         "He walked to the Keep.",
@@ -215,9 +217,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("skips utterance-start names when lowercase uses outnumber name uses", () => {
+  it("skips utterance-start names when lowercase uses outnumber name uses", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Keep", [
+      await mentionsOf("Keep", [
         "Keep it down.",
         "They keep watch and keep their voices low.",
         "He walked to the Keep.",
@@ -226,9 +228,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("keeps utterance-start names when name uses outnumber lowercase uses", () => {
+  it("keeps utterance-start names when name uses outnumber lowercase uses", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Hook", [
+      await mentionsOf("Hook", [
         "Hook watched the ship.",
         "He raised his hook.",
         "Wendy saw Hook.",
@@ -239,9 +241,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("keeps lowercase aliases when their matched spelling is capitalised", () => {
+  it("keeps lowercase aliases when their matched spelling is capitalised", async () => {
     assert.deepStrictEqual(
-      mentionsOf("mermaids", [
+      await mentionsOf("mermaids", [
         "The mermaids swam nearby.",
         "Mermaids circled the rock.",
       ]),
@@ -249,9 +251,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("keeps sentence-start names whose lowercase form never appears", () => {
+  it("keeps sentence-start names whose lowercase form never appears", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Wendy", [
+      await mentionsOf("Wendy", [
         "Wendy opened the door.",
         "They keep their voices low.",
       ]),
@@ -259,9 +261,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("skips common words opening quotations and utterances", () => {
+  it("skips common words opening quotations and utterances", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Keep", [
+      await mentionsOf("Keep", [
         "They keep their voices low and keep watch.",
         "He said, “Keep it down.”",
         "She replied: ‘Keep quiet.’",
@@ -275,9 +277,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("uses only whole lowercase words as evidence of common usage", () => {
+  it("uses only whole lowercase words as evidence of common usage", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Keep", [
+      await mentionsOf("Keep", [
         "Keep watch over the gate.",
         "The keepers were silent.",
         "A KEEP stood on the hill.",
@@ -286,9 +288,9 @@ describe("buildIndex common words", () => {
     )
   })
 
-  it("normalizes accented words before checking utterance starts", () => {
+  it("normalizes accented words before checking utterance starts", async () => {
     assert.deepStrictEqual(
-      mentionsOf("Élan", [
+      await mentionsOf("Élan", [
         "They admired his e\u0301lan.",
         "Élan was all he needed.",
         "He called, “E\u0301lan is everything.”",

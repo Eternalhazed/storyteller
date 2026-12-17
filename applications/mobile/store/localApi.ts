@@ -84,6 +84,11 @@ import {
   getShortlists,
 } from "./shortlist"
 import type { RootState } from "./appState"
+import {
+  type BookMap,
+  readLocalBookMaps,
+  refreshLocalBookMaps,
+} from "./persistence/bookMaps"
 import { deleteLocalBookFiles } from "./persistence/files"
 import {
   readLocalBookXray,
@@ -113,6 +118,7 @@ export const localApi = createApi({
     "Series",
     "Tags",
     "Xray",
+    "BookMaps",
     "Shelves",
   ],
   endpoints: (build) => ({
@@ -345,6 +351,22 @@ export const localApi = createApi({
         }
       },
     }),
+    getBookMaps: build.query<BookMap[], { bookUuid: UUID }>({
+      async queryFn({ bookUuid }) {
+        return { data: await readLocalBookMaps(bookUuid) }
+      },
+      keepUnusedDataFor: 0,
+      providesTags: (_, _err, { bookUuid }) => [
+        { type: "BookMaps", id: bookUuid },
+      ],
+    }),
+    refreshBookMaps: build.mutation<boolean, { bookUuid: UUID }>({
+      async queryFn({ bookUuid }) {
+        return { data: await refreshLocalBookMaps(bookUuid) }
+      },
+      invalidatesTags: (changed, _err, { bookUuid }) =>
+        changed ? [{ type: "BookMaps", id: bookUuid }] : [],
+    }),
     getBookOverlayClips: build.query<ReadiumClip[] | null, { bookUuid: UUID }>({
       async queryFn({ bookUuid }) {
         return { data: await getOverlayClipsForBook(bookUuid) }
@@ -406,7 +428,10 @@ export const localApi = createApi({
             await deleteLocalBookFiles(bookUuid, format, removeXray)
             if (removeXray) {
               dispatch(
-                localApi.util.invalidateTags([{ type: "Xray", id: bookUuid }]),
+                localApi.util.invalidateTags([
+                  { type: "Xray", id: bookUuid },
+                  { type: "BookMaps", id: bookUuid },
+                ]),
               )
             }
           },
@@ -491,6 +516,7 @@ export const localApi = createApi({
                 dispatch(
                   localApi.util.invalidateTags([
                     { type: "Xray", id: bookUuid },
+                    { type: "BookMaps", id: bookUuid },
                   ]),
                 )
             }),
@@ -838,6 +864,7 @@ export const {
   useDownloadBookMutation,
   useGetBookBookmarksQuery,
   useGetBookHighlightsQuery,
+  useGetBookMapsQuery,
   useGetBookPositionsQuery,
   useGetBookQuery,
   useGetBookPreferencesQuery,

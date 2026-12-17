@@ -1,3 +1,4 @@
+import { mapStorage, removeBookMaps } from "@/assets/bookMaps"
 import { filepathFolder, pathBelongsTo } from "@/assets/library/paths"
 import { removeXrayFiles } from "@/assets/xray"
 import { type BookWithRelations, getBooks } from "@/database/books"

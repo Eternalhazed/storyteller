@@ -630,10 +630,11 @@ export async function runLibrarian(
             const found = await searchThreads(redditKey, text, where)
             input.spend.searchMicroUsd +=
               found.credits * REDDIT_CREDIT_MICRO_USD
-            return bestThreads(found.posts, query, named, {
+            const ranked = await bestThreads(found.posts, query, named, {
               niche,
               topics,
-            }).filter((post) => !threadsSeen.has(post.id))
+            })
+            return ranked.filter((post) => !threadsSeen.has(post.id))
           }
           let found = await search(searched)
           if (

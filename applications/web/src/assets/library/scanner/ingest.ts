@@ -38,7 +38,7 @@ type IngestedBase = {
 
 export type IngestedEpub = IngestedBase & {
   format: "ebook" | "readaloud"
-  /** A new ebook was attached, rather than an existing filepath being rescanned. */
+  /** A new EPUB was attached, rather than an existing filepath being rescanned. */
   ebookImported?: boolean
   // null when ingest didn't open the file (existing-book branch); scanEbook
   // then calls openEpubStep, which upgrades EPUB 2 if needed.
@@ -278,7 +278,7 @@ export async function ingestCandidate(
         placed.book,
         placed.filepath,
         format,
-        format === "ebook",
+        format !== "audiobook",
       )
     }
 

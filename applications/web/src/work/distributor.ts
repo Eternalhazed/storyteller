@@ -8,6 +8,7 @@ import Piscina from "piscina"
 
 import { type CallModel, XRAY_GENERATOR_VERSION } from "@storyteller/xray"
 
+import { mapStorage } from "@/assets/bookMaps"
 import { filepathFolder, pathBelongsTo } from "@/assets/library/paths"
 import { setEbookImportHandler } from "@/assets/library/scanner/ebook-import"
 import {
@@ -50,6 +51,7 @@ import { ACTIVE_JOB_STATUSES } from "@/jobStatuses"
 import { logger } from "@/logging"
 import type { UUID } from "@/uuid"
 
+import { enqueueBookMaps } from "./bookMaps/queue"
 import type { JobStats } from "./jobStats"
 import { type RunConfig, buildRunConfig } from "./runConfig"
 import { lookUpSeriesForNewBook } from "./seriesLookup"
@@ -295,10 +297,13 @@ export async function backfillXray(): Promise<void> {
   }
 }
 
+mapStorage.enqueue = enqueueBookMaps
+
 // A new book first gets its series (so it lands in the right series, or
 // starts one), then its X-Ray. A cover for any side that came without one is
 // looked up alongside, without holding up the scan.
 setEbookImportHandler(async (bookUuid) => {
+  void enqueueBookMaps(bookUuid)
   await lookUpSeriesForNewBook(bookUuid)
   await maybeEnqueueBookXray(bookUuid)
   void fillCoversForNewBook(bookUuid)

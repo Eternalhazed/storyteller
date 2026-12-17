@@ -19,9 +19,11 @@ export {
   STALE_STATE_MESSAGE,
   UnansweredError,
   generateXray,
+  restampMentions,
 } from "./generate.ts"
 export type {
   CallModel,
+  Disambiguate,
   GenerateOptions,
   GenerateResult,
   GenerationState,

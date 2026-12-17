@@ -402,6 +402,12 @@ async function downloadBook(
         { track: false },
       ),
     )
+    listenerApi.dispatch(
+      localApi.endpoints.refreshBookMaps.initiate(
+        { bookUuid },
+        { track: false },
+      ),
+    )
     if (format === "readaloud") {
       const { dispatch, getState } = listenerApi
       const open = getState().bookshelf.bookOpen

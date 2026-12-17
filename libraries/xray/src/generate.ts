@@ -25,7 +25,7 @@ import {
   flattenBook,
   segmentBook,
 } from "./segments.ts"
-import { stampEntities } from "./stamp.ts"
+import { type StampedEntity, stampEntities } from "./stamp.ts"
 
 export interface ModelRequest {
   system: string
@@ -82,10 +82,19 @@ export interface GenerationState {
   outputTokens: number
 }
 
+/** One common-word alias at a time. Missing or null verdicts use the punctuation rule. */
+export type Disambiguate = (cases: {
+  name: string
+  type: XrayEntity["type"]
+  alias: string
+  sentences: ReadonlyMap<number, string>
+}) => Promise<ReadonlyMap<number, boolean | null>>
+
 export interface GenerateOptions {
   /** The model's name, recorded in the file. */
   model: string
   callModel: CallModel
+  disambiguate?: Disambiguate
   /** Upper bound on the estimated size of one passage. */
   maxSegmentTokens?: number
   /** Stop after this many passages. The file then covers a partial read. */
@@ -160,10 +169,39 @@ export function buildIndex(
   drafts: readonly DraftEntity[],
   segments: readonly SegmentRange[],
   sentences: ReadonlyMap<number, string>,
-): Pick<Xray, "entities" | "sentences"> {
-  const entities: XrayEntity[] = stampEntities(drafts, segments).map(
-    (entity) => ({ ...entity, mentions: [] }),
+  disambiguate?: Disambiguate,
+) {
+  return indexMentions(stampEntities(drafts, segments), sentences, disambiguate)
+}
+
+/** Reuse the stored visibility stamps; never ask the generation model to reread a book. */
+export async function restampMentions(
+  xray: Xray,
+  source: BookSource,
+  disambiguate: Disambiguate,
+): Promise<Xray | null> {
+  if (source.sha256 !== xray.source.sha256) return null
+  const book = flattenBook(source.chapters)
+  if (JSON.stringify(book.chapters) !== JSON.stringify(xray.chapters))
+    return null
+
+  const index = await indexMentions(
+    xray.entities,
+    new Map(book.sentences.entries()),
+    disambiguate,
   )
+  return { ...xray, ...index }
+}
+
+async function indexMentions(
+  stamped: readonly StampedEntity[],
+  sentences: ReadonlyMap<number, string>,
+  disambiguate?: Disambiguate,
+): Promise<Pick<Xray, "entities" | "sentences">> {
+  const entities: XrayEntity[] = stamped.map((entity) => ({
+    ...entity,
+    mentions: [],
+  }))
 
   // The book itself tells us which names are also ordinary words. A name
   // such as "Hook" can have a lowercase use without usually being that word.
@@ -191,30 +229,58 @@ export function buildIndex(
       .filter(([word, count]) => count >= (nameUses.get(word) ?? 0))
       .map(([word]) => word),
   )
+  const groups: {
+    name: string
+    type: XrayEntity["type"]
+    alias: string
+    sentences: Map<number, string>
+    decisions?: ReadonlyMap<number, boolean | null>
+  }[] = []
   const matcher = new AliasMatcher(
     entities.flatMap((entity) =>
       entity.aliases.map((alias, aliasIndex) => {
         const name = normalizeText(alias.text).trim()
-        return [
-          name,
-          {
-            entity,
-            aliasIndex,
-            commonWord:
-              /^\p{Lu}[\p{L}\p{M}\p{N}]*(?:'[\p{L}\p{M}\p{N}]+)*$/u.test(
-                name,
-              ) && commonWords.has(name.toLowerCase()),
-          },
-        ] as const
+        const commonWord =
+          /^\p{Lu}[\p{L}\p{M}\p{N}]*(?:'[\p{L}\p{M}\p{N}]+)*$/u.test(name) &&
+          commonWords.has(name.toLowerCase())
+        const group: (typeof groups)[number] | undefined =
+          commonWord && disambiguate
+            ? {
+                name: entity.names.at(-1)?.text ?? name,
+                type: entity.type,
+                alias: name,
+                sentences: new Map(),
+              }
+            : undefined
+        if (group) groups.push(group)
+        return [name, { entity, aliasIndex, commonWord, group }] as const
       }),
     ),
   )
 
+  const ordered = [...sentences].sort(([a], [b]) => a - b)
+  if (disambiguate && groups.length) {
+    for (const [ordinal, sentence] of ordered) {
+      for (const { value } of matcher.find(sentence)) {
+        value.group?.sentences.set(ordinal, tidySentence(sentence))
+      }
+    }
+    for (const group of groups) {
+      if (group.sentences.size) group.decisions = await disambiguate(group)
+    }
+  }
+
   const cited: Record<string, string> = {}
-  for (const [ordinal, sentence] of [...sentences].sort(([a], [b]) => a - b)) {
+  for (const [ordinal, sentence] of ordered) {
     const text = normalizeText(sentence)
     for (const { value, index } of matcher.find(text)) {
-      if (value.commonWord && atUtteranceStart(text, index)) continue
+      if (
+        value.commonWord &&
+        !(
+          value.group?.decisions?.get(ordinal) ?? !atUtteranceStart(text, index)
+        )
+      )
+        continue
       const { entity, aliasIndex } = value
       const last = entity.mentions.at(-1)
       if (last?.[0] !== ordinal) {
@@ -340,6 +406,12 @@ export async function generateXray(
     await options.onCheckpoint?.(state)
   }
 
+  const index = await buildIndex(
+    state.entities,
+    segments,
+    new Map(book.sentences.entries()),
+    options.disambiguate,
+  )
   options.onProgress?.(state.nextSegment / segments.length)
 
   return {
@@ -352,11 +424,7 @@ export async function generateXray(
         ...segment,
         summary: state.summaries[index] ?? null,
       })),
-      ...buildIndex(
-        state.entities,
-        segments,
-        new Map(book.sentences.entries()),
-      ),
+      ...index,
     },
     skippedSegments: state.skipped.length,
     inputTokens: state.inputTokens,

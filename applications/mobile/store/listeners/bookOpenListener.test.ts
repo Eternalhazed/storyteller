@@ -35,6 +35,7 @@ const storage = vi.hoisted(() => ({
   getBook: vi.fn(),
   updatePosition: vi.fn(),
   removeBookDownloads: vi.fn(),
+  refreshMaps: vi.fn(),
   deleteLocalBookFiles: vi.fn(),
 }))
 const generateTracks = vi.hoisted(() => vi.fn())
@@ -76,6 +77,9 @@ vi.mock("@/store/localApi", () => ({
   localApi: {
     endpoints: {
       refreshBookXray: { initiate: () => ({ type: "refresh" }) },
+      refreshBookMaps: {
+        initiate: (args: unknown) => () => storage.refreshMaps(args),
+      },
       getBook: { initiate: () => () => ({ unwrap: storage.getBook }) },
       getBookPreferences: {
         initiate: () => () => ({
@@ -267,6 +271,7 @@ test("a slow stale publication open cannot overwrite a newer format of the same 
   })
   dispatch(bookshelfSlice.actions.bookOpened({ bookUuid, format: "ebook" }))
   await started.promise
+  expect(storage.refreshMaps).toHaveBeenCalledWith({ bookUuid })
   const latest = dispatch(
     bookshelfSlice.actions.bookOpened({ bookUuid, format: "audiobook" }),
   )

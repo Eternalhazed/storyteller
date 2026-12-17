@@ -96,9 +96,6 @@ object BookService {
         return publications[bookUuid]
     }
 
-    fun publicationDirectory(bookUuid: String): File? =
-        publicationDirectories[bookUuid]?.let { File(URL(it).toURI()).canonicalFile }
-
     // Seeds clips for getClip() without a full openPublication — used by the
     // Android Auto session callback, which can't block on XML parsing. Skips
     // if clips are already present so repeat Auto taps don't re-parse; the

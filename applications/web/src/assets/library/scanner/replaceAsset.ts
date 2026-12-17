@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises"
 
+import { mapStorage, removeBookMaps } from "@/assets/bookMaps"
 import { filepathFolder, pathBelongsTo } from "@/assets/library/paths"
 import {
   getInternalAudioDirectory,
@@ -115,7 +116,13 @@ export async function replaceBookAsset(
 
   assertSourceOutsideAssetDir(book, filepath)
 
-  if (format === "ebook") await removeXrayFiles(book.uuid)
+  if (format === "ebook")
+    await Promise.all([removeXrayFiles(book.uuid), removeBookMaps(book.uuid)])
+  else if (
+    format === "readaloud" &&
+    (!book.ebook?.filepath || book.ebook.missing)
+  )
+    await removeBookMaps(book.uuid)
 
   // when replacing an existing format, wipe what's on disk first
   if (book[format]) {
@@ -138,6 +145,10 @@ export async function replaceBookAsset(
     signal,
   })
 
+  // An explicit replacement at the existing reference path looks like an
+  // ordinary rescan to ingest, so it doesn't emit the import event.
+  if (format !== "audiobook" && book[format]?.filepath === filepath)
+    void mapStorage.enqueue?.(book.uuid)
   return emitBookUpdated(book, userId)
 }
 
@@ -194,7 +205,13 @@ export async function replaceBookAssetFromUpload(
 ): Promise<BookWithRelations | null> {
   const { book, uploadPath, format, metadataFieldOverrides, signal } = opts
 
-  if (format === "ebook") await removeXrayFiles(book.uuid)
+  if (format === "ebook")
+    await Promise.all([removeXrayFiles(book.uuid), removeBookMaps(book.uuid)])
+  else if (
+    format === "readaloud" &&
+    (!book.ebook?.filepath || book.ebook.missing)
+  )
+    await removeBookMaps(book.uuid)
 
   await clearInternalAssetForFormat(book, format)
 

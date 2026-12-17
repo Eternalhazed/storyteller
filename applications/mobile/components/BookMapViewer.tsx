@@ -35,7 +35,6 @@ import Animated, {
 
 import { useAccountPreference } from "@/hooks/useAccountPreference"
 import ReadiumModule, {
-  type BookMap,
   type ScannedMap,
 } from "@/modules/readium/src/ReadiumModule"
 import { useGetBookQuery, useListServersQuery } from "@/store/localApi"
@@ -47,6 +46,7 @@ import {
   type MapEdition,
   type MapPreference,
 } from "@/store/persistence/antiqueMap"
+import { type BookMap } from "@/store/persistence/bookMaps"
 import { type UUID } from "@/uuid"
 
 import {
@@ -207,18 +207,20 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
     const file = antiqueFile(bookUuid, saved.file)
     return file.exists ? file.uri : null
   }, [bookUuid, saved.file, lost])
-  const canCompare = scan && scan.uri !== map.uri
+  const [enhancedFailed, setEnhancedFailed] = useState(false)
+  const enhanced = enhancedFailed ? null : map.enhancedUri
+  const source = enhanced ?? map.uri
   const edition =
     saved.edition === "Antique" && antique
       ? "Antique"
-      : saved.edition === "Enhanced" && canCompare
+      : saved.edition === "Enhanced" && enhanced
         ? "Enhanced"
         : "Original"
   const uri =
     edition === "Antique" && antique
       ? antique
-      : edition === "Enhanced" && scan
-        ? scan.uri
+      : edition === "Enhanced"
+        ? source
         : map.uri
 
   function chooseEdition(next: MapEdition) {
@@ -264,7 +266,6 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
           text: "Create map",
           onPress: () => {
             setCreating(true)
-            const source = scan?.uri ?? map.uri
             void saveAntiqueMap(bookUuid, account, source, map.uri)
               .then((file) =>
                 remember((previous) => ({
@@ -293,7 +294,7 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
     scanning = scanning.then(async () => {
       if (!active) return
       try {
-        const result = await ReadiumModule.scanBookMap(map.uri)
+        const result = await ReadiumModule.scanBookMap(source)
         if (active) setScan(result)
       } catch {
         if (active) setScan(null)
@@ -302,7 +303,7 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
     return () => {
       active = false
     }
-  }, [map.uri, scan])
+  }, [source, scan])
 
   function search(value: string) {
     setQuery(value)
@@ -515,7 +516,8 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
                       )
                     } else if (edition === "Enhanced") {
                       search("")
-                      setScan(null)
+                      setEnhancedFailed(true)
+                      setScan(undefined)
                     } else {
                       setImageFailed(true)
                     }
@@ -579,7 +581,7 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
       )}
       <View className="flex-row items-center justify-center gap-1 pb-1">
         {(["Original", "Enhanced", "Antique"] as const).map((name) =>
-          name === "Enhanced" && !canCompare ? null : (
+          name === "Enhanced" && !enhanced ? null : (
             <Button
               key={name}
               variant={name === edition ? "default" : "outline"}
@@ -587,10 +589,7 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
               accessibilityLabel={`${name} map`}
               accessibilityState={{ selected: edition === name }}
               disabled={
-                !ready ||
-                !fingerprint ||
-                (name === "Antique" &&
-                  (creating || (!antique && scan === undefined)))
+                !ready || !fingerprint || (name === "Antique" && creating)
               }
               onPress={() => chooseEdition(name)}
             >

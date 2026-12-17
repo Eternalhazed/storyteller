@@ -16,6 +16,7 @@ import type {
   ProcessingTaskStatus,
   ProcessingTaskType,
 } from "@/apiModels/models/ProcessingStatus"
+import { mapStorage, mergeBookMaps, removeBookMaps } from "@/assets/bookMaps"
 import { pathBelongsTo } from "@/assets/library/paths"
 import {
   getMetadataFromAudiobook,
@@ -1394,7 +1395,7 @@ export async function deleteBook(
     await db.transaction().execute(callback)
   }
 
-  await removeXrayFiles(bookUuid)
+  await Promise.all([removeXrayFiles(bookUuid), removeBookMaps(bookUuid)])
 
   BookEvents.emit("message", {
     type: "bookDeleted",
@@ -1486,6 +1487,7 @@ export async function updateBook(
   const before =
     update && update.title !== undefined ? await getBook(uuid, userId) : null
   let mergedEbooks: { bookUuid: UUID }[] | undefined
+  let mergedMapSource: UUID | undefined
 
   await db.transaction().execute(async (tr) => {
     if (update && Object.keys(update).length) {
@@ -1856,6 +1858,30 @@ export async function updateBook(
         .where("bookUuid", "in", relations.books)
         .execute()
 
+      mergedMapSource = mergedEbooks[0]?.bookUuid
+      if (!mergedMapSource) {
+        mergedMapSource = (
+          await tr
+            .selectFrom("readaloud")
+            .select("bookUuid")
+            .where("bookUuid", "in", relations.books)
+            .where("missing", "=", false)
+            .where("filepath", "is not", null)
+            .where((eb) =>
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom("ebook")
+                    .select("bookUuid")
+                    .where("bookUuid", "=", uuid)
+                    .where("missing", "=", false),
+                ),
+              ),
+            )
+            .executeTakeFirst()
+        )?.bookUuid
+      }
+
       await tr
         .updateTable("ebook")
         .set({ bookUuid: uuid })
@@ -1938,6 +1964,8 @@ export async function updateBook(
       } else {
         await removeXrayFiles(bookUuid)
       }
+      if (bookUuid === mergedMapSource) await mergeBookMaps(bookUuid, uuid)
+      else await removeBookMaps(bookUuid)
     }
   }
 
@@ -1950,6 +1978,8 @@ export async function updateBook(
     const { renameBookAssets } = await import("@/assets/fs")
     book = await renameBookAssets(before, book)
   }
+
+  if (mergedMapSource) void mapStorage.enqueue?.(uuid)
 
   BookEvents.emit("message", {
     type: "bookUpdated",

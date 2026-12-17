@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { describe, it } from "vitest"
+import { describe, it, vi } from "vitest"
 
 import {
   type BookSource,
@@ -38,6 +38,7 @@ import {
   getJobs,
   updateJob,
 } from "@/database/jobs"
+import { decide, getDeciderKey } from "@/decider/client"
 import { XRAY_DIR } from "@/directories"
 import { JobEvents } from "@/jobEvents"
 import { encryptSecret } from "@/secrets"
@@ -51,7 +52,12 @@ import {
   reorderJobs,
   resumeJob,
 } from "@/work/distributor"
-import { type XraySourceReader, runXrayJob } from "@/work/xray"
+import { type XraySourceReader, restampXray, runXrayJob } from "@/work/xray"
+
+vi.mock("@/decider/client", () => ({
+  decide: vi.fn(),
+  getDeciderKey: vi.fn().mockResolvedValue(null),
+}))
 
 const source: BookSource = {
   sha256: "test-source-fingerprint",
@@ -520,6 +526,95 @@ describe("independent X-Ray queue lane", { timeout: 30_000 }, () => {
         .where("bookUuid", "=", fixture.bookUuid)
         .execute()
       globalThis.xrayJobControllers.delete(reservation)
+    }
+  })
+
+  it("refreshes stored mentions once without generation, retrying incomplete passes", async () => {
+    await using fixture = await setupBook({ secondBook: true })
+    const marker = join(XRAY_DIR, "restamp-version")
+    const path = getXrayFilepath(fixture.bookUuid)
+    const text = [
+      ...Array.from({ length: 1201 }, (_, i) => `Hook laughed ${i}.`),
+      "They baited the hook.",
+      "He read How to Hook a Fish.",
+    ]
+    const chapter = {
+      id: "one",
+      href: "one.xhtml",
+      sentences: text.map((sentence) => ({ text: sentence, endsBlock: true })),
+    }
+    const readSource = vi
+      .fn<XraySourceReader>()
+      .mockResolvedValue({ sha256: "test", chapters: [chapter] })
+    const original = JSON.stringify({
+      schemaVersion: 1,
+      generator: { version: XRAY_GENERATOR_VERSION, model: "test" },
+      source: { sha256: "test" },
+      chapters: [
+        {
+          id: chapter.id,
+          href: chapter.href,
+          start: 0,
+          lengths: text.map((s) => s.replace(/\s/g, "").length),
+        },
+      ],
+      segments: [{ start: 0, end: text.length, summary: "Private summary" }],
+      entities: [
+        {
+          id: 0,
+          type: "character",
+          names: [{ text: "Captain Hook", at: 10 }],
+          aliases: [{ text: "Hook", at: 0 }],
+          descriptions: [{ text: "Private description", at: 10 }],
+          facts: [],
+          mentions: [[1202, 0]],
+        },
+      ],
+      sentences: { 1202: text[1202] },
+    })
+    await rm(marker, { force: true })
+    try {
+      await writeFile(path, original)
+      await restampXray(readSource)
+      assert.equal(readSource.mock.calls.length, 0)
+      vi.mocked(getDeciderKey).mockResolvedValue("test")
+      vi.mocked(decide).mockResolvedValueOnce(null)
+      await restampXray(readSource)
+      assert.equal(await readFile(path, "utf8"), original)
+      await assert.rejects(stat(marker), { code: "ENOENT" })
+
+      vi.mocked(decide)
+        .mockReset()
+        .mockImplementation((_key, _state, questions) =>
+          Promise.resolve({
+            model: "test",
+            answers: Object.fromEntries(
+              Object.keys(questions).map((key) => [
+                key,
+                { type: "noul", noul: 0.5 },
+              ]),
+            ),
+          }),
+        )
+      await restampXray(readSource)
+      const updated = xraySchema.parse(JSON.parse(await readFile(path, "utf8")))
+      assert.equal(updated.sentences[0], text[0])
+      assert.equal(updated.sentences[1199], text[1199])
+      assert.equal(updated.sentences[1200], undefined)
+      assert.equal(updated.sentences[1202], text[1202])
+      assert.equal(updated.entities[0]?.names[0]?.at, 10)
+      assert.equal(updated.segments[0]?.summary, "Private summary")
+      assert.equal(vi.mocked(decide).mock.calls.length, 30)
+      const state = String(vi.mocked(decide).mock.calls[0]?.[1])
+      assert.match(state, /^Captain Hook \(character\)\n1\. Hook laughed 0\./)
+      assert.doesNotMatch(state, /Private/)
+      await restampXray(readSource)
+      assert.equal(readSource.mock.calls.length, 2)
+      assert.equal((await getJobs()).length, 0)
+    } finally {
+      vi.mocked(getDeciderKey).mockResolvedValue(null)
+      vi.mocked(decide).mockReset()
+      await rm(marker, { force: true })
     }
   })
 

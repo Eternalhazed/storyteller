@@ -31,11 +31,16 @@ import {
   setItemMatch,
   upsertManualItem,
 } from "@/database/readingHistory"
+import { decide, getDeciderKey } from "@/decider/client"
 import { resumeHistoryImports, runHistoryImport } from "@/history/importer"
 import { type ImportJobView, type ParsedHistoryItem } from "@/history/types"
 import { historyChanged } from "@/recommendations/triggers"
 import { type UUID } from "@/uuid"
 
+vi.mock("@/decider/client", () => ({
+  decide: vi.fn(),
+  getDeciderKey: vi.fn(),
+}))
 vi.mock("@/recommendations/triggers", () => ({
   historyChanged: vi.fn(() => Promise.resolve()),
 }))
@@ -50,6 +55,7 @@ const resolve = vi.fn<Catalog["resolve"]>()
 const search = vi.fn<Catalog["search"]>()
 const getWorks = vi.fn<Catalog["getWorks"]>()
 const findByIsbn = vi.fn<Catalog["findByIsbn"]>()
+const worksByAuthor = vi.fn<Catalog["worksByAuthor"]>()
 let ctx: TestDbContext
 let readerA: UUID
 let readerB: UUID
@@ -196,13 +202,16 @@ beforeEach(async () => {
   search.mockReset().mockResolvedValue([])
   getWorks.mockReset().mockResolvedValue(new Map())
   findByIsbn.mockReset().mockResolvedValue(new Map())
+  worksByAuthor.mockReset().mockResolvedValue([])
+  vi.mocked(getDeciderKey).mockReset().mockResolvedValue(null)
+  vi.mocked(decide).mockReset()
   setCatalogForTests({
     resolve,
     search,
     getWorks,
     findByIsbn,
     getSeries: () => Promise.resolve(new Map()),
-    worksByAuthor: () => Promise.resolve([]),
+    worksByAuthor,
     similar: () => Promise.resolve([]),
   })
   vi.mocked(callStructured).mockReset()
@@ -502,6 +511,144 @@ describe("reading history API", () => {
 })
 
 describe("history import worker", () => {
+  it("matches a confident choice from the closest titles, including older works", async () => {
+    resolve.mockResolvedValue(null)
+    vi.mocked(getDeciderKey).mockResolvedValue("test-key")
+    const work = catalogWork("Northern Light", ["Writer, A."], "ol:123")
+    worksByAuthor.mockResolvedValue([
+      ...Array.from({ length: 25 }, (_, i) => catalogWork(`Another Book ${i}`)),
+      work,
+    ])
+    vi.mocked(decide).mockResolvedValue({
+      model: "test",
+      answers: {
+        work: {
+          type: "choice",
+          choice: work.key,
+          probabilities: { [work.key]: 0.8, none: 0.2 },
+        },
+      },
+    })
+    const job = await createImportJob(readerA, "goodreads", [
+      item("Northern Lights"),
+    ])
+    await runHistoryImport(job)
+    const question = vi.mocked(decide).mock.calls[0]?.[2]["work"]
+    expect(question?.type).toBe("choice")
+    expect(question?.criteria).toMatchObject({
+      [work.key]: "Northern Light — Writer, A. (2020)",
+      none: "None of these is the same book",
+    })
+    expect(Object.keys(question?.criteria ?? {})).toHaveLength(21)
+    expect(await getHistoryItems(readerA)).toMatchObject([
+      { matchStatus: "matched", matchedBy: "model", work: { key: work.key } },
+    ])
+  })
+
+  it.each([
+    ["none", 0.95],
+    ["ol:Candidate", 0.79],
+    ["ol:Wrong", 0.99],
+  ] as const)(
+    "rejects %s at probability %s without guessing again",
+    async (choice, probability) => {
+      await ctx.db
+        .updateTable("settings")
+        .set({ value: JSON.stringify("fake-test-key") })
+        .where("name", "=", "xrayAnthropicApiKey")
+        .execute()
+      resolve.mockResolvedValue(null)
+      vi.mocked(getDeciderKey).mockResolvedValue("test-key")
+      worksByAuthor.mockResolvedValue([
+        catalogWork("Candidate"),
+        catalogWork("Wrong", ["Other Writer"]),
+      ])
+      vi.mocked(decide).mockResolvedValue({
+        model: "test",
+        answers: {
+          work: {
+            type: "choice",
+            choice,
+            probabilities: { [choice]: probability },
+            confidence: 0.99,
+          },
+        },
+      })
+      const job = await createImportJob(readerA, "goodreads", [
+        item("Uncertain"),
+      ])
+      await runHistoryImport(job)
+      expect(decide).toHaveBeenCalledTimes(1)
+      expect(callStructured).not.toHaveBeenCalled()
+      expect(await getHistoryItems(readerA)).toMatchObject([
+        { matchStatus: "unmatched", work: null },
+      ])
+    },
+  )
+
+  it("falls back only for the row whose decision was unavailable", async () => {
+    await ctx.db
+      .updateTable("settings")
+      .set({ value: JSON.stringify("fake-test-key") })
+      .where("name", "=", "xrayAnthropicApiKey")
+      .execute()
+    resolve.mockImplementation(({ title }) =>
+      Promise.resolve(
+        title === "Verified"
+          ? { work: catalogWork(title), matchedBy: "title" }
+          : null,
+      ),
+    )
+    vi.mocked(getDeciderKey).mockResolvedValue("test-key")
+    worksByAuthor.mockResolvedValue([catalogWork("Candidate")])
+    vi.mocked(decide)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        model: "test",
+        answers: {
+          work: { type: "choice", choice: "none", probabilities: { none: 1 } },
+        },
+      })
+    vi.mocked(callStructured).mockResolvedValue({
+      output: {
+        rows: [
+          { row: 0, guesses: [{ title: "Verified", author: "A. Writer" }] },
+        ],
+      },
+      usage: {
+        inputTokens: 10,
+        outputTokens: 10,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+    })
+    const job = await createImportJob(readerA, "goodreads", [
+      item("Needs Correction"),
+      item("Rejected"),
+    ])
+    await runHistoryImport(job)
+    expect(decide).toHaveBeenCalledTimes(2)
+    const rows = await getHistoryItems(readerA)
+    const matched = rows.find(({ matchStatus }) => matchStatus === "matched")
+    expect(matched).toMatchObject({
+      matchedBy: "model",
+      work: { title: "Verified" },
+    })
+    expect(vi.mocked(decide).mock.calls[0]?.[1]).toMatchObject({
+      row: { title: matched?.title },
+    })
+    expect(rows.some(({ matchStatus }) => matchStatus === "unmatched")).toBe(
+      true,
+    )
+    expect(callStructured).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user: JSON.stringify([
+          { row: 0, title: matched?.title, authors: ["A. Writer"] },
+        ]),
+      }),
+    )
+  })
+
   it("tries model guesses in one batch, and rejects unverified or wrong-author guesses", async () => {
     await ctx.db
       .updateTable("settings")

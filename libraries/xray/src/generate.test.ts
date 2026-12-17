@@ -10,6 +10,7 @@ import {
   STALE_STATE_MESSAGE,
   UnansweredError,
   generateXray,
+  restampMentions,
 } from "./generate.ts"
 import type { SegmentOutput } from "./registry.ts"
 import { type BookText, flattenBook, segmentBook } from "./segments.ts"
@@ -87,6 +88,90 @@ describe("generateXray", () => {
     }
     assert.strictEqual(ishmael.mentions[0]?.[0], ishmael.names[0].at)
     assert.strictEqual(xray.generator.version, 2)
+  })
+
+  it("asks only about common aliases, keeping the punctuation rule for unanswered sentences", async () => {
+    const text = [
+      "Hook laughed.",
+      "He read How to Hook a Fish.",
+      "“Hook the line,” she said.",
+      "They saw Hook.",
+      "Captain Hook stood tall.",
+      "They baited the hook and set the hook. ".repeat(10),
+    ]
+    const source = {
+      sha256: "test",
+      chapters: [
+        {
+          id: "one",
+          href: "one.xhtml",
+          sentences: text.map((sentence) => ({
+            text: sentence,
+            endsBlock: true,
+          })),
+        },
+      ],
+    }
+    const options = {
+      model: "test",
+      callModel: () =>
+        Promise.resolve({
+          inputTokens: 1,
+          outputTokens: 1,
+          output: {
+            summary: "A fishing lesson.",
+            entities: [
+              {
+                id: null,
+                type: "character",
+                name: "Captain Hook",
+                aliases: ["Hook"],
+                description: "A pirate.",
+                facts: [
+                  { sentence: 1, text: text[0] },
+                  { sentence: 2, text: text[1] },
+                ],
+              },
+            ],
+          },
+        }),
+    }
+    const original = (await generateXray(source, options)).xray
+    assert.deepStrictEqual(Object.keys(original.sentences), ["1", "3", "4"])
+    const { xray } = await generateXray(source, {
+      ...options,
+      disambiguate: ({ alias, name, type, sentences }) => {
+        assert.strictEqual(alias, "Hook")
+        assert.strictEqual(name, "Hook")
+        assert.strictEqual(type, "character")
+        assert.deepStrictEqual([...sentences.values()], text.slice(0, 4))
+        return Promise.resolve(
+          new Map([
+            [0, true],
+            [1, false],
+            [2, null],
+          ]),
+        )
+      },
+    })
+    assert.deepStrictEqual(Object.keys(xray.sentences), ["0", "3", "4"])
+    assert.deepStrictEqual(
+      xray.entities[0]?.facts.map((fact) => fact.sentence),
+      [0],
+    )
+    assert.deepStrictEqual(
+      xray.entities[0].aliases,
+      original.entities[0]?.aliases,
+    )
+    const renumbered = { ...source, chapters: [] }
+    for (const changed of [renumbered, { ...source, sha256: "other" }]) {
+      assert.strictEqual(
+        await restampMentions(original, changed, () =>
+          assert.fail("different book or numbering"),
+        ),
+        null,
+      )
+    }
   })
 
   it("publishes only complete named quotes, including after a legacy checkpoint", async () => {

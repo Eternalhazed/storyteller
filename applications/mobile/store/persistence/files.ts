@@ -75,6 +75,10 @@ export function getLocalMapDirectoryUrl(bookUuid: UUID) {
   return `${getBooksDirectoryUrl()}maps/${bookUuid}/`
 }
 
+export function getLocalServerMapsDirectoryUrl(bookUuid: UUID) {
+  return `${getLocalMapDirectoryUrl(bookUuid)}server/`
+}
+
 export function getOldLocalBookCoverUrl(bookUuid: UUID) {
   return `${getBookCoversDirectoryUrl()}${bookUuid}`
 }

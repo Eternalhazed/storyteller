@@ -30,6 +30,8 @@ export async function register() {
   const { backfillXray, pump, recoverInterruptedAlignJobs } =
     await import("./work/distributor")
   const { backfillCovers } = await import("./coverAutoFill")
+  const { backfillBookMaps } = await import("./work/bookMaps/queue")
+  const { restampXray } = await import("./work/xray")
   // Registers the post-scan hook before the watcher can scan anything.
   const { syncNarrationAutomatically } = await import("./work/autoSync")
   const { getReadiumService } = await import("./services/readiumService")
@@ -105,6 +107,9 @@ export async function register() {
     // it waits for it.
     void pump()
     void backfillXray()
+    void restampXray()
+    void backfillBookMaps()
+    cron.schedule("0 * * * *", () => backfillBookMaps(true))
     void backfillCovers()
     void syncNarrationAutomatically()
   } catch (err) {

@@ -44,15 +44,7 @@ export type EpubSearchResult = {
   }[]
 }
 
-export type BookMap = {
-  title: string
-  uri: string
-  width: number
-  height: number
-}
-
 export type ScannedMap = {
-  uri: string
   labels: {
     text: string
     x: number
@@ -63,7 +55,6 @@ export type ScannedMap = {
 }
 
 declare class ReadiumModule extends NativeModule<ReadiumEvents> {
-  getBookMaps(bookUuid: UUID): Promise<BookMap[]>
   scanBookMap(uri: string): Promise<ScannedMap>
   openWikipediaSearch(query: string): Promise<boolean>
   extractArchive(archiveUrl: string, extractedUrl: string): Promise<void>

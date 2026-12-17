@@ -62,6 +62,10 @@ const SERIES = "The Coastal Watch"
 vi.mock("@/recommendations/ai", () => ({
   getAiConfig: () => Promise.resolve(AI),
 }))
+vi.mock("@/decider/client", () => ({
+  getDeciderKey: () => Promise.resolve(null),
+  decide: vi.fn(),
+}))
 
 let ctx: TestDbContext
 let reader: UUID

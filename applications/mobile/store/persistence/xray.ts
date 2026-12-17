@@ -1,9 +1,9 @@
 import * as FileSystem from "expo-file-system/legacy"
-import { Platform } from "react-native"
 
 import { type UUID, randomUUID } from "@/uuid"
 
 import { getLocalBookXrayDirectoryUrl } from "./files"
+import { writeAtomic } from "./writeAtomic"
 import {
   type XrayCacheFiles,
   readXrayCache,
@@ -38,25 +38,4 @@ export async function writeLocalBookXray(
     intermediates: true,
   })
   return writeXrayCache(cacheFiles(bookUuid), cached)
-}
-
-async function writeAtomic(uri: string, contents: string) {
-  // iOS writes atomically. Android needs a same-directory temporary file and
-  // rename so a failed write cannot truncate the previously downloaded copy.
-  if (Platform.OS === "ios") {
-    await FileSystem.writeAsStringAsync(uri, contents)
-    return
-  }
-
-  const temporaryUri = `${uri}.${randomUUID()}.tmp`
-  try {
-    await FileSystem.writeAsStringAsync(temporaryUri, contents)
-    await FileSystem.moveAsync({ from: temporaryUri, to: uri })
-  } finally {
-    try {
-      await FileSystem.deleteAsync(temporaryUri, { idempotent: true })
-    } catch {
-      // Cleanup must not turn a completed refresh into a failure.
-    }
-  }
 }

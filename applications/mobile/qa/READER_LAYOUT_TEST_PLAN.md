@@ -28,17 +28,19 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 
 ## Android book maps
 
-- Open a downloaded book with a map, then an unrelated book without maps. Only
-  the first reader should have **Open maps** next to Contents. Check a small
-  phone with X-Ray and narration enabled, then rotate the tablet.
-- Open a book whose maps have no caption, alt text or "map" file name (for
-  example `00002.jpg`). The on-device classifier should still list them, in
-  book order, titled "Map" unless the image has a caption. Then open a book of
-  charts, photos or portraits: no **Open maps** button should appear. Reopen
-  the same book in one session: maps appear without a second delay.
-- In airplane mode, open a low-resolution map. Compare the enhanced view with
+- Download a book with server-generated maps. **Open maps** should appear next
+  to Contents once all images arrive, even if the reader is already open.
+  Check a small phone with X-Ray and narration enabled, then rotate the tablet.
+- Download a book before its server maps are ready. Reopen it online after
+  processing. Confirm the server's unlabeled maps appear in book order as
+  "Map" unless captioned. Books without maps and books imported only on the
+  device must not show **Open maps**.
+- After the maps download, reopen the book in airplane mode. On a
+  low-resolution map, compare the enhanced view with
   the original. Zoom, pan and fit the image. Search a place name and cycle
   repeated labels. Try a missing name and a map without readable labels.
+  For a map without an enhanced image, check that **Enhanced** is hidden and
+  label search still works on the original.
 - Switch maps before recognition finishes. A late result must not replace
   the selected map. Very large originals should stay readable without enlargement.
 - Select **Antique**. Cancel before generation: nothing is sent. Confirm with a

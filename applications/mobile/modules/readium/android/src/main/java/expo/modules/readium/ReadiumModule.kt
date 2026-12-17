@@ -50,11 +50,6 @@ class ReadiumModule : Module(), Listener {
 
         Events("clipChanged", "isPlayingChanged", "positionChanged", "sleepTimerExpired", "trackChanged")
 
-        AsyncFunction("getBookMaps") Coroutine { bookUuid: String ->
-            val context = requireNotNull(appContext.reactContext)
-            withContext(Dispatchers.IO) { bookMaps.list(context, bookUuid) }
-        }
-
         AsyncFunction("scanBookMap") Coroutine { uri: String ->
             val context = requireNotNull(appContext.reactContext)
             withContext(Dispatchers.Default) { bookMaps.scan(context, uri) }

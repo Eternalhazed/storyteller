@@ -127,6 +127,12 @@ startAppListening({
         { track: false },
       ),
     )
+    dispatch(
+      localApi.endpoints.refreshBookMaps.initiate(
+        { bookUuid },
+        { track: false },
+      ),
+    )
 
     if (!ownsAttempt()) {
       if (requested?.phase === "ready") {
