@@ -150,7 +150,7 @@ export interface BookPreferences {
   readaloudColor?: string
   readaloudDecoratorStyle?: ReadaloudDecoratorStyle
   detailView?: {
-    mode: "audio" | "text"
+    mode: "audio" | "text" | "pages-left"
     scope: "chapter" | "book"
   }
 }

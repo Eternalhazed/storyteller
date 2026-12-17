@@ -1,7 +1,7 @@
 import { File } from "expo-file-system"
 import { useRouter } from "expo-router"
 import { ChevronDown, Trash2 } from "lucide-react-native"
-import { View } from "react-native"
+import { Alert, View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable"
 
@@ -59,19 +59,26 @@ export default function CustomFontListScreen() {
                 accessibilityLabel={`Delete custom font ${font.name}`}
                 className="align-center h-full w-20 justify-center rounded-l-none bg-red-500 sm:h-full"
                 variant="destructive"
-                onPress={() => {
-                  if (preferences?.typography.fontFamily === font.name) {
-                    updatePreference({
+                onPress={async () => {
+                  try {
+                    if (preferences?.typography.fontFamily === font.name) {
+                      await updatePreference({
+                        name: "typography",
+                        value: {
+                          ...preferences.typography,
+                          fontFamily: "Literata",
+                        },
+                      }).unwrap()
+                    }
+                    await updatePreference({
                       name: "customFonts",
-                      value: "Literata",
-                    })
+                      value: customFonts.filter((_, i) => i !== index),
+                    }).unwrap()
+                    const file = new File(getCustomFontUrl(font.filename))
+                    if (file.exists) file.delete()
+                  } catch {
+                    Alert.alert("Could not finish removing the font", font.name)
                   }
-                  updatePreference({
-                    name: "customFonts",
-                    value: customFonts.filter((_, i) => i !== index),
-                  })
-
-                  new File(getCustomFontUrl(font.filename)).delete()
                 }}
               >
                 <Icon as={Trash2} size={24} className="text-white" />

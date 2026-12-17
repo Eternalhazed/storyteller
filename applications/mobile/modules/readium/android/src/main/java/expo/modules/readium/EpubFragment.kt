@@ -75,7 +75,13 @@ class EpubFragment(
             listener = listener,
             paginationListener = listener,
             configuration = EpubNavigatorFragment.Configuration {
-                servedAssets = listOf("fonts/Literata_500Medium.ttf")
+                val families = listOf("Source Serif 4", "Lora", "Atkinson Hyperlegible")
+                val styles = listOf("Regular", "Italic", "Bold", "BoldItalic")
+                fun path(family: String, style: String) =
+                    "fonts/${family.replace(" ", "")}-$style.ttf"
+
+                servedAssets = listOf("fonts/Literata_500Medium.ttf") +
+                    families.flatMap { family -> styles.map { path(family, it) } }
                 shouldApplyInsetsPadding = false
                 disablePageTurnsWhileScrolling = true
 
@@ -84,6 +90,18 @@ class EpubFragment(
                         addSource("fonts/Literata_500Medium.ttf")
                         setFontStyle(FontStyle.NORMAL)
                         setFontWeight(FontWeight.NORMAL)
+                    }
+                }
+
+                for (family in families) {
+                    addFontFamilyDeclaration(FontFamily(family)) {
+                        for (style in styles) {
+                            addFontFace {
+                                addSource(path(family, style))
+                                setFontStyle(if (style.endsWith("Italic")) FontStyle.ITALIC else FontStyle.NORMAL)
+                                setFontWeight(if (style.startsWith("Bold")) FontWeight.BOLD else FontWeight.NORMAL)
+                            }
+                        }
                     }
                 }
 

@@ -4,6 +4,7 @@ import {
   chapterIndexForHref,
   chapterIndexOf,
   locateSentence,
+  ordinalOfFragment,
 } from "@storyteller/xray/view"
 
 import {
@@ -12,12 +13,12 @@ import {
   type ReadiumManifest,
 } from "@/modules/readium/src/Readium.types"
 import { type Passage } from "@/store/slices/passageSlice"
-import { getFurthestReadLocator } from "@/store/xrayBoundary"
+import { type XraySnapshot } from "@/store/xrayBoundary"
 
 export type XrayScope = "now" | "chapter" | "book"
 
 export const xrayScopeLabels: Record<XrayScope, string> = {
-  now: "Just now",
+  now: "This page",
   chapter: "This chapter",
   book: "Book so far",
 }
@@ -29,51 +30,50 @@ export const xrayEntityTypeLabels: Record<XrayEntityView["type"], string> = {
   thing: "Thing",
 }
 
-const scopes: XrayScope[] = ["now", "chapter", "book"]
-
 /** The views must come from viewXray at the same spoiler boundary. */
 export function getScopedXrayEntities({
   xray,
   views,
-  boundary,
+  snapshot,
   scope,
   type,
 }: {
   xray: Xray
   views: XrayEntityView[]
-  boundary: number
+  snapshot: XraySnapshot
   scope: XrayScope
   type: XrayEntityView["type"] | null
-}): { scope: XrayScope; entities: XrayEntityView[] } {
-  const entities = type ? views.filter((entity) => entity.type === type) : views
-  const chapterStart = xray.chapters[chapterIndexOf(xray, boundary)]?.start
+}): XrayEntityView[] {
+  if (scope === "book")
+    return type ? views.filter((entity) => entity.type === type) : views
 
-  for (const candidate of scopes.slice(scopes.indexOf(scope))) {
-    if (candidate === "book") return { scope: candidate, entities }
-    const start = candidate === "now" ? boundary - 39 : chapterStart
-    if (start === undefined) continue
+  const start =
+    scope === "now"
+      ? snapshot.start
+      : xray.chapters[snapshot.chapterIndex]!.start
+  const ranked: XrayEntityView[] = []
+  for (const entity of views) {
+    if (type && entity.type !== type) continue
+    const lastMention = entity.mentions.at(-1)
+    if (lastMention === undefined || lastMention < start) continue
 
-    const ranked = entities.flatMap((entity) => {
-      const lastMention = entity.mentions.at(-1)
-      if (lastMention === undefined || lastMention < start) return []
-      if (candidate === "now") return [{ entity, score: lastMention }]
-
-      let first = 0
-      let end = entity.mentions.length
-      while (first < end) {
-        const middle = Math.floor((first + end) / 2)
-        if (entity.mentions[middle]! < start) first = middle + 1
-        else end = middle
-      }
-      return [{ entity, score: entity.mentions.length - first }]
-    })
-    if (ranked.length) {
-      ranked.sort((a, b) => b.score - a.score)
-      return { scope: candidate, entities: ranked.map(({ entity }) => entity) }
+    let first = 0
+    let end = entity.mentions.length
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2)
+      if (entity.mentions[middle]! < start) first = middle + 1
+      else end = middle
     }
+    // List counts are local; opening a card still uses the full spoiler-safe view.
+    ranked.push(
+      first ? { ...entity, mentions: entity.mentions.slice(first) } : entity,
+    )
   }
-
-  return { scope: "book", entities }
+  return ranked.sort(
+    scope === "now"
+      ? (a, b) => b.mentions.at(-1)! - a.mentions.at(-1)!
+      : (a, b) => b.mentions.length - a.mentions.length,
+  )
 }
 
 export function getXrayEntitySummary(entity: XrayEntityView): string | null {
@@ -113,12 +113,12 @@ export function getXrayChapterLinks(
     if (index === -1 || chapters[index]) continue
     chapters[index] = {
       href: link.href.split("#")[0]!,
-      type: link.type,
-      title: `Chapter ${index + 1}`,
+      type: link.type ?? null,
+      title: link.title?.trim() || `Section ${index + 1}`,
     }
   }
 
-  const titled = new Set<number>()
+  const titles = new Map<number, string | null>()
   function visitToc(links: ReadiumLink[]) {
     for (const link of links) {
       const index = indexForLink(link)
@@ -126,18 +126,25 @@ export function getXrayChapterLinks(
         chapters[index] ??= {
           href: link.href.split("#")[0]!,
           type: link.type ?? null,
-          title: `Chapter ${index + 1}`,
+          title: `Section ${index + 1}`,
         }
         const title = link.title?.trim()
-        if (title && !titled.has(index)) {
-          chapters[index]!.title = title
-          titled.add(index)
+        if (title) {
+          // Multiple TOC anchors in one spine item cannot label its sentences.
+          const previous = titles.get(index)
+          titles.set(
+            index,
+            previous === undefined || previous === title ? title : null,
+          )
         }
       }
       if (link.children) visitToc(link.children)
     }
   }
   visitToc(manifest.toc ?? [])
+  for (const [index, title] of titles) {
+    if (title) chapters[index]!.title = title
+  }
   return chapters
 }
 
@@ -165,6 +172,14 @@ export function buildXrayJump({
   const chapter = chapterLinks[sentence.chapter]
   if (!chapter?.type) return null
   const highlight = xray.sentences[ordinal]
+  // Imported read-alongs can use their own IDs. A guessed fragment prevents
+  // the reader from looking for the exact quote, even if it's already visible.
+  const useFragment =
+    format === "readaloud" &&
+    (!highlight ||
+      currentLocator?.locations?.fragments?.some(
+        (fragment) => ordinalOfFragment(xray, fragment) !== null,
+      ))
 
   return {
     locator: {
@@ -172,21 +187,13 @@ export function buildXrayJump({
       type: chapter.type,
       title: chapter.title,
       locations: {
-        // Readium anchors plain ebooks by text quote first; this text-based
-        // progression is only a fallback when the quote cannot be found.
-        ...(format === "readaloud" && { fragments: [sentence.fragment] }),
+        ...(useFragment && { fragments: [sentence.fragment] }),
         progression: sentence.progression,
       },
-      ...(format === "ebook" && highlight && { text: { highlight } }),
+      ...(!useFragment && highlight && { text: { highlight } }),
     },
-    // The jump returns to the furthest place the reader has reached, so
-    // exploring old mentions never loses it, and neither does a return
-    // position left over from before they read on.
-    currentLocator: getFurthestReadLocator(
-      xray,
-      currentLocator,
-      returnPosition,
-    ),
+    // Preserve the preview origin independently of the page's spoiler limit.
+    currentLocator: returnPosition?.locator ?? currentLocator ?? undefined,
   }
 }
 
@@ -206,7 +213,7 @@ export type XrayDetailRow =
       count: number
     }
   | XrayChapterRow
-  | { kind: "fact"; key: string; ordinal: number; text: string }
+  | { kind: "fact"; key: string; ordinal: number; text: string; source: string }
   | { kind: "mention"; key: string; ordinal: number; text: string }
 
 /** A flat, virtualizable detail list; grouping walks the sorted mentions once. */
@@ -239,11 +246,15 @@ export function getXrayDetailRows({
           : a.fact.sentence - b.fact.sentence,
       )
     for (const { fact, index } of facts) {
+      const chapter = chapterIndexOf(xray, fact.sentence)
+      const title = chapterLinks[chapter]?.title ?? `Section ${chapter + 1}`
+      const sentence = fact.sentence - xray.chapters[chapter]!.start + 1
       rows.push({
         kind: "fact",
         key: `fact:${index}`,
         ordinal: fact.sentence,
         text: fact.text,
+        source: `${title} · Sentence ${sentence}`,
       })
     }
   }
@@ -286,7 +297,7 @@ export function getXrayDetailRows({
         kind: "chapter",
         key: `chapter:${chapterIndex}`,
         title:
-          chapterLinks[chapterIndex]?.title ?? `Chapter ${chapterIndex + 1}`,
+          chapterLinks[chapterIndex]?.title ?? `Section ${chapterIndex + 1}`,
         count: 0,
       }
       rows.push(chapterRow)

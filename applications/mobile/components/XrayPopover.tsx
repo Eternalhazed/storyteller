@@ -17,10 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Text } from "@/components/ui/text"
 import { useColorTheme } from "@/hooks/useColorTheme"
-import {
-  getXrayEntitySummary,
-  xrayEntityTypeLabels,
-} from "@/store/xrayNavigation"
+import { xrayEntityTypeLabels } from "@/store/xrayNavigation"
 import { getXraySelectionFacts } from "@/store/xraySelection"
 
 import { getDefinitionPopoverLayout } from "./definitionPopoverLayout"
@@ -37,8 +34,9 @@ export function XrayPopover({ entity, x, y, onClose, onAllMentions }: Props) {
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const { background } = useColorTheme()
-  const summary = getXrayEntitySummary(entity)
+  const summary = entity.description
   const facts = getXraySelectionFacts(entity)
+  const detailsLabel = facts.length ? "Sources and mentions" : "All mentions"
   const layout = getDefinitionPopoverLayout({
     bottomInset: insets.bottom,
     height,
@@ -103,7 +101,9 @@ export function XrayPopover({ entity, x, y, onClose, onAllMentions }: Props) {
                   size={16}
                   className="text-muted-foreground"
                 />
-                <Text className="text-muted-foreground text-sm">Key facts</Text>
+                <Text className="text-muted-foreground flex-1 text-sm">
+                  Key facts · From the book
+                </Text>
               </View>
               {facts.map((fact, index) => (
                 <View
@@ -112,7 +112,7 @@ export function XrayPopover({ entity, x, y, onClose, onAllMentions }: Props) {
                 >
                   <View className="bg-muted-foreground mt-2 h-1.5 w-1.5 rounded-full" />
                   <Text className="min-w-0 flex-1 text-sm leading-5">
-                    {fact.text}
+                    “{fact.text}”
                   </Text>
                 </View>
               ))}
@@ -121,13 +121,13 @@ export function XrayPopover({ entity, x, y, onClose, onAllMentions }: Props) {
         </ScrollView>
         <View className="border-border flex-row items-center justify-end border-t px-2 py-1">
           <Button
-            accessibilityLabel={`All mentions of ${entity.name}`}
+            accessibilityLabel={`${detailsLabel} of ${entity.name}`}
             className="h-11 sm:h-11"
             variant="ghost"
             size="sm"
             onPress={onAllMentions}
           >
-            <Text>All mentions</Text>
+            <Text>{detailsLabel}</Text>
             <Icon as={ListTree} size={16} />
           </Button>
         </View>

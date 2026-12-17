@@ -45,7 +45,6 @@ export type {
   XrayStamped,
 } from "./model.ts"
 export {
-  advanceByCharacters,
   chapterIndexForHref,
   chapterIndexOf,
   findEntity,

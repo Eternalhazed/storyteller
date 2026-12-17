@@ -1,4 +1,3 @@
-import { getPreferences } from "@/database/preferences"
 import { logger } from "@/logger"
 import { localApi } from "@/store/localApi"
 
@@ -19,10 +18,9 @@ startAppListening({
 })
 
 startAppListening({
-  predicate: () => true,
-  effect: async (_, listenerApi) => {
+  matcher: localApi.endpoints.getGlobalPreferences.matchFulfilled,
+  effect: ({ payload }, listenerApi) => {
     listenerApi.unsubscribe()
-    const { logLevel } = await getPreferences()
-    logger.setSeverity(logLevel)
+    logger.setSeverity(payload.logLevel)
   },
 })

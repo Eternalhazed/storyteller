@@ -119,6 +119,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           fonts: [
             "./assets/fonts/YoungSerif.ttf",
+            "./assets/fonts/reading",
             "./assets/fonts/OpenDyslexic-Regular.otf",
             "./assets/fonts/OpenDyslexic-Bold.otf",
             "./assets/fonts/OpenDyslexic-Bold-Italic.otf",
@@ -126,6 +127,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             "./node_modules/@expo-google-fonts/literata/Literata_500Medium.ttf",
           ],
         },
+      ],
+      [
+        "expo-asset",
+        { assets: ["./assets/fonts/reading/reader_font_licenses.json"] },
       ],
       [
         "expo-document-picker",

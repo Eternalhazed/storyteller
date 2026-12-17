@@ -44,7 +44,27 @@ export type EpubSearchResult = {
   }[]
 }
 
+export type BookMap = {
+  title: string
+  uri: string
+  width: number
+  height: number
+}
+
+export type ScannedMap = {
+  uri: string
+  labels: {
+    text: string
+    x: number
+    y: number
+    width: number
+    height: number
+  }[]
+}
+
 declare class ReadiumModule extends NativeModule<ReadiumEvents> {
+  getBookMaps(bookUuid: UUID): Promise<BookMap[]>
+  scanBookMap(uri: string): Promise<ScannedMap>
   openWikipediaSearch(query: string): Promise<boolean>
   extractArchive(archiveUrl: string, extractedUrl: string): Promise<void>
   openPublication(
@@ -85,6 +105,12 @@ declare class ReadiumModule extends NativeModule<ReadiumEvents> {
     tracks: StorytellerTrack[],
     attempt: string,
     format: PlaybackClipSource["format"],
+  ): Promise<void>
+  recoverNarrationQueue(
+    tracks: StorytellerTrack[],
+    attempt: string,
+    trackIndex: number,
+    position: number,
   ): Promise<void>
   /**
    * Attaches a controller to a playback session that is already running (e.g.

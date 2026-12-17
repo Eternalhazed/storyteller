@@ -1,4 +1,9 @@
-import { AliasMatcher, normalizeText } from "./matcher.ts"
+import {
+  AliasMatcher,
+  isFactMention,
+  normalizeText,
+  tidySentence,
+} from "./matcher.ts"
 import {
   XRAY_GENERATOR_VERSION,
   XRAY_SCHEMA_VERSION,
@@ -205,10 +210,6 @@ export function buildIndex(
     ),
   )
 
-  // Sentences are quoted to the reader, so they are tidied for display: an
-  // EPUB's source is full of line breaks and indentation inside sentences.
-  const tidy = (sentence: string) => sentence.replace(/\s+/gu, " ").trim()
-
   const cited: Record<string, string> = {}
   for (const [ordinal, sentence] of [...sentences].sort(([a], [b]) => a - b)) {
     const text = normalizeText(sentence)
@@ -218,7 +219,7 @@ export function buildIndex(
       const last = entity.mentions.at(-1)
       if (last?.[0] !== ordinal) {
         entity.mentions.push([ordinal, aliasIndex])
-        cited[ordinal] = tidy(sentence)
+        if (!(ordinal in cited)) cited[ordinal] = tidySentence(sentence)
       } else if (
         // A sentence that uses two of an entity's names counts as a mention
         // as soon as the reader knows either of them.
@@ -231,9 +232,11 @@ export function buildIndex(
   }
 
   for (const entity of entities) {
-    for (const fact of entity.facts) {
-      cited[fact.sentence] = tidy(sentences.get(fact.sentence) ?? "")
-    }
+    // Recheck old checkpoints too, after merging names and pruning false mentions.
+    entity.facts = entity.facts.filter(
+      (fact) =>
+        cited[fact.sentence] === fact.text && isFactMention(entity, fact),
+    )
   }
 
   return { entities, sentences: cited }

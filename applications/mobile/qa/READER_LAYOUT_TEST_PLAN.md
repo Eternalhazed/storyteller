@@ -26,6 +26,23 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 - Use a book with TOC entries that point into the same chapter if available.
 - Test with audio paused/not playing first. Then repeat the relevant readaloud cases while audio is playing.
 
+## Android book maps
+
+- Open a downloaded book with a map, then an unrelated book without maps. Only
+  the first reader should have **Open maps** next to Contents. Check a small
+  phone with X-Ray and narration enabled, then rotate the tablet.
+- In airplane mode, open a low-resolution map. Compare the enhanced view with
+  the original. Zoom, pan and fit the image. Search a place name and cycle
+  repeated labels. Try a missing name and a map without readable labels.
+- Switch maps before recognition finishes. A late result must not replace
+  the selected map. Very large originals should stay readable without enlargement.
+- Select **Antique**. Cancel before generation: nothing is sent. Confirm with a
+  test account and a synthetic map. Compare labels and coastlines, search for
+  the same label in all three versions, then reopen offline. Each map should
+  remember its own edition and never generate again just because it was opened.
+- Close with Back. Text position, bookmark state and narration must be unchanged.
+  Switch readers or editions and confirm no other book's labels appear.
+
 ## Critical Tests
 
 ### Manual Scroll Does Not Auto-Center
@@ -135,6 +152,26 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 - [ ] Expected: verify whether the current product behavior is acceptable.
 - [ ] Note: the toolbar currently receives a list of active bookmarks, so if two bookmarked anchors are actually visible, deleting both may still be expected by the current implementation. If that is not desired, fix `BookmarkItem` semantics separately.
 
+### Continue and play here
+
+- [ ] Resume a read-along from Continue. Scroll away from narration while it is
+      playing, then double-tap a different narrated sentence. Repeat across a
+      chapter boundary and with narration paused.
+- [ ] Expected: audio starts at the tapped sentence, highlighting follows, and
+      reopening the book restores the new position. No cache reset is needed.
+- [ ] Select narrated text and use Play from here. Check that trying an
+      unnarrated passage does not replace the last good position.
+
+### Progress display
+
+- [ ] Tap the title or progress line in the reader footer. Switch between
+      chapter and book pages, then pages left. Check that the menu marks the
+      selected display and the book remembers it after reopening.
+- [ ] Expected: pages left excludes the current estimated page, never falls
+      below zero, and does not replace the book percentage. Read-alongs also
+      offer chapter and book time left. Check playback speed changes the time.
+- [ ] The cover still opens book details; changing metrics does not seek.
+
 ### Readaloud Follow Behavior
 
 - [ ] Enable scroll layout.
@@ -203,15 +240,63 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 - [ ] Expected: scroll targets clamp naturally and do not overscroll or bounce into a bad resting position.
 - [ ] In scroll layout, verify side taps at the top and bottom boundary follow the dedicated side-tap cases above.
 
+### Aa: Reading appearance
+
+- [ ] Open Aa on a compact phone and a landscape tablet, then repeat with
+      enlarged system text. Check that Theme and Typography are open, labels
+      sit near their values and both Page layout and Narration start collapsed.
+      Scroll to the last action and check that nothing overlaps or clips.
+- [ ] Choose Day, Sepia, Crisp White, Night and a custom theme from Manage
+      themes. Compare each Aa sample with the actual page colors. Verify that
+      the active theme has a check mark and is announced as selected.
+- [ ] Choose a custom light theme, then a dark theme. Turn on Follow device
+      theme and switch the device between light and dark. Both choices should
+      be remembered. Tap a preview to stop following the device. Reopen Aa and
+      another book: theme changes are for all books.
+- [ ] Set different typography defaults in Settings. In book A, change Font
+      family, Font size and Line height. Expand Page layout, change alignment,
+      both margins and Page/Scroll; expand Narration, try Underline and then
+      Highlight. Dismiss an unsaved color change, then save a new color.
+      Check actual text and narrated passages. Reopen A and then book B:
+      only A should have changed. Floating toolbars applies to both.
+- [ ] In A, use Reset typography. Font, size, line height and alignment should
+      return to the current defaults without changing margins or narration.
+      Change the font again and tap Set as defaults. Verify that B without
+      overrides picks up the new defaults immediately and that an existing
+      book-specific font in another book is unchanged.
+- [ ] With a screen reader, check theme selection, both disclosure buttons,
+      the color picker and the labels and values for the sliders and switches.
+
 ### Font And Theme Changes
 
 - [ ] Enable scroll layout.
 - [ ] Change font size, line height, alignment, font family, and color theme.
+- [ ] With the device offline, use Aa → Typography → Font family to try
+      Literata, Source Serif 4, Lora, Atkinson Hyperlegible, OpenDyslexic, and
+      an imported font. Compare the page, not just the selection label. Check
+      bold and italic text, then reopen the book and verify the choice sticks.
 - [ ] Expected: the reader remains in scroll layout.
 - [ ] Expected: bookmark/highlight/TOC navigation still scrolls to the requested location after reflow.
 - [ ] Expected: no unexpected auto-centering while not playing.
 
 ### Orientation Or Size Class Changes
+
+- [ ] In Settings → Navigation, choose Automatic. Check the existing phone
+      bottom bar and tablet left rail in portrait and landscape.
+- [ ] Choose Bottom on a tablet. Confirm the bar stays at the bottom after
+      rotation. Choose Left in a medium or wide window and confirm the rail is
+      pinned on the left. Narrow or shorten the window: the bottom bar should
+      replace the rail. Restore the window and verify the rail returns.
+- [ ] Restart the app and switch accounts, then switch back. Check the saved
+      choice and placement, including when a temporary bottom bar was visible.
+      With each placement, tap the mini-player, swipe it horizontally, and
+      check that navigating tabs never triggers a player gesture.
+
+- [ ] Check the Activity tab on both the tablet rail and phone bottom bar with
+      zero, one, multiple, and more than 99 books needing attention. The count
+      sits beside the icon; zero is hidden and 99+ still announces the exact
+      number to a screen reader. Verify the mini-player swipes horizontally
+      without selecting a tab, and the reader and its sheets have no browse bar.
 
 - [ ] Enable scroll layout.
 - [ ] Rotate the device or test a different iPad split size if available.

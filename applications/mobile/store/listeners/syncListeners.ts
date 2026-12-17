@@ -48,7 +48,8 @@ startAppListening({
   matcher: matchReaderLocatorUpdate,
   effect: async (action, listenerApi) => {
     const { bookUuid, locator, timestamp } = action.payload
-    const nav = listenerApi.getState().passage.navigation
+    const { passage: initialPassage, bookshelf } = listenerApi.getState()
+    const nav = initialPassage.navigation
     if (nav?.context.bookUuid === bookUuid) {
       if (action.type === serverPositionUpdated.type && nav.remote) return
       if (nav.detached || isMoving(nav.move) || nav.preview) {
@@ -116,11 +117,12 @@ startAppListening({
 
     if (!clip) return
     const latest = listenerApi.getState()
-    if (getCurrentlyPlayingBookUuid(latest) !== bookUuid) return
-    const currentNav = latest.passage.navigation
+    // A play-here move can start and finish while an old page is resolving.
     if (
-      currentNav?.context.bookUuid === bookUuid &&
-      (currentNav.detached || isMoving(currentNav.move) || currentNav.preview)
+      getCurrentlyPlayingBookUuid(latest) !== bookUuid ||
+      latest.bookshelf.bookOpen !== bookshelf.bookOpen ||
+      latest.passage !== initialPassage ||
+      (bookLocatorChanged.match(action) && getIsPlaying(latest))
     )
       return
 
@@ -161,6 +163,7 @@ startAppListening({
       return (
         !listenerApi.signal.aborted &&
         latest.bookshelf.bookOpen === session &&
+        latest.passage === state.passage &&
         selectBook(latest).data?.readerUsername === session.readerUsername &&
         !(nav?.context.bookUuid === bookUuid && holdsPlayerPosition(nav))
       )
@@ -277,10 +280,12 @@ startAppListening({
       )
 
       if (!locator) return
-      const latest = listenerApi.getState().passage.navigation
+      const latest = listenerApi.getState()
       if (
-        latest?.context.bookUuid === currentBookUuid &&
-        holdsPlayerPosition(latest)
+        latest.bookshelf.bookOpen !== original.bookshelf.bookOpen ||
+        latest.passage !== original.passage ||
+        getIsPlaying(latest) ||
+        currentTrack.bookUuid !== currentBookUuid
       )
         return
 

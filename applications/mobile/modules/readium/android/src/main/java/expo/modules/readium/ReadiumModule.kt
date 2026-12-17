@@ -30,6 +30,7 @@ import org.readium.r2.shared.util.fromEpubHref
 
 class ReadiumModule : Module(), Listener {
     private lateinit var player: AudiobookPlayer
+    private val bookMaps = BookMapReader()
 
     // Each module class must implement the definition function. The definition consists of
     // components
@@ -48,6 +49,16 @@ class ReadiumModule : Module(), Listener {
         Name("Readium")
 
         Events("clipChanged", "isPlayingChanged", "positionChanged", "sleepTimerExpired", "trackChanged")
+
+        AsyncFunction("getBookMaps") Coroutine { bookUuid: String ->
+            val context = requireNotNull(appContext.reactContext)
+            withContext(Dispatchers.IO) { bookMaps.list(context, bookUuid) }
+        }
+
+        AsyncFunction("scanBookMap") Coroutine { uri: String ->
+            val context = requireNotNull(appContext.reactContext)
+            withContext(Dispatchers.Default) { bookMaps.scan(context, uri) }
+        }
 
         AsyncFunction("openWikipediaSearch") Coroutine { query: String ->
             withContext(Dispatchers.Main) {
@@ -82,6 +93,11 @@ class ReadiumModule : Module(), Listener {
         AsyncFunction("loadTracksForPlayback") Coroutine { tracksJson: List<Map<String, Any?>>, attempt: String, format: String ->
             val tracks = tracksJson.map { Track.fromJson(it) }
             withContext(Dispatchers.Main) { player.loadTracks(tracks, attempt, format) }
+        }
+
+        AsyncFunction("recoverNarrationQueue") Coroutine { tracksJson: List<Map<String, Any?>>, attempt: String, index: Int, position: Double ->
+            val tracks = tracksJson.map { Track.fromJson(it) }
+            withContext(Dispatchers.Main) { player.loadTracks(tracks, attempt, "readaloud", index to position) }
         }
 
         AsyncFunction("connectToActiveSession") Coroutine { tracksJson: List<Map<String, Any?>>, attempt: String, format: String ->

@@ -20,6 +20,7 @@ import { deepEquals } from "@/deepEquals"
 import { useColorTheme } from "@/hooks/useColorTheme"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import { usePassageNavigation } from "@/hooks/usePassageSurface"
+import { useXrayReader } from "@/hooks/useXrayReader"
 import { useSpansFold } from "@/lib/pose"
 import { cn } from "@/lib/utils"
 import { logger } from "@/logger"
@@ -207,6 +208,7 @@ export function Epub({ book, format, locator }: Props) {
   }, [hideStatusbar?.enabled, preferences?.showReaderUi])
 
   const epubViewRef = useRef<EPUBViewRef | null>(null)
+  useXrayReader(book.uuid, format, epubViewRef)
   const displayed = useRef<{
     bookUuid: UUID
     locator: ReadiumLocator

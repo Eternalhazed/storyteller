@@ -1,113 +1,122 @@
 import {
   type Xray,
-  advanceByCharacters,
   chapterIndexForHref,
-  ordinalAtProgression,
-  ordinalAtTextOffset,
+  chapterIndexOf,
   ordinalOfFragment,
 } from "@storyteller/xray/view"
 
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
-import { type Passage } from "@/store/slices/passageSlice"
 
-// A conservative fallback for sentence-fragment locators, in non-whitespace
-// characters. A measured page bottom and layout progression need no extension.
-export const XRAY_TEXT_PAGE_CHARACTERS = 1000
+export type XraySnapshot = {
+  chapterIndex: number
+  source: "page" | "sentence" | "previous" | "audio"
+  start: number
+  boundary: number
+}
 
-/** Reading on advances knowledge even if an old jump's return control remains. */
-export function getXrayBoundary({
+function sentenceAtFragment(
+  xray: Xray,
+  locator: ReadiumLocator,
+  chapterIndex: number,
+) {
+  for (const fragment of locator.locations?.fragments ?? []) {
+    const ordinal = ordinalOfFragment(xray, fragment)
+    if (ordinal === null) continue
+    if (chapterIndexOf(xray, ordinal) !== chapterIndex) return null
+    return ordinal
+  }
+  return null
+}
+
+/** Readium and the index both count non-whitespace UTF-16 code units. */
+function locate(
+  xray: Xray,
+  locator: ReadiumLocator,
+  mode: "text" | "audio",
+): XraySnapshot | null {
+  const chapterIndex = chapterIndexForHref(xray, locator.href)
+  const chapter = xray.chapters[chapterIndex]
+  if (!chapter?.lengths.length) return null
+  const { textStart, textEnd, textLength } = locator.locations ?? {}
+  if (mode === "text" && textEnd !== undefined) {
+    if (
+      textStart === undefined ||
+      textLength === undefined ||
+      !Number.isSafeInteger(textStart) ||
+      !Number.isSafeInteger(textEnd) ||
+      !Number.isSafeInteger(textLength) ||
+      textStart < 0 ||
+      textStart >= textEnd ||
+      textEnd > textLength
+    )
+      return null
+
+    let offset = 0
+    let start = chapter.start
+    let boundary = chapter.start - 1
+    for (const length of chapter.lengths) {
+      offset += length
+      if (offset <= textStart) start++
+      // The excerpt and its facts can give away the unseen end of a sentence.
+      if (offset <= textEnd) boundary++
+    }
+    if (offset === textLength)
+      return { chapterIndex, start, boundary, source: "page" }
+  }
+
+  // Different text (e.g. footnotes) invalidates offsets, not exact span ids.
+  const sentence = sentenceAtFragment(xray, locator, chapterIndex)
+  if (mode === "audio") {
+    return sentence === null
+      ? null
+      : {
+          chapterIndex,
+          start: Math.max(0, sentence - 39),
+          boundary: sentence,
+          source: "audio",
+        }
+  }
+  if (sentence !== null)
+    return {
+      chapterIndex,
+      start: sentence,
+      boundary: sentence,
+      source: "sentence",
+    }
+  return {
+    chapterIndex,
+    start: chapter.start,
+    boundary: chapter.start - 1,
+    source: "previous",
+  }
+}
+
+/** A preview or an All mentions link can restrict knowledge, never extend it. */
+export function getXraySnapshot({
   xray,
   locator,
   mode,
-  isPlaying = false,
-  returnPosition,
+  previewAnchor,
+  selectionBoundary,
 }: {
-  xray: Xray | null | undefined
+  xray: Xray
   locator: ReadiumLocator | null | undefined
   mode: "text" | "audio"
-  isPlaying?: boolean | undefined
-  returnPosition?: Passage | null | undefined
-}): number {
-  if (!xray) return -1
-  const pageCharacters =
-    mode === "text" && !isPlaying ? XRAY_TEXT_PAGE_CHARACTERS : 0
-  return Math.max(
-    boundaryAtLocator(xray, locator, pageCharacters),
-    boundaryAtLocator(xray, returnPosition?.locator, pageCharacters),
-  )
-}
-
-/**
- * Of the reader's position and the position a jump would return them to, the
- * one further into the book: the place they have actually read to.
- *
- * An X-Ray jump returns here. While hopping between old mentions that keeps
- * the reader's real place; after reading on past an old jump, it is where
- * they are now, not where that old jump started.
- */
-export function getFurthestReadLocator(
-  xray: Xray,
-  locator: ReadiumLocator | null | undefined,
-  returnPosition: Passage | null | undefined,
-): ReadiumLocator | undefined {
-  const saved = returnPosition?.locator
-  if (!saved || !locator) return saved ?? locator ?? undefined
-  return boundaryAtLocator(xray, saved, 0) > boundaryAtLocator(xray, locator, 0)
-    ? saved
-    : locator
-}
-
-function boundaryAtLocator(
-  xray: Xray,
-  boundaryLocator: ReadiumLocator | null | undefined,
-  pageCharacters: number,
-): number {
-  if (!boundaryLocator) return -1
-
-  let chapterIndex = -1
-  try {
-    chapterIndex = chapterIndexForHref(xray, boundaryLocator.href)
-  } catch {
-    // A malformed href cannot anchor text offsets or layout progression.
+  previewAnchor?: ReadiumLocator | undefined
+  selectionBoundary?: number | undefined
+}): XraySnapshot | null {
+  if (!locator) return null
+  const page = locate(xray, locator, mode)
+  if (!page) return null
+  if (previewAnchor) {
+    const origin = locate(xray, previewAnchor, mode)
+    if (!origin) return null
+    page.boundary = Math.min(page.boundary, origin.boundary)
   }
-  const chapter = xray.chapters[chapterIndex]
-  const locations = boundaryLocator.locations
-  // An explicitly kept search hit is a text coordinate, not a measured page.
-  // Use its start; the search result's match length does not advance X-Ray.
-  const textEnd =
-    locations?.textEnd ??
-    (locations?.searchMatchLength ? locations.textStart : undefined)
-  if (
-    chapter?.lengths.length &&
-    textEnd !== undefined &&
-    Number.isFinite(textEnd) &&
-    textEnd >= 0
-  ) {
-    return textEnd === 0
-      ? -1
-      : (ordinalAtTextOffset(xray, chapterIndex, textEnd - 1) ?? -1)
+  if (selectionBoundary !== undefined) {
+    page.boundary = Math.min(page.boundary, selectionBoundary)
   }
-
-  for (const fragment of boundaryLocator.locations?.fragments ?? []) {
-    const ordinal = ordinalOfFragment(xray, fragment)
-    if (ordinal !== null && ordinal >= 0) {
-      return pageCharacters
-        ? advanceByCharacters(xray, ordinal, pageCharacters)
-        : ordinal
-    }
-  }
-
-  const progression = boundaryLocator.locations?.progression
-  if (
-    !chapter?.lengths.length ||
-    progression === undefined ||
-    !Number.isFinite(progression)
-  )
-    return -1
-
-  // Layout can already be ahead of the text (for example a long in-chapter
-  // contents page). Never compound that fallback's error with a page allowance.
-  return ordinalAtProgression(xray, chapterIndex, progression) ?? -1
+  return page
 }
 
 /** Standalone audio locators have no aligned text position, even with an ebook. */

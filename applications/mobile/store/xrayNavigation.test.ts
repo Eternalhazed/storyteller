@@ -16,7 +16,7 @@ import {
   type ReadiumManifest,
 } from "@/modules/readium/src/Readium.types"
 
-import { getXrayBoundary } from "./xrayBoundary"
+import { getXraySnapshot } from "./xrayBoundary"
 import {
   type XrayScope,
   buildXrayJump,
@@ -74,7 +74,11 @@ const xray: Xray = {
     entity(3, "thing", [3, 5]),
     entity(4, "character", [110]),
   ],
-  segments: [],
+  segments: [
+    { start: 0, end: 21, summary: null },
+    { start: 50, end: 91, summary: null },
+    { start: 100, end: 141, summary: null },
+  ],
   sentences: Object.fromEntries(
     Array.from({ length: 150 }, (_, i) => [i, `Sentence ${i}.`]),
   ),
@@ -113,31 +117,66 @@ function scoped(
   scope: XrayScope,
   type: Xray["entities"][number]["type"] | null = null,
   boundary = 95,
+  start = 80,
 ) {
   return getScopedXrayEntities({
     xray,
     views: viewXray(xray, boundary),
-    boundary,
+    snapshot: { start, boundary, chapterIndex: 1, source: "page" },
     scope,
     type,
   })
 }
 
-test("Just now uses the last 40 sentences and sorts by the latest mention", () => {
+test("This page includes only mentions in the measured interval, newest first", () => {
   assert.deepEqual(
-    scoped("now").entities.map((item) => item.id),
+    scoped("now").map((item) => item.id),
     [1, 0],
   )
   assert.deepEqual(
-    scoped("now", null, 94).entities.map((item) => item.id),
-    [1, 0, 2],
+    scoped("now", null, 95, 81).map((item) => item.id),
+    [1],
   )
-  assert.equal(scoped("now").entities[1]!.mentions.length, 7)
+  assert.deepEqual(scoped("now", null, 93, 81), [])
+  assert.deepEqual(
+    scoped("now").map((item) => item.mentions),
+    [[94], [80]],
+  )
+  assert.deepEqual(scoped("chapter")[0]!.mentions, [50, 61, 70, 80])
+  assert.deepEqual(scoped("book")[0]!.mentions, [0, 10, 20, 50, 61, 70, 80])
+})
+
+test("a preview ahead of the reader cannot show earlier names as this chapter or page", () => {
+  const snapshot = getXraySnapshot({
+    xray,
+    locator: {
+      href: "text/c2.xhtml",
+      type: "application/xhtml+xml",
+      locations: { textStart: 0, textEnd: 1000, textLength: 5000 },
+    },
+    previewAnchor: {
+      href: "text/c1.xhtml",
+      type: "application/xhtml+xml",
+      locations: { fragments: ["c1-s20"] },
+    },
+    mode: "text",
+  })!
+  const views = viewXray(xray, snapshot.boundary)
+  assert.deepEqual(
+    views.map((entry) => entry.id),
+    [0, 3, 1],
+  )
+  for (const scope of ["now", "chapter"] as const) {
+    assert.deepEqual(
+      getScopedXrayEntities({ xray, views, snapshot, scope, type: null }),
+      [],
+    )
+  }
 })
 
 test("This chapter ranks by mentions in the current chapter, not across the book", () => {
   assert.deepEqual(
-    scoped("chapter", null, 99).entities.map((item) => item.id),
+    scoped("chapter", null, 99).map((item) => item.id),
     [0, 2, 1],
   )
   const changedCounts: Xray = {
@@ -151,41 +190,39 @@ test("This chapter ranks by mentions in the current chapter, not across the book
     getScopedXrayEntities({
       xray: changedCounts,
       views: viewXray(changedCounts, 95),
-      boundary: 95,
+      snapshot: { chapterIndex: 1, start: 80, boundary: 95, source: "page" },
       scope: "chapter",
       type: null,
-    }).entities.map((item) => item.id),
+    }).map((item) => item.id),
     [1, 0],
   )
 })
 
 test("Book so far preserves viewXray order and never reveals future entities", () => {
-  assert.deepEqual(scoped("book").entities, viewXray(xray, 95))
-  assert.ok(!scoped("book").entities.some((item) => item.id === 4))
+  assert.deepEqual(scoped("book"), viewXray(xray, 95))
+  assert.ok(!scoped("book").some((item) => item.id === 4))
   assert.ok(
-    scoped("book").entities.every((item) =>
-      item.mentions.every((at) => at <= 95),
-    ),
+    scoped("book").every((item) => item.mentions.every((at) => at <= 95)),
   )
 })
 
-test("empty scopes fall back through the next wider scopes with the type filter intact", () => {
-  assert.equal(scoped("now", "group").scope, "chapter")
+test("type filters never silently broaden the selected scope", () => {
+  assert.deepEqual(scoped("now", "group"), [])
   assert.deepEqual(
-    scoped("now", "group").entities.map((item) => item.id),
+    scoped("chapter", "group").map((item) => item.id),
     [2],
   )
-  assert.equal(scoped("now", "thing").scope, "book")
+  assert.deepEqual(scoped("now", "thing"), [])
+  assert.deepEqual(scoped("chapter", "thing"), [])
   assert.deepEqual(
-    scoped("now", "thing").entities.map((item) => item.id),
+    scoped("book", "thing").map((item) => item.id),
     [3],
   )
-  assert.equal(scoped("chapter", "thing").scope, "book")
   assert.deepEqual(
-    scoped("now", "place").entities.map((item) => item.id),
+    scoped("now", "place").map((item) => item.id),
     [1],
   )
-  assert.deepEqual(scoped("now", "group", -1).entities, [])
+  assert.deepEqual(scoped("now", "group", -1), [])
 })
 
 test("summaries prefer descriptions, then the latest visible source sentence", () => {
@@ -222,7 +259,7 @@ test("chapter links preserve the open edition's href and MIME type, resolving ne
     {
       href: "text/c3.xhtml",
       type: "application/xhtml+xml",
-      title: "Chapter 3",
+      title: "Section 3",
     },
   ])
 })
@@ -291,13 +328,18 @@ test("TOC links can supply a target, but a missing media type is not invented", 
   )
 })
 
-test("readaloud jumps carry the sentence fragment and character progression", () => {
+test("synced narration preserves the sentence fragment and character progression", () => {
+  const currentLocator = {
+    href: "text/c1.xhtml",
+    type: "text/html",
+    locations: { fragments: ["c1-s27"] },
+  }
   const jump = buildXrayJump({
     xray,
     ordinal: 25,
     chapterLinks: getXrayChapterLinks(xray, manifest),
     format: "readaloud",
-    currentLocator: null,
+    currentLocator,
   })
   assert.deepEqual(jump, {
     locator: {
@@ -306,8 +348,26 @@ test("readaloud jumps carry the sentence fragment and character progression", ()
       title: "First chapter",
       locations: { fragments: ["c1-s25"], progression: 0.5 },
     },
-    currentLocator: undefined,
+    currentLocator,
   })
+})
+
+test("an imported read-along with unknown sentence IDs opens the quote instead of a missing fragment", () => {
+  for (const fragments of [[], ["s100"]]) {
+    const jump = buildXrayJump({
+      xray,
+      ordinal: 25,
+      chapterLinks: getXrayChapterLinks(xray, manifest),
+      format: "readaloud",
+      currentLocator: {
+        href: "text/c1.xhtml",
+        type: "text/html",
+        locations: { fragments },
+      },
+    })
+    assert.deepEqual(jump?.locator.locations, { progression: 0.5 })
+    assert.deepEqual(jump?.locator.text, { highlight: "Sentence 25." })
+  }
 })
 
 test("plain ebook jumps carry the exact sentence quote, with progression as fallback", () => {
@@ -360,7 +420,7 @@ test("invalid ordinals, unavailable targets, and standalone audio do not produce
   )
 })
 
-test("successive fact or mention jumps keep the original return locator and spoiler boundary", () => {
+test("successive jumps keep the original return locator but not its later facts", () => {
   const realPosition: ReadiumLocator = {
     href: "OEBPS/text/c2.xhtml",
     type: "application/xhtml+xml",
@@ -385,24 +445,17 @@ test("successive fact or mention jumps keep the original return locator and spoi
     returnPosition,
   })!
   assert.strictEqual(second.currentLocator, realPosition)
-  assert.equal(
-    getXrayBoundary({
-      xray,
-      locator: second.locator,
-      mode: "audio",
-      returnPosition,
-    }),
-    55,
-  )
-  assert.equal(
-    getXrayBoundary({
-      xray,
-      locator: second.locator,
-      mode: "text",
-      returnPosition,
-    }),
-    64,
-  )
+  for (const mode of ["audio", "text"] as const) {
+    assert.equal(
+      getXraySnapshot({
+        xray,
+        locator: second.locator,
+        mode,
+        previewAnchor: returnPosition.locator,
+      })?.boundary,
+      3,
+    )
+  }
 
   const afterDismissal = buildXrayJump({
     xray,
@@ -415,32 +468,15 @@ test("successive fact or mention jumps keep the original return locator and spoi
   assert.strictEqual(afterDismissal.currentLocator, second.locator)
 })
 
-test("a jump returns to the reader's place, not to an older return position behind it", () => {
-  const chapterLinks = getXrayChapterLinks(xray, manifest)
-  const readTo: ReadiumLocator = {
-    href: "OEBPS/text/c2.xhtml",
-    type: "application/xhtml+xml",
-    locations: { fragments: ["c2-s5"], progression: 0.1 },
-  }
-  // Left behind by an earlier Contents jump from the start of the book.
-  const staleReturn = {
-    locator: {
-      href: "OEBPS/text/c1.xhtml",
-      type: "application/xhtml+xml",
-      locations: { fragments: ["c1-s0"], progression: 0 },
-    },
-  }
-
-  const jump = buildXrayJump({
-    xray,
-    ordinal: 10,
-    chapterLinks,
-    format: "readaloud",
-    currentLocator: readTo,
-    returnPosition: staleReturn,
-  })!
-
-  assert.strictEqual(jump.currentLocator, readTo)
+test("a title shared by several TOC anchors cannot be assigned to every mention", () => {
+  const links = getXrayChapterLinks(xray, {
+    ...manifest,
+    toc: [
+      { href: "text/c1.xhtml#start", title: "Chapter 1" },
+      { href: "text/c1.xhtml#later", title: "Chapter 2" },
+    ],
+  })
+  assert.equal(links[0]?.title, "Section 1")
 })
 
 test("detail rows contain visible facts and mentions, grouped by chapter in either order", () => {
@@ -450,16 +486,21 @@ test("detail rows contain visible facts and mentions, grouped by chapter in eith
       {
         ...xray.entities[0]!,
         facts: [
-          { at: 20, sentence: 6, text: "A visible fact" },
-          { at: 140, sentence: 100, text: "A future fact" },
+          { at: 20, sentence: 10, text: "A misleading paraphrase" },
+          { at: 140, sentence: 130, text: "A future fact" },
         ],
       },
     ],
   }
+  withFacts.sentences = {
+    ...xray.sentences,
+    10: "Entity 0 returned.",
+    130: "Entity 0 reveals a future fact.",
+  }
   const visible = viewXray(withFacts, 95)[0]!
   const chapterLinks = getXrayChapterLinks(withFacts, manifest)
   assert.deepEqual(viewXray(withFacts, 19)[0]!.facts, [])
-  assert.equal(viewXray(withFacts, 20)[0]!.facts[0]!.sentence, 6)
+  assert.equal(viewXray(withFacts, 20)[0]!.facts[0]!.sentence, 10)
   const newest = getXrayDetailRows({
     xray: withFacts,
     entity: visible,
@@ -490,12 +531,23 @@ test("detail rows contain visible facts and mentions, grouped by chapter in eith
   )
   assert.deepEqual(
     newest.filter((row) => row.kind === "fact").map((row) => row.text),
-    ["A visible fact"],
+    ["Entity 0 returned."],
   )
   assert.equal(newest.find((row) => row.key === "mention:80")!.kind, "mention")
   assert.ok(!JSON.stringify(newest).includes("future fact"))
   const fact = newest.find((row) => row.kind === "fact")!
-  assert.equal(fact.ordinal, 6)
+  assert.equal(fact.ordinal, 10)
+  assert.equal(fact.source, "First chapter · Sentence 11")
+  assert.deepEqual(
+    buildXrayJump({
+      xray: withFacts,
+      ordinal: fact.ordinal,
+      chapterLinks,
+      format: "ebook",
+      currentLocator: null,
+    })!.locator.text,
+    { highlight: fact.text },
+  )
   assert.deepEqual(
     buildXrayJump({
       xray: withFacts,
@@ -505,10 +557,10 @@ test("detail rows contain visible facts and mentions, grouped by chapter in eith
       currentLocator: {
         href: "text/c2.xhtml",
         type: "application/xhtml+xml",
-        locations: { progression: 0.9 },
+        locations: { fragments: ["c2-s45"], progression: 0.9 },
       },
     })!.locator.locations,
-    { fragments: ["c1-s6"], progression: 0.12 },
+    { fragments: ["c1-s10"], progression: 0.2 },
   )
 
   const oldest = getXrayDetailRows({
@@ -540,8 +592,8 @@ test("unnamed chapters retain distinct book ordinals after reversing the mention
     getXrayDetailRows({ xray, entity, chapterLinks, newestFirst })
       .filter((row) => row.kind === "chapter")
       .map((row) => row.title)
-  assert.deepEqual(headings(false), ["Chapter 1", "Chapter 2"])
-  assert.deepEqual(headings(true), ["Chapter 2", "Chapter 1"])
+  assert.deepEqual(headings(false), ["Section 1", "Section 2"])
+  assert.deepEqual(headings(true), ["Section 2", "Section 1"])
 })
 
 test("key facts follow the same order as mentions", () => {
@@ -551,11 +603,16 @@ test("key facts follow the same order as mentions", () => {
       {
         ...xray.entities[0]!,
         facts: [
-          { at: 20, sentence: 6, text: "Earlier fact" },
-          { at: 90, sentence: 70, text: "Later fact" },
+          { at: 20, sentence: 10, text: "Entity 0 arrives." },
+          { at: 90, sentence: 70, text: "Entity 0 leaves." },
         ],
       },
     ],
+  }
+  withFacts.sentences = {
+    ...xray.sentences,
+    10: "Entity 0 arrives.",
+    70: "Entity 0 leaves.",
   }
   const entity = viewXray(withFacts, 95)[0]!
   const chapterLinks = getXrayChapterLinks(withFacts, manifest)
@@ -564,8 +621,8 @@ test("key facts follow the same order as mentions", () => {
       .filter((row) => row.kind === "fact")
       .map((row) => row.text)
 
-  assert.deepEqual(factOrder(true), ["Later fact", "Earlier fact"])
-  assert.deepEqual(factOrder(false), ["Earlier fact", "Later fact"])
+  assert.deepEqual(factOrder(true), ["Entity 0 leaves.", "Entity 0 arrives."])
+  assert.deepEqual(factOrder(false), ["Entity 0 arrives.", "Entity 0 leaves."])
 })
 
 test("thousands of mentions remain separate virtualizable rows with stable unique keys", () => {
@@ -602,7 +659,7 @@ test("thousands of mentions remain separate virtualizable rows with stable uniqu
   assert.deepEqual(rows[1], {
     kind: "chapter",
     key: "chapter:0",
-    title: "Chapter 1",
+    title: "Section 1",
     count: 5000,
   })
   assert.deepEqual(rows[2], {

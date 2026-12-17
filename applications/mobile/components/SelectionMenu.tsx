@@ -11,11 +11,12 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { findEntity, viewXray } from "@storyteller/xray/view"
+import { viewXray } from "@storyteller/xray/view"
 
 import { type HighlightTint, highlightTints } from "@/colors"
 import { defaultPreferences } from "@/database/preferencesTypes"
 import { useColorTheme } from "@/hooks/useColorTheme"
+import { useXrayLocation } from "@/hooks/useXrayReader"
 import { CopyIcon } from "@/icons/CopyIcon"
 import { TrashIcon } from "@/icons/TrashIcon"
 import { THEME } from "@/lib/theme"
@@ -31,16 +32,10 @@ import {
   useUpdateGlobalPreferenceMutation,
   useUpdateHighlightMutation,
 } from "@/store/localApi"
-import {
-  getIsPlaying,
-  getReturnToPosition,
-} from "@/store/selectors/bookshelfSelectors"
-import { getXrayBoundary } from "@/store/xrayBoundary"
-import {
-  type XraySelection,
-  getSelectionXray,
-  getXraySelectionBoundary,
-} from "@/store/xraySelection"
+import { getCurrentlyPlayingFormat } from "@/store/selectors/bookshelfSelectors"
+import { getXraySnapshot } from "@/store/xrayBoundary"
+import { getScopedXrayEntities } from "@/store/xrayNavigation"
+import { type XraySelection, getSelectionXray } from "@/store/xraySelection"
 import { type UUID, randomUUID } from "@/uuid"
 
 import { HighlightColorPicker, HighlightSwatch } from "./HighlightColorPicker"
@@ -98,56 +93,46 @@ export function SelectionMenu({
   const { currentData: existingHighlight } = useGetHighlightQuery(
     highlightUuid ? { uuid: highlightUuid } : skipToken,
   )
-  const { data: book } = useGetBookQuery({ uuid: bookUuid })
-  const { data: xray } = useGetBookXrayQuery({ bookUuid })
-  const returnPosition = useAppSelector((state) =>
-    getReturnToPosition(state, bookUuid),
+  const { currentData: book } = useGetBookQuery({ uuid: bookUuid })
+  const { currentData: xray } = useGetBookXrayQuery({ bookUuid })
+  const format = useAppSelector(getCurrentlyPlayingFormat)
+  const { locator, previewAnchor } = useXrayLocation(
+    bookUuid,
+    format ?? undefined,
+    "text",
+    book?.position?.locator,
+    !!xray?.entities.length,
   )
-  const isPlaying = useAppSelector(getIsPlaying)
   const [liveSelection, setLiveSelection] = useState<ReadiumLocator | null>(
     null,
   )
-  const readerBoundary = useMemo(
-    () =>
-      getXrayBoundary({
-        xray,
-        locator: book?.position?.locator,
-        mode: "text",
-        isPlaying,
-        returnPosition,
-      }),
-    [xray, book?.position?.locator, isPlaying, returnPosition],
-  )
   const selectionLocator = existingHighlight?.locator ?? liveSelection
-  const selectedText = selectionLocator?.text?.highlight ?? ""
-  const hasSelection = !!selectedText.trim()
-  const selectionBoundary = useMemo(
+  const hasSelection = !!selectionLocator?.text?.highlight?.trim()
+  const snapshot = useMemo(
     () =>
-      returnPosition
-        ? readerBoundary
-        : getXraySelectionBoundary({
+      xray && hasSelection
+        ? getXraySnapshot({ xray, locator, mode: "text", previewAnchor })
+        : null,
+    [xray, hasSelection, locator, previewAnchor],
+  )
+  const views = useMemo(
+    () =>
+      xray && snapshot
+        ? getScopedXrayEntities({
             xray,
-            readerBoundary,
-            readerLocator: book?.position?.locator,
-            selection: selectionLocator,
-          }),
-    [
-      xray,
-      readerBoundary,
-      book?.position?.locator,
-      selectionLocator,
-      returnPosition,
-    ],
+            views: viewXray(xray, snapshot.boundary),
+            snapshot,
+            scope: "now",
+            type: null,
+          })
+        : [],
+    [xray, snapshot],
   )
-  const selectionViews = useMemo(
-    () => (xray && hasSelection ? viewXray(xray, selectionBoundary) : []),
-    [xray, selectionBoundary, hasSelection],
+  const selectedXray = useMemo(
+    () =>
+      getSelectionXray({ xray, snapshot, views, selection: selectionLocator }),
+    [xray, snapshot, views, selectionLocator],
   )
-  const selectedXray = useMemo(() => {
-    if (!selectedText.trim() || !selectionViews.length) return null
-    const entity = findEntity(selectionViews, selectedText)
-    return entity ? { boundary: selectionBoundary, entity } : null
-  }, [selectionViews, selectionBoundary, selectedText])
 
   useEffect(() => {
     if (!xray?.entities.length || highlightUuid) return
@@ -333,9 +318,8 @@ export function SelectionMenu({
                       setLiveSelection(selection)
                       const latest = getSelectionXray({
                         xray,
-                        readerBoundary,
-                        freezeBoundary: !!returnPosition,
-                        readerLocator: book?.position?.locator,
+                        snapshot,
+                        views,
                         selection,
                       })
                       if (latest) onXray(latest)

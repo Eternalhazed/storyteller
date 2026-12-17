@@ -25,7 +25,8 @@ Names:
 
 What to write:
 - "description": one or two sentences, at most 40 words, in the present tense. Say first who or what this is, then where things stand for it as of the end of this passage. For a known entity, revise its existing description, keeping what still matters; do not just narrate this passage.
-- "facts": what a reader coming back to the book would want to be reminded of: who someone is to someone else, a turning point, a death, a promise, a discovery, a change of side or status. Most entities have none in most passages, and none has more than two. Leave out routine actions and dialogue. Each fact is one short sentence, with the number of the passage sentence that states it. For a new entity, give one fact saying how it enters the story.
+- "facts": select up to two short sentences that establish an important relationship, introduction, turning point, promise, discovery or change of status. Most entities have none. Leave out routine actions, speculation and dialogue.
+- For each fact, "sentence" is the bracketed number and "text" must be the ENTIRE sentence copied verbatim, including punctuation but not the number (maximum 240 characters). It must name this entity or one of its aliases and state the fact on its own. Never paraphrase, splice, shorten, or resolve pronouns. If no such sentence exists, return an empty facts array, even for new entities.
 - "summary": one or two sentences on what happens in this passage.
 - Write in the language of the passage.`
 

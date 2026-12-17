@@ -6,6 +6,7 @@ import {
   ArrowUpDown,
   ChevronRight,
   ListChecks,
+  RefreshCw,
   TextQuote,
 } from "lucide-react-native"
 import { useCallback, useMemo, useState } from "react"
@@ -28,16 +29,16 @@ import { Button } from "@/components/ui/button"
 import { Icon } from "@/components/ui/icon"
 import { Text } from "@/components/ui/text"
 import { useIsFocused } from "@/hooks/useIsFocused"
+import { useXrayLocation } from "@/hooks/useXrayReader"
 import { cn } from "@/lib/utils"
 import { useAppDispatch, useAppSelector } from "@/store/appState"
 import { passageSlice } from "@/store/slices/passageSlice"
 import { useGetBookQuery, useGetBookXrayQuery } from "@/store/localApi"
 import {
   getCurrentlyPlayingFormat,
-  getIsPlaying,
   getReturnToPosition,
 } from "@/store/selectors/bookshelfSelectors"
-import { canUseXray, getXrayBoundary } from "@/store/xrayBoundary"
+import { canUseXray, getXraySnapshot } from "@/store/xrayBoundary"
 import {
   type XrayChapterLink,
   type XrayDetailRow,
@@ -94,7 +95,12 @@ interface Props {
 export function XRay(props: Props) {
   const isFocused = useIsFocused()
   // A blurred tab or closed sheet owns no position subscription or view work.
-  return isFocused ? <XrayContent {...props} /> : null
+  return isFocused ? (
+    <XrayContent
+      key={`${props.bookUuid}:${props.format}:${props.mode}`}
+      {...props}
+    />
+  ) : null
 }
 
 function XrayContent({
@@ -109,47 +115,51 @@ function XrayContent({
   const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
   const format = formatProp ?? selectedFormat ?? "readaloud"
   const paddingBottom = useReaderFormSheetScrollPaddingBottom()
-  const isPlaying = useAppSelector(getIsPlaying)
   const [scope, setScope] = useState(getLastXrayScope)
   const [type, setType] = useState<XrayEntityView["type"] | null>(null)
   const [entityId, setEntityId] = useState<number | null>(
     initialEntityId ?? null,
   )
-  const { data: book } = useGetBookQuery(
+  const { currentData: book } = useGetBookQuery(
     bookUuid ? { uuid: bookUuid } : skipToken,
   )
-  const { data: xray, isLoading } = useGetBookXrayQuery(
+  const { currentData: xray, isLoading } = useGetBookXrayQuery(
     bookUuid ? { bookUuid } : skipToken,
   )
   const returnPosition = useAppSelector((state) =>
     bookUuid ? getReturnToPosition(state, bookUuid) : null,
   )
-  const currentLocator = book?.position?.locator
+  const {
+    locator: currentLocator,
+    previewAnchor,
+    refresh,
+  } = useXrayLocation(
+    bookUuid,
+    format,
+    mode,
+    book?.position?.locator,
+    !!xray?.entities.length,
+  )
   const manifest =
     format === "readaloud"
       ? book?.readaloud?.epubManifest
       : format === "ebook"
         ? book?.ebook?.manifest
         : null
-  const boundary = useMemo(
+  const snapshot = useMemo(
     () =>
-      Math.max(
-        getXrayBoundary({
-          xray,
-          locator: currentLocator,
-          mode,
-          isPlaying,
-          returnPosition,
-        }),
-        !returnPosition &&
-          xray &&
-          selectionBoundary !== undefined &&
-          chapterIndexOf(xray, selectionBoundary) !== -1
-          ? selectionBoundary
-          : -1,
-      ),
-    [xray, currentLocator, mode, isPlaying, returnPosition, selectionBoundary],
+      xray
+        ? getXraySnapshot({
+            xray,
+            locator: currentLocator,
+            mode,
+            previewAnchor,
+            selectionBoundary,
+          })
+        : null,
+    [xray, currentLocator, mode, previewAnchor, selectionBoundary],
   )
+  const boundary = snapshot?.boundary ?? -1
   const views = useMemo(
     () => (xray ? viewXray(xray, boundary) : []),
     [xray, boundary],
@@ -160,10 +170,10 @@ function XrayContent({
   )
   const scoped = useMemo(
     () =>
-      xray
-        ? getScopedXrayEntities({ xray, views, boundary, scope, type })
-        : { scope, entities: [] },
-    [xray, views, boundary, scope, type],
+      xray && snapshot
+        ? getScopedXrayEntities({ xray, views, snapshot, scope, type })
+        : [],
+    [xray, views, snapshot, scope, type],
   )
   const entity = views.find((view) => view.id === entityId)
   const returnToList = useCallback(() => setEntityId(null), [])
@@ -206,6 +216,47 @@ function XrayContent({
     )
   }
 
+  if (currentLocator === undefined) return <LoadingView />
+  if (!snapshot) {
+    return (
+      <View className="flex-1 items-center justify-center px-8 py-12">
+        <Text className="text-muted-foreground text-center">
+          {mode === "audio"
+            ? "X-Ray needs a synced narration position."
+            : "X-Ray couldn’t match this page."}
+        </Text>
+        {mode === "text" && (
+          <Button className="mt-3" variant="outline" onPress={refresh}>
+            <Text>Check current page</Text>
+          </Button>
+        )}
+      </View>
+    )
+  }
+
+  const labels = {
+    ...xrayScopeLabels,
+    now:
+      snapshot.source === "audio"
+        ? "Just now"
+        : snapshot.source === "sentence"
+          ? "This sentence"
+          : xrayScopeLabels.now,
+  }
+  const emptyScope = {
+    book: "in the book so far",
+    chapter: "in this chapter yet",
+    now:
+      mode === "audio"
+        ? "in the recent narration"
+        : snapshot.source === "sentence"
+          ? "in this sentence"
+          : "on this page",
+  }
+  const category =
+    entityTypes.find((entry) => entry.type === type)?.label.toLowerCase() ??
+    "entries"
+
   if (entity) {
     return (
       <XrayDetails
@@ -236,10 +287,10 @@ function XrayContent({
               key={value}
               value={value}
               className="h-10 min-w-0 flex-1 px-1 sm:h-10"
-              accessibilityLabel={`X-Ray scope: ${xrayScopeLabels[value]}`}
+              accessibilityLabel={`X-Ray scope: ${labels[value]}`}
             >
               <Text className="text-sm font-medium" numberOfLines={1}>
-                {xrayScopeLabels[value]}
+                {labels[value]}
               </Text>
             </ButtonGroupButton>
           ))}
@@ -284,6 +335,18 @@ function XrayContent({
               </Button>
             )
           })}
+          {mode === "text" && selectionBoundary === undefined && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-9 flex-row items-center gap-1.5 px-3 sm:h-9"
+              accessibilityLabel="Refresh X-Ray for the current page"
+              onPress={refresh}
+            >
+              <Icon as={RefreshCw} size={14} />
+              <Text className="text-xs">Use current page</Text>
+            </Button>
+          )}
         </View>
       </View>
       <EntityList
@@ -291,36 +354,27 @@ function XrayContent({
         className="flex-1"
         contentContainerClassName="pt-1"
         contentContainerStyle={{ paddingBottom }}
-        data={scoped.entities}
+        data={scoped}
         estimatedItemSize={84}
         ItemSeparatorComponent={EntitySeparator}
         recycleItems
         renderScrollComponent={renderSheetScrollView}
         keyExtractor={(item) => String(item.id)}
-        ListHeaderComponent={
-          scoped.scope !== scope && scoped.entities.length ? (
-            <Text className="text-muted-foreground px-3 pt-2 pb-1 text-xs">
-              {scope === "now"
-                ? "No names in the last few pages."
-                : "No names in this chapter yet."}
-              {` Showing ${xrayScopeLabels[scoped.scope].toLowerCase()}.`}
-            </Text>
-          ) : null
-        }
         ListEmptyComponent={
           <Text className="text-muted-foreground px-6 py-8 text-center">
-            {type
-              ? `${entityTypes.find((entry) => entry.type === type)!.label} appear here once the book introduces them.`
-              : "People, places, groups and things appear here once the book introduces them."}
+            {snapshot.source === "previous" && scope !== "book"
+              ? "X-Ray couldn’t locate this page. Book so far includes only earlier sections."
+              : `No ${category} ${emptyScope[scope]}.`}
           </Text>
         }
         renderItem={({ item }) => {
           const summary = getXrayEntitySummary(item)
+          const countLabel = `${item.mentions.length}\u00a0${item.mentions.length === 1 ? "mention" : "mentions"}`
           return (
             <Button
               className="active:bg-secondary h-auto flex-row items-start justify-start gap-3 rounded-none px-3 py-3 sm:h-auto"
               variant="ghost"
-              accessibilityLabel={`Open X-Ray for ${item.name}, ${xrayEntityTypeLabels[item.type]}, ${item.mentions.length} mentions`}
+              accessibilityLabel={`Open X-Ray for ${item.name}, ${xrayEntityTypeLabels[item.type]}, ${countLabel}`}
               onPress={() => setEntityId(item.id)}
             >
               <XrayTypeBadge type={item.type} />
@@ -332,9 +386,11 @@ function XrayContent({
                   >
                     {item.name}
                   </Text>
-                  <Text className="text-muted-foreground text-xs">
-                    {item.mentions.length}{" "}
-                    {item.mentions.length === 1 ? "mention" : "mentions"}
+                  <Text
+                    className="text-muted-foreground shrink-0 text-xs"
+                    numberOfLines={1}
+                  >
+                    {countLabel}
                   </Text>
                 </View>
                 {summary && (
@@ -342,7 +398,7 @@ function XrayContent({
                     className="text-muted-foreground text-sm leading-5 font-normal"
                     numberOfLines={2}
                   >
-                    {summary}
+                    {item.description ? summary : `“${summary}”`}
                   </Text>
                 )}
               </View>
@@ -507,17 +563,23 @@ function XrayDetails({
               <Button
                 {...jumpProps}
                 className="active:bg-secondary h-auto flex-row items-start justify-start gap-3 rounded-none px-3 py-2.5 sm:h-auto"
-                accessibilityLabel={`Go to key fact: ${item.text}`}
+                accessibilityLabel={`${item.text} Source: ${item.source}`}
               >
-                <View className="bg-muted-foreground mt-2 h-1.5 w-1.5 rounded-full" />
-                <Text className="min-w-0 flex-1 text-sm leading-5 font-normal">
-                  {item.text}
-                </Text>
-                <Icon
-                  as={ChevronRight}
-                  size={16}
-                  className="text-muted-foreground mt-0.5"
-                />
+                <View className="min-w-0 flex-1 gap-1">
+                  <Text className="text-sm leading-5 font-normal">
+                    “{item.text}”
+                  </Text>
+                  <Text className="text-muted-foreground text-xs">
+                    {canJump ? "Open passage" : "Source"} · {item.source}
+                  </Text>
+                </View>
+                {canJump && (
+                  <Icon
+                    as={ChevronRight}
+                    size={16}
+                    className="text-muted-foreground mt-0.5"
+                  />
+                )}
               </Button>
             )
           }

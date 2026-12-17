@@ -1,3 +1,5 @@
+import type { XrayEntity, XrayFact } from "./model.ts"
+
 /**
  * Finds literal occurrences of entity names in sentence text.
  *
@@ -25,6 +27,29 @@ export function normalizeText(text: string): string {
     .normalize("NFC")
     .replace(/[\u2018\u2019\u02BC]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
+}
+
+/** Collapse EPUB indentation without changing the words or punctuation. */
+export function tidySentence(sentence: string): string {
+  return sentence.replace(/\s+/gu, " ").trim()
+}
+
+/** A source must name this entity under an alias known by the fact's stamp. */
+export function isFactMention(entity: XrayEntity, fact: XrayFact): boolean {
+  let low = 0
+  let high = entity.mentions.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    const mention = entity.mentions[middle]
+    if (!mention) return false
+    const [ordinal, alias] = mention
+    if (ordinal === fact.sentence) {
+      return (entity.aliases[alias]?.at ?? Infinity) <= fact.at
+    }
+    if (ordinal < fact.sentence) low = middle + 1
+    else high = middle
+  }
+  return false
 }
 
 export function aliasKey(alias: string): string {

@@ -182,6 +182,18 @@ test("deletes every archive and extracted copy when an import fails", async () =
   assert.deepEqual(tree(), ["documents", "documents/books"])
 })
 
+test("retains saved map editions on a format switch and removes them with the book", async () => {
+  seedCopies("ebook", "readaloud")
+  const folder = `documents/books/maps/${UUID}`
+  const map = `${folder}/atlas.jpg`
+  fs.dirs.add(folder)
+  fs.files.add(map)
+  await deleteLocalBookFiles(UUID, "ebook")
+  assert.ok(fs.files.has(map))
+  await deleteLocalBookFiles(UUID)
+  assert.ok(!fs.files.has(map))
+})
+
 test("deletes the cover written before the book record existed", async () => {
   const cover = `file://documents/books/covers/${UUID}.jpeg`
   fs.dirs.add(`documents/books/covers`)

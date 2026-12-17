@@ -102,6 +102,9 @@ export function StorytellerProvider({ children }: { children: ReactNode }) {
       if (customFonts.length !== preferences.customFonts.length) {
         await updatePreference({ name: "customFonts", value: customFonts })
         if (
+          preferences.customFonts.some(
+            (f) => f.name === preferences.typography.fontFamily,
+          ) &&
           !customFonts.some((f) => f.name === preferences.typography.fontFamily)
         ) {
           await updatePreference({
@@ -115,9 +118,7 @@ export function StorytellerProvider({ children }: { children: ReactNode }) {
       SplashScreen.hideAsync()
     }
 
-    try {
-      setup()
-    } catch (e) {
+    void setup().catch((e: unknown) => {
       logger.error(e)
       setMigrationError({
         migrationName: "Startup",
@@ -129,12 +130,17 @@ export function StorytellerProvider({ children }: { children: ReactNode }) {
             ? e.toString()
             : "unknown",
       })
-    }
+    })
   }, [getPreferences, updatePreference])
 
   const dispatch = useAppDispatch()
 
   useEffect(() => {
+    if (migrationError) void SplashScreen.hideAsync()
+  }, [migrationError])
+
+  useEffect(() => {
+    if (!ready) return
     Linking.getInitialURL().then((url) => {
       if (!url?.startsWith("content://") && !url?.startsWith("file://")) return
       dispatch(bookImported({ url, from: "open-with" }))
@@ -146,7 +152,7 @@ export function StorytellerProvider({ children }: { children: ReactNode }) {
     })
 
     return () => subscription.remove()
-  }, [dispatch])
+  }, [dispatch, ready])
 
   return (
     <ThemeProvider

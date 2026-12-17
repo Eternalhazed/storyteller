@@ -1,7 +1,7 @@
 import { skipToken } from "@reduxjs/toolkit/query"
 import { Link } from "expo-router"
 import { BookOpen, Headphones, ScanSearch } from "lucide-react-native"
-import { View } from "react-native"
+import { Platform, View, useWindowDimensions } from "react-native"
 
 import { type Bookmark } from "@/database/bookmarks"
 import { cn } from "@/lib/utils"
@@ -15,6 +15,7 @@ import {
 import { canUseXray } from "@/store/xrayBoundary"
 
 import { BookmarkItem } from "./toolbarItems/BookmarkItem"
+import { BookMapsItem } from "./toolbarItems/BookMapsItem"
 import { NavigationItem } from "./toolbarItems/NavigationItem"
 import { SettingsItem } from "./toolbarItems/SettingsItem"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
@@ -38,6 +39,7 @@ export function Toolbar({
   readerBookmarkPage,
   vertical = false,
 }: Props) {
+  const { width } = useWindowDimensions()
   const bookUuid = useAppSelector(getCurrentlyPlayingBookUuid)
   const selectedFormat = useAppSelector(getCurrentlyPlayingFormat)
   const format = selectedFormat ?? "readaloud"
@@ -56,7 +58,7 @@ export function Toolbar({
       className={cn(
         "items-center",
         vertical ? "flex-col gap-1" : "flex-row",
-        mode === "text" && !vertical && "gap-1",
+        mode === "text" && !vertical && width >= 360 && "gap-1",
       )}
     >
       {mode === "text" ? (
@@ -68,6 +70,9 @@ export function Toolbar({
         </>
       )}
       <NavigationItem mode={mode} />
+      {mode === "text" && Platform.OS === "android" && bookUuid && (
+        <BookMapsItem key={`${bookUuid}:${format}`} bookUuid={bookUuid} />
+      )}
       {hasXray && (
         <Link
           asChild

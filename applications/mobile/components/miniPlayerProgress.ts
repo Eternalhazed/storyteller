@@ -1,3 +1,18 @@
+import { positionToPageCount } from "@/links"
+
+export function formatPages(
+  position: number,
+  count: number,
+  remaining: boolean,
+) {
+  if (!count) return null
+  const total = positionToPageCount(count)
+  const current = positionToPageCount(Math.min(count, Math.max(1, position)))
+  if (!remaining) return `p. ${current}/${total}`
+  const left = total - current
+  return `${left} ${left === 1 ? "page" : "pages"} left`
+}
+
 /**
  * The share of the book read, from the locator's total progression. Home and
  * the mini player both report this one number, so they never disagree.

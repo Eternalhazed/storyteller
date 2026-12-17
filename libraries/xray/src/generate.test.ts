@@ -39,8 +39,8 @@ function createFakeModel(prompts: string[], failOnCall?: number): CallModel {
       return Promise.reject(new Error("model unavailable"))
     }
     prompts.push(user)
-    const sentence =
-      passageOf(user).findIndex((text) => text.includes("Ishmael")) + 1
+    const passage = passageOf(user)
+    const sentence = passage.findIndex((text) => text.includes("Ishmael")) + 1
     const output: SegmentOutput = {
       summary: `Passage ${prompts.length}`,
       entities: sentence
@@ -51,7 +51,7 @@ function createFakeModel(prompts: string[], failOnCall?: number): CallModel {
               name: "Ishmael",
               aliases: [],
               description: "The narrator.",
-              facts: [{ sentence, text: "Asks to be called Ishmael." }],
+              facts: [{ sentence, text: passage[sentence - 1]! }],
             },
           ]
         : [],
@@ -87,6 +87,77 @@ describe("generateXray", () => {
     }
     assert.strictEqual(ishmael.mentions[0]?.[0], ishmael.names[0].at)
     assert.strictEqual(xray.generator.version, 2)
+  })
+
+  it("publishes only complete named quotes, including after a legacy checkpoint", async () => {
+    const quote = "Mira did not betray the king."
+    const other = "Ronan betrayed the king."
+    const source = {
+      sha256: "test",
+      chapters: [
+        {
+          id: "one",
+          href: "one.xhtml",
+          sentences: [
+            "Mira did not\n  betray the king.",
+            other,
+            "The court waited. ".repeat(15),
+          ].map((text) => ({ text, endsBlock: true })),
+        },
+      ],
+    }
+    const entity = {
+      id: null,
+      type: "character",
+      name: "Mira",
+      aliases: [],
+      description: "",
+      facts: [
+        { sentence: 1, text: quote },
+        { sentence: 1, text: "Mira betrayed the king." },
+        { sentence: 2, text: quote },
+      ],
+    }
+    const notes: string[] = []
+    let saved: GenerationState | undefined
+    const { xray } = await generateXray(source, {
+      model: "test",
+      callModel: () =>
+        Promise.resolve({
+          inputTokens: 1,
+          outputTokens: 1,
+          output: {
+            summary: "",
+            entities: [
+              entity,
+              { ...entity, name: "Ronan", facts: [] },
+              {
+                ...entity,
+                facts: [
+                  { sentence: 2, text: other },
+                  { sentence: 1, text: "betray the king." },
+                ],
+              },
+            ],
+          },
+        }),
+      onRejection: (_, note) => notes.push(note),
+      onCheckpoint: (state) => {
+        saved = structuredClone(state)
+      },
+    })
+    const expected = [{ text: quote, sentence: 0, at: 2 }]
+    assert.deepStrictEqual(xray.entities[0]?.facts, expected)
+    assert.strictEqual(xray.sentences[0], quote)
+    assert.doesNotMatch(notes.join(" "), /Mira|Ronan|king/)
+    assert.ok(saved)
+    saved.entities[0]!.facts.push({ text: "An old paraphrase.", at: 0 })
+    const resumed = await generateXray(source, {
+      model: "test",
+      resume: saved,
+      callModel: () => assert.fail("must not reread the book"),
+    })
+    assert.deepStrictEqual(resumed.xray.entities[0]?.facts, expected)
   })
 
   it("resumes an interrupted run without rereading", async () => {

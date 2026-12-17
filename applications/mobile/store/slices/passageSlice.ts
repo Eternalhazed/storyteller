@@ -347,7 +347,7 @@ export const passageSlice = createSlice({
         return
       }
       const nav = inContext(state, context)
-      if (sentenceVisible && nav?.detached && !isMoving(nav.move)) {
+      if (sentenceVisible && nav?.detached && !nav.move) {
         state.navigation = null
       } else if (released && sentenceVisible === false) {
         detachNarration(state, context, locator)
@@ -369,7 +369,17 @@ export const passageSlice = createSlice({
       }: PayloadAction<{ context: PassageContext; locator: ReadiumLocator }>,
     ) {
       const nav = inContext(state, payload.context)
-      if ((!nav?.preview && !nav?.detached) || isMoving(nav.move)) return
+      if (!nav?.preview && !nav?.detached) return
+      // Play here checks the visible page; it never moves the reader. Do not
+      // lose a scroll during lookup and then reject every tap in the new chapter.
+      if (nav.move?.purpose === "play-here") {
+        if (
+          "locator" in nav.move.target &&
+          nav.move.target.locator.href.split("#", 1)[0] !==
+            payload.locator.href.split("#", 1)[0]
+        )
+          nav.move = null
+      } else if (isMoving(nav.move)) return
       nav.viewport = { locator: payload.locator }
     },
     moveFailed(state, { payload }: PayloadAction<{ id: string }>) {

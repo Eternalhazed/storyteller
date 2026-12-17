@@ -43,7 +43,10 @@ describe("applySegmentOutput", () => {
       {
         summary: "",
         entities: [
-          entity({ name: "Cato", facts: [{ sentence: 3, text: "Drops it." }] }),
+          entity({
+            name: "Cato",
+            facts: [{ sentence: 3, text: sentences[2]! }],
+          }),
         ],
       },
       first,
@@ -53,7 +56,7 @@ describe("applySegmentOutput", () => {
 
     assert.deepStrictEqual(rejections, [])
     assert.deepStrictEqual(entities[0]?.names, [{ text: "Cato", at: 2 }])
-    assert.deepStrictEqual(entities[0].facts, [{ text: "Drops it.", at: 2 }])
+    assert.deepStrictEqual(entities[0].facts, [{ text: sentences[2], at: 2 }])
     // The description may draw on the whole passage, so it waits for its end.
     assert.deepStrictEqual(entities[0].descriptions, [
       { text: "A centurion.", at: 2 },
@@ -283,7 +286,7 @@ describe("applySegmentOutput", () => {
             facts: [
               { sentence: 0, text: "Before the passage." },
               { sentence: 4, text: "After the passage." },
-              { sentence: 1, text: "Watches the recruits." },
+              { sentence: 1, text: sentences[0]! },
             ],
           }),
         ],
@@ -293,9 +296,7 @@ describe("applySegmentOutput", () => {
       sentences,
     )
 
-    assert.deepStrictEqual(entities[0]?.facts, [
-      { text: "Watches the recruits.", at: 0 },
-    ])
+    assert.deepStrictEqual(entities[0]?.facts, [{ text: sentences[0], at: 0 }])
     assert.strictEqual(rejections.length, 2)
   })
 })

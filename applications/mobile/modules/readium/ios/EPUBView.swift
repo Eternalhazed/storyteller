@@ -623,6 +623,21 @@ class EPUBView: ExpoView {
 
         let resources = Bundle.main.resourceURL!
 
+        let readingFonts = ["Source Serif 4", "Lora", "Atkinson Hyperlegible"].map { family in
+            let prefix = family.replacingOccurrences(of: " ", with: "")
+            let faces = ["Regular", "Italic", "Bold", "BoldItalic"].map { style in
+                CSSFontFace(
+                    file: FileURL(url: resources.appendingPathComponent("\(prefix)-\(style).ttf"))!,
+                    style: style.hasSuffix("Italic") ? .italic : .normal,
+                    weight: .standard(style.hasPrefix("Bold") ? .bold : .normal)
+                )
+            }
+            return CSSFontFamilyDeclaration(
+                fontFamily: FontFamily(rawValue: family),
+                fontFaces: faces
+            ).eraseToAnyHTMLFontFamilyDeclaration()
+        }
+
         let fontFamilyDeclarations = [
             CSSFontFamilyDeclaration(
                 fontFamily: FontFamily(rawValue: "OpenDyslexic"),
@@ -654,7 +669,7 @@ class EPUBView: ExpoView {
                     ),
                 ]
             ).eraseToAnyHTMLFontFamilyDeclaration(),
-        ] + props!.customFonts.map {
+        ] + readingFonts + props!.customFonts.map {
             CSSFontFamilyDeclaration(
                 fontFamily: FontFamily(rawValue: $0.name),
                 fontFaces: [

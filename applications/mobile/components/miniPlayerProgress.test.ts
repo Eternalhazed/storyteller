@@ -1,7 +1,24 @@
 import assert from "node:assert/strict"
 import { test } from "vitest"
 
-import { bookProgressFraction, formatBookPercent } from "./miniPlayerProgress"
+import {
+  bookProgressFraction,
+  formatBookPercent,
+  formatPages,
+} from "./miniPlayerProgress"
+
+test("remaining pages exclude the current page, including a partial last page", () => {
+  assert.equal(formatPages(1, 7, true), "2 pages left")
+  assert.equal(formatPages(6, 7, true), "1 page left")
+  assert.equal(formatPages(7, 7, true), "0 pages left")
+})
+
+test("page estimates stay within the loaded edition, or hide without positions", () => {
+  assert.equal(formatPages(0, 7, false), "p. 1/3")
+  assert.equal(formatPages(19, 7, false), "p. 3/3")
+  assert.equal(formatPages(19, 7, true), "0 pages left")
+  assert.equal(formatPages(1, 0, true), null)
+})
 
 test("a missing or broken total progression reads as the start of the book", () => {
   assert.equal(bookProgressFraction(undefined), 0)

@@ -1,4 +1,5 @@
 import { isAnyOf } from "@reduxjs/toolkit"
+import { Platform } from "react-native"
 
 import { logger } from "@/logger"
 import { Storyteller, getClip } from "@/modules/readium"
@@ -8,6 +9,7 @@ import {
   passageSurfaceEntered,
   readerArrivalReported,
 } from "@/store/actions"
+import { runBookOperation } from "@/store/bookOperations"
 import { seekAndConfirm } from "@/store/confirmedSeek"
 import { localApi } from "@/store/localApi"
 import { recordRecentPosition } from "@/store/recentPositions"
@@ -15,6 +17,7 @@ import {
   getCurrentlyPlayingBookUuid,
   getCurrentlyPlayingFormat,
   getIsPlaying,
+  getPlaybackRate,
 } from "@/store/selectors/bookshelfSelectors"
 import { bookshelfSlice } from "@/store/slices/bookshelfSlice"
 import {
@@ -129,9 +132,57 @@ startAppListening({
       })
     }
 
+    async function requireNarrationQueue(relativeUri: string) {
+      const { tracks } = api.getState().bookshelf
+      let track = await Storyteller.getCurrentTrack()
+      if (!isCurrent() || !ownsPlayer()) return
+      if (!track && Platform.OS === "android" && session?.phase === "ready") {
+        // Continue can reuse a ready book after Android dropped its media service.
+        // Rebuild only the lost queue, not the book or its saved position.
+        if (
+          !tracks.some(
+            (item) =>
+              item.bookUuid === bookUuid && item.relativeUri === relativeUri,
+          )
+        )
+          throw new Error("Missing narration track")
+        await runBookOperation(async () => {
+          if (!isCurrent() || !ownsPlayer()) return
+          const { currentTrackIndex, position } = api.getState().bookshelf
+          await Storyteller.recoverNarrationQueue(
+            tracks,
+            session.attempt,
+            currentTrackIndex,
+            position,
+          )
+          if (!isCurrent() || !ownsPlayer()) return
+          await Storyteller.setRate(getPlaybackRate(api.getState()))
+          track = await Storyteller.getCurrentTrack()
+        })
+      }
+      if (track?.bookUuid !== bookUuid)
+        throw new Error("Book narration unavailable")
+    }
+
+    async function playHere(point: NonNullable<Passage["audio"]>) {
+      await seekAudio(point)
+      if (!isCurrent() || !ownsPlayer()) return
+      await Storyteller.play(false)
+      // MediaController can acknowledge play without starting playback.
+      for (let check = 0; isCurrent() && ownsPlayer(); check++) {
+        if (await Storyteller.getIsPlaying()) return
+        if (check === 11) {
+          if (isCurrent() && ownsPlayer()) await Storyteller.pause()
+          throw new Error("Narration did not start")
+        }
+        await api.delay(80)
+      }
+    }
+
     async function confirmReaderArrival(locator: ReadiumLocator) {
       let reached = false
       const arrival = api.condition((action) => {
+        if (!isCurrent()) return true
         if (!readerArrivalReported.match(action) || action.payload.id !== id)
           return false
         reached = action.payload.arrived
@@ -164,6 +215,12 @@ startAppListening({
       ) {
         throw new Error("Edition unavailable")
       }
+      if (
+        purpose === "play-here" &&
+        (session?.phase !== "ready" ||
+          session.readerUsername !== book?.readerUsername)
+      )
+        throw new Error("Narration session changed")
       if (
         move.openedPreview &&
         format === "readaloud" &&
@@ -294,16 +351,15 @@ startAppListening({
             (purpose === "chapter" && getIsPlaying(api.getState())))
         )
           throw new Error("Passage has no audio position")
-        if (purpose === "play-here" && surface === "text" && locator) {
+        if (audio && purpose === "play-here") {
           if (!isCurrent() || !ownsPlayer()) return
-          const track = await Storyteller.getCurrentTrack()
+          const point = audio
+          await requireNarrationQueue(point.relativeUri)
           if (!isCurrent() || !ownsPlayer()) return
-          if (track?.bookUuid !== bookUuid)
-            throw new Error("Book narration unavailable")
-          // The page may have changed while the clip was being resolved.
-          await confirmReaderArrival(locator)
-        }
-        if (audio) await seekAudio(audio)
+          // The page may have changed while the clip or queue was being resolved.
+          if (surface === "text" && locator) await confirmReaderArrival(locator)
+          await runBookOperation(() => playHere(point))
+        } else if (audio) await seekAudio(audio)
       }
       if (!locator && audio) {
         const { relativeUri, seconds } = audio
@@ -337,6 +393,7 @@ startAppListening({
               ? Math.max(Date.now(), latestRemote.timestamp + 1)
               : undefined
         await writePosition(locator, timestamp, book?.readerUsername)
+        if (!isCurrent() || !ownsPlayer()) return
         if (
           book &&
           (purpose === "remote" ||
@@ -357,7 +414,6 @@ startAppListening({
       }
       if (!isCurrent() || !ownsPlayer()) return
       api.dispatch(passage.moveCompleted({ id, viewport: { locator } }))
-      if (purpose === "play-here") await Storyteller.play(false)
     } catch (error) {
       if (!isCurrent()) return
       logger.warn("Could not complete passage navigation", error)
@@ -394,6 +450,7 @@ startAppListening({
   matcher: isAnyOf(
     bookshelfSlice.actions.bookOpened,
     bookshelfSlice.actions.playerAttached,
+    bookshelfSlice.actions.miniPlayerWidgetSwiped,
     bookshelfSlice.actions.bookDeleted,
   ),
   effect: (action, api) => {
@@ -404,15 +461,10 @@ startAppListening({
       if (context.bookUuid === action.payload.bookUuid)
         api.dispatch(passage.reset())
     } else if (
-      bookshelfSlice.actions.bookOpened.match(action) ||
-      bookshelfSlice.actions.playerAttached.match(action)
+      api.getState().bookshelf.bookOpen !==
+      api.getOriginalState().bookshelf.bookOpen
     ) {
-      if (
-        context.bookUuid !== action.payload.bookUuid ||
-        context.format !== action.payload.format
-      ) {
-        api.dispatch(passage.reset())
-      }
+      api.dispatch(passage.reset())
     }
   },
 })

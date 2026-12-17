@@ -63,6 +63,8 @@ dependencies {
     implementation "androidx.media3:media3-session:1.9.0"
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2'
     implementation 'com.github.bumptech.glide:glide:4.16.0'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.3'
 }

@@ -552,6 +552,7 @@ export const localApi = createApi({
         const preferences = await getPreferences()
         return { data: preferences }
       },
+      providesTags: ["Preferences"],
     }),
     updateGlobalPreference: build.mutation<
       null,

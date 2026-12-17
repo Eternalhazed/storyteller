@@ -7,9 +7,10 @@ import {
   PlusIcon,
 } from "lucide-react-native"
 import { Fragment } from "react"
-import { View } from "react-native"
+import { Alert, View } from "react-native"
 import { ScrollView } from "react-native-gesture-handler"
 
+import { useNavigationPosition } from "@/components/LibraryNavigation"
 import { LoadingView } from "@/components/LoadingView"
 import { LoginButton } from "@/components/LoginButton"
 import { MiniPlayerWidget } from "@/components/MiniPlayerWidget"
@@ -36,11 +37,18 @@ import {
   useUpdateGlobalPreferenceMutation,
 } from "@/store/localApi"
 
+const navigationOptions = [
+  { value: "auto", label: "Automatic" },
+  { value: "bottom", label: "Bottom" },
+  { value: "left", label: "Left" },
+] as const
+
 export default function Settings() {
   const { data: servers } = useListServersQuery()
   const [deleteServer] = useDeleteServerMutation()
   const [updatePreference] = useUpdateGlobalPreferenceMutation()
   const { data: preferences } = useGetGlobalPreferencesQuery()
+  const navigation = useNavigationPosition()
 
   if (!preferences) return <LoadingView />
 
@@ -114,6 +122,33 @@ export default function Settings() {
               <Text>Add server</Text>
             </Button>
           </Link>
+        </View>
+        <View className="my-6 w-full max-w-lg gap-3">
+          <Text variant="h2">Navigation</Text>
+          <ButtonGroup
+            value={navigation.value}
+            onChange={(position: typeof navigation.value) => {
+              void navigation
+                .setValue(position)
+                .catch(() => Alert.alert("Could not save navigation position"))
+            }}
+          >
+            {navigationOptions.map(({ value, label }) => (
+              <ButtonGroupButton
+                key={value}
+                value={value}
+                disabled={!navigation.ready}
+                size="flex"
+                className="min-h-12 grow px-2"
+              >
+                <Text>{label}</Text>
+              </ButtonGroupButton>
+            ))}
+          </ButtonGroup>
+          <Text className="text-muted-foreground text-sm">
+            Automatic uses the left side on wide screens. Tabs always move to
+            the bottom if the window is too small.
+          </Text>
         </View>
         <NotificationSettings servers={servers ?? []} />
         <View className="mt-8">

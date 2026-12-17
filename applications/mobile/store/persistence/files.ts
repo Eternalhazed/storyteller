@@ -71,6 +71,10 @@ export function getLocalBookXrayDirectoryUrl(bookUuid: UUID) {
   return `${getBooksDirectoryUrl()}xray/${bookUuid}/`
 }
 
+export function getLocalMapDirectoryUrl(bookUuid: UUID) {
+  return `${getBooksDirectoryUrl()}maps/${bookUuid}/`
+}
+
 export function getOldLocalBookCoverUrl(bookUuid: UUID) {
   return `${getBookCoversDirectoryUrl()}${bookUuid}`
 }
@@ -147,6 +151,9 @@ export async function deleteLocalBookFiles(
   if (removeXray) {
     deletions.push(
       FileSystem.deleteAsync(getLocalBookXrayDirectoryUrl(bookUuid), {
+        idempotent: true,
+      }),
+      FileSystem.deleteAsync(getLocalMapDirectoryUrl(bookUuid), {
         idempotent: true,
       }),
     )

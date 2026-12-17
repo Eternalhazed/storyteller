@@ -1,11 +1,11 @@
 import { router } from "expo-router"
-import { ChevronDown, FastForward, Rewind } from "lucide-react-native"
+import { ChevronsUpDown, FastForward, Rewind } from "lucide-react-native"
 import { useMemo, useState } from "react"
-import { Alert, TouchableOpacity, View } from "react-native"
+import { Alert, Pressable, TouchableOpacity, View } from "react-native"
 
 import type { BookWithRelations } from "@/database/books"
 import { cn } from "@/lib/utils"
-import { getHrefChapterTitle, positionToPageCount } from "@/links"
+import { getHrefChapterTitle } from "@/links"
 import {
   nextFragmentPressed,
   playerTrackChanged,
@@ -33,7 +33,11 @@ import {
 import { holdsPlayerPosition, passageSlice } from "@/store/slices/passageSlice"
 
 import { EbookCover } from "./EbookCover"
-import { bookProgressFraction, formatBookPercent } from "./miniPlayerProgress"
+import {
+  bookProgressFraction,
+  formatBookPercent,
+  formatPages,
+} from "./miniPlayerProgress"
 import { PlayPause } from "./PlayPause"
 import { ProgressBar } from "./ProgressBar"
 import { SleepTimerItem } from "./toolbarItems/SleepTimerItem"
@@ -54,8 +58,10 @@ type Props = {
 const choices = [
   { mode: "text", scope: "chapter", title: "Chapter pages" },
   { mode: "text", scope: "book", title: "Book pages" },
-  { mode: "audio", scope: "chapter", title: "Chapter time" },
-  { mode: "audio", scope: "book", title: "Book time" },
+  { mode: "pages-left", scope: "chapter", title: "Chapter pages left" },
+  { mode: "pages-left", scope: "book", title: "Book pages left" },
+  { mode: "audio", scope: "chapter", title: "Chapter time left" },
+  { mode: "audio", scope: "book", title: "Book time left" },
 ] as const
 
 export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
@@ -97,8 +103,9 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
   )
   const [preview, setPreview] = useState<number | null>(null)
   const scope = bookPrefs?.detailView?.scope ?? "chapter"
-  const audio =
-    format === "readaloud" && bookPrefs?.detailView?.mode === "audio"
+  const mode = bookPrefs?.detailView?.mode ?? "text"
+  const display = format === "ebook" && mode === "audio" ? "text" : mode
+  const audio = display === "audio"
   const whole = scope === "book"
   const chapterFraction = bookProgressFraction(locator?.locations?.progression)
   const chapterTarget = whole || audio ? null : (preview ?? chapterFraction)
@@ -133,9 +140,7 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
     : chapter.duration - (preview ?? chapter.elapsed)
   const amount = audio
     ? `${formatTime(Math.max(0, remaining), rate)} left`
-    : pageCount
-      ? `p. ${positionToPageCount(Math.max(1, pageIndex))}/${positionToPageCount(pageCount)}`
-      : null
+    : formatPages(pageIndex, pageCount, display === "pages-left")
   const description = [
     amount && `${label} ${amount}`,
     formatBookPercent(fraction, scope),
@@ -232,14 +237,11 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
             <Menu
               actions={choices
                 .filter(
-                  (choice) => format === "readaloud" || choice.mode === "text",
+                  (choice) => format === "readaloud" || choice.mode !== "audio",
                 )
                 .map(({ title, mode, scope: target }) => ({
                   title,
-                  state:
-                    target === scope && (mode === "audio") === audio
-                      ? "on"
-                      : "off",
+                  state: target === scope && mode === display ? "on" : "off",
                   onPress: () =>
                     void update({
                       bookUuid: book.uuid,
@@ -255,25 +257,25 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
                       ),
                 }))}
             >
-              <View
-                accessible
+              <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Change progress display. ${title}. ${description}`}
-                className="min-h-12 justify-center"
+                className="min-h-12 justify-center active:opacity-60"
               >
-                <View className="flex-row items-center gap-1">
-                  <Text
-                    numberOfLines={1}
-                    className="shrink text-sm font-semibold"
-                  >
-                    {title}
-                  </Text>
-                  <Icon as={ChevronDown} size={14} />
-                </View>
-                <Text className="text-muted-foreground text-xs">
-                  {description}
+                <Text numberOfLines={1} className="text-sm font-semibold">
+                  {title}
                 </Text>
-              </View>
+                <View className="flex-row items-center gap-1">
+                  <Text className="text-muted-foreground shrink text-xs">
+                    {description}
+                  </Text>
+                  <Icon
+                    as={ChevronsUpDown}
+                    size={14}
+                    className="text-muted-foreground"
+                  />
+                </View>
+              </Pressable>
             </Menu>
           </View>
           {format === "readaloud" && (

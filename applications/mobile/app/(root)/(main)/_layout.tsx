@@ -6,11 +6,13 @@ import {
   LibraryBig,
   ListOrdered,
 } from "lucide-react-native"
+import { View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useCSSVariable } from "uniwind"
 
 import { ActivityProvider, useAttentionCount } from "@/components/HomeRequests"
 import { useNavigationRailWidth } from "@/components/LibraryNavigation"
+import { Text } from "@/components/ui/text"
 import { useColorTheme } from "@/hooks/useColorTheme"
 
 function BrowseTabs() {
@@ -92,13 +94,23 @@ function BrowseTabs() {
         options={{
           title: "Activity",
           headerTitle: "Book activity",
-          tabBarIcon: ({ color }) => <Activity color={color} size={23} />,
-          ...(count
-            ? {
-                tabBarBadge: count,
-                tabBarAccessibilityLabel: `Activity, ${count} need attention`,
-              }
-            : {}),
+          tabBarIconStyle: { width: 56 },
+          tabBarIcon: ({ color }) => (
+            <View className="flex-row items-center gap-1">
+              <Activity color={color} size={23} />
+              {count > 0 && (
+                <Text
+                  className="bg-primary text-primary-foreground min-w-5 rounded-full px-1 text-center text-xs leading-5 font-semibold"
+                  maxFontSizeMultiplier={1}
+                >
+                  {count > 99 ? "99+" : count}
+                </Text>
+              )}
+            </View>
+          ),
+          tabBarAccessibilityLabel: count
+            ? `Activity, ${count} ${count === 1 ? "book needs" : "books need"} attention`
+            : "Activity",
         }}
       />
     </Tabs>

@@ -21,9 +21,11 @@ it.
    passage with its sentences numbered. It returns new entities, new names for
    known ones, a revised description, and notable facts that each cite a
    sentence.
-4. Nothing the model returns is trusted beyond what the text backs up: a name is
-   kept only if it appears literally in the passage, and a fact only if it cites
-   a sentence in the passage. Bare honorifics and interjections are not names.
+4. A name must appear literally in the passage. Bare honorifics and
+   interjections are not names. For key facts the model selects, rather than
+   paraphrases, a complete sentence of up to 240 characters. The words and
+   punctuation must match the numbered sentence after collapsing whitespace. The
+   final mention index must also identify the entity in that sentence.
 5. Duplicate entries of the same type are combined when one name's distinctive
    words fit inside another's. Shared titles are ignored, and another holder of
    a shared word prevents a merge unless all the names nest from shorter to
@@ -50,8 +52,15 @@ judged with a whole passage in view waits for the end of that passage:
   visible where it appears. Any other name waits for the end of the passage that
   tied it to the entity, so a reveal is never shown early.
 - Descriptions, facts, and passage summaries wait for the end of their passage.
-  A fact still records the sentence that states it, and that is where a reader
-  is taken to see it.
+  A fact points back to the source sentence, not the end of the passage. The
+  reader sees the quotation itself and can open it in context. This verifies
+  what the book says, not whether a narrator is reliable.
+- Older files may contain model-written facts. `viewXray` never presents those
+  paraphrases as evidence. It displays the indexed sentence instead, only when
+  that sentence names the entity under an alias known by the passage end.
+  Missing, unrelated or mistimed citations are omitted. This works offline
+  without rewriting the file. Descriptions remain separate model-written
+  summaries.
 
 ## Usage
 

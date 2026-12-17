@@ -5,7 +5,7 @@
  * it. The one rule it enforces: nothing stamped after the reader's position
  * is ever returned.
  */
-import { AliasMatcher, normalizeText } from "./matcher.ts"
+import { AliasMatcher, isFactMention, normalizeText } from "./matcher.ts"
 import type { Xray, XrayEntityType, XrayFact, XrayStamped } from "./model.ts"
 
 export type { Xray, XrayEntityType, XrayFact, XrayStamped } from "./model.ts"
@@ -18,6 +18,7 @@ export interface XrayEntityView {
   /** Every name the reader has seen this entity called. */
   aliases: string[]
   description: string | null
+  /** The source sentence itself, never a model's paraphrase. */
   facts: XrayFact[]
   /** Ordinals of the sentences that name this entity, ascending. */
   mentions: number[]
@@ -40,6 +41,8 @@ function latest(items: readonly XrayStamped[], boundary: number) {
  */
 export function viewXray(xray: Xray, boundary: number): XrayEntityView[] {
   const views: XrayEntityView[] = []
+  if (!Number.isSafeInteger(boundary) || boundary < 0) return views
+  const seenFacts = new Set<string>()
 
   for (const entity of xray.entities) {
     const mentions: number[] = []
@@ -54,13 +57,50 @@ export function viewXray(xray: Xray, boundary: number): XrayEntityView[] {
       .filter((alias) => alias.at <= boundary)
       .map((alias) => alias.text)
 
+    const description = latest(entity.descriptions, boundary)?.text ?? null
+    seenFacts.clear()
+    const facts: XrayFact[] = []
+    let names: AliasMatcher<number> | undefined
+    for (const fact of entity.facts) {
+      if (
+        !Number.isSafeInteger(fact.sentence) ||
+        !Number.isSafeInteger(fact.at) ||
+        fact.sentence < 0 ||
+        fact.sentence > fact.at ||
+        fact.at > boundary ||
+        fact.text === description ||
+        !isFactMention(entity, fact)
+      )
+        continue
+
+      // Legacy facts may paraphrase or even contradict their citations.
+      // Only quote the named sentence from the book, never the old claim.
+      const source = xray.sentences[fact.sentence]
+      if (
+        typeof source !== "string" ||
+        source === description ||
+        seenFacts.has(source) ||
+        chapterIndexOf(xray, fact.sentence) === -1 ||
+        !xray.segments.some(
+          ({ start, end }) => start <= fact.sentence && end - 1 === fact.at,
+        )
+      )
+        continue
+      names ??= new AliasMatcher(
+        entity.aliases.map((alias) => [alias.text, alias.at] as const),
+      )
+      if (!names.find(source).some(({ value }) => value <= fact.at)) continue
+      seenFacts.add(source)
+      facts.push(fact.text === source ? fact : { ...fact, text: source })
+    }
+
     views.push({
       id: entity.id,
       type: entity.type,
       name: latest(entity.names, boundary)?.text ?? aliases[0] ?? "",
       aliases,
-      description: latest(entity.descriptions, boundary)?.text ?? null,
-      facts: entity.facts.filter((fact) => fact.at <= boundary),
+      description,
+      facts,
       mentions,
     })
   }
@@ -155,7 +195,7 @@ export function locateSentence(
 
 /** The file an href names: no fragment or query, and percent-decoded. */
 function hrefPath(href: string): string {
-  const path = (href.split(/[?#]/)[0] ?? "").replace(/^\/+/, "")
+  const path = (href.split(/[?#]|%23/i)[0] ?? "").replace(/^(\.\/|\/)+/, "")
   try {
     return decodeURIComponent(path)
   } catch {
@@ -173,10 +213,19 @@ function hrefPath(href: string): string {
 export function chapterIndexForHref(xray: Xray, href: string): number {
   const path = hrefPath(href)
   if (!path) return -1
-  return xray.chapters.findIndex((chapter) => {
+  let exact = -1
+  let suffix = -1
+  for (const [index, chapter] of xray.chapters.entries()) {
     const own = hrefPath(chapter.href)
-    return own === path || own.endsWith(`/${path}`) || path.endsWith(`/${own}`)
-  })
+    if (own === path) {
+      if (exact !== -1) return -1
+      exact = index
+    } else if (own && (own.endsWith(`/${path}`) || path.endsWith(`/${own}`))) {
+      // A basename shared by different directories is not a location.
+      suffix = suffix === -1 ? index : -2
+    }
+  }
+  return exact !== -1 ? exact : Math.max(-1, suffix)
 }
 
 /**
@@ -224,35 +273,6 @@ export function ordinalAtTextOffset(
     if (end > offset) return chapter.start + sentence
   }
   return chapter.start + chapter.lengths.length - 1
-}
-
-/**
- * The last sentence of the same chapter that lies within `characters` of
- * text after the start of sentence `ordinal`.
- *
- * A reader's position usually marks the top of the page in view; this
- * stretches it to cover roughly the rest of that page.
- */
-export function advanceByCharacters(
-  xray: Xray,
-  ordinal: number,
-  characters: number,
-): number {
-  const chapter = xray.chapters[chapterIndexOf(xray, ordinal)]
-  if (!chapter) return ordinal
-
-  let covered = 0
-  let last = ordinal
-  for (
-    let sentence = ordinal - chapter.start;
-    sentence < chapter.lengths.length;
-    sentence++
-  ) {
-    covered += chapter.lengths[sentence] ?? 0
-    if (covered > characters) break
-    last = chapter.start + sentence
-  }
-  return last
 }
 
 /** The ordinal of the sentence with element id `fragment`, if it is one. */

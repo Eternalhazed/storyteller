@@ -940,6 +940,14 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 narrationLocator = null
                 needsVisibilityCheck = false
             }
+            if (oldProps?.narrationNavigationHeld == true && !finalProps.narrationNavigationHeld &&
+                pendingProps.narrationDetached == false
+            ) {
+                // A confirmed play-here can start in the visible tail of a
+                // sentence whose first line was on the previous page.
+                narrationDetached = false
+                narrationDirection = null
+            }
             if ((finalProps.narrationSuspended || selectionActive) &&
                 (finalProps.isPlaying || oldProps?.isPlaying == true || narrationDetached)
             ) protectNarration()
@@ -1338,6 +1346,16 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     suspend fun navigateAndroidPassage(locator: Locator, mode: String, markMention: Boolean): Boolean {
+        if (mode == "here") {
+            // This is a visibility check, not a jump. Do not discard a scroll
+            // that started after the tap while the player was resolving it.
+            val nav = navigator ?: return false
+            val revision = displayedLocatorRevision
+            val viewport = narrationViewportRelation(nav, locator)
+            return viewport.relation == "visible" && navigator === nav && isAttachedToWindow &&
+                revision == displayedLocatorRevision &&
+                nav.currentLocator.value.href.removeFragment().isEquivalent(locator.href.removeFragment())
+        }
         val target = if (mode == "live") liveNarration()?.locator ?: return false else locator
         resizeRestoreJob?.cancel()
         resizeRestoreJob = null
@@ -1345,17 +1363,12 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         detachedResizePending = false
         if (props?.narrationEnabled == true) cancelNarrationMovement()
         beginProgrammaticMove()
-        val arrived = if (mode == "here") {
-            val nav = navigator ?: return false
-            narrationViewportRelation(nav, target).relation == "visible"
-        } else {
-            navigateToReference(
-                target,
-                markMention = markMention,
-                clearMention = !markMention,
-            )
-        }
-        if (arrived && mode != "reference" && mode != "here") {
+        val arrived = navigateToReference(
+            target,
+            markMention = markMention,
+            clearMention = !markMention,
+        )
+        if (arrived && mode != "reference") {
             narrationDetached = false
             narrationDirection = null
             finishNarrationProtection()

@@ -68,7 +68,12 @@ const xray: Xray = {
       mentions: [[0, 0]],
     },
   ],
-  sentences: {},
+  sentences: {
+    1: "A letter mentions Aragorn.",
+    2: "Strider sat in the corner of the inn.",
+    5: "Strider walked away.",
+    7: "Strider is Aragorn.",
+  },
 }
 
 describe("viewXray", () => {
@@ -76,6 +81,72 @@ describe("viewXray", () => {
     const loaded = xraySchema.parse(JSON.parse(JSON.stringify(xray)))
     assert.deepStrictEqual(loaded, xray)
     assert.deepStrictEqual(viewXray(loaded, 5), viewXray(xray, 5))
+  })
+
+  it("shows the actual named sentence, never a legacy claim, without changing the cache", () => {
+    const entity = xray.entities[0]!
+    const facts = [{ at: 3, sentence: 2, text: "Strider owns the inn." }]
+    const legacy = { ...xray, entities: [{ ...entity, facts }] }
+    assert.deepStrictEqual(viewXray(legacy, 2)[0]?.facts, [])
+    assert.deepStrictEqual(viewXray(legacy, 3)[0]?.facts, [
+      { at: 3, sentence: 2, text: xray.sentences[2] },
+    ])
+    assert.strictEqual(facts[0]?.text, "Strider owns the inn.")
+  })
+
+  it("omits missing, unrelated, hidden-alias and prematurely stamped sources", () => {
+    const entity = xray.entities[0]!
+    const invalid = {
+      ...xray,
+      entities: [
+        {
+          ...entity,
+          facts: [
+            { at: 3, sentence: 1, text: "An identity revealed too soon." },
+            { at: 3, sentence: 3, text: "No indexed mention." },
+            { at: 5, sentence: 5, text: "Not yet at the passage end." },
+          ],
+        },
+      ],
+      sentences: { ...xray.sentences, 3: "Strider was here." },
+    }
+    assert.deepStrictEqual(viewXray(invalid, 7)[0]?.facts, [])
+    const invalidSources: Xray["sentences"][] = [
+      {},
+      { 2: "  " },
+      { 2: "Striders are swift." },
+    ]
+    for (const sentences of invalidSources) {
+      assert.deepStrictEqual(viewXray({ ...xray, sentences }, 5)[0]?.facts, [])
+    }
+  })
+
+  it("rejects facts citing a future sentence even if stamped as visible", () => {
+    const earlyStamp: Xray = {
+      ...xray,
+      entities: [
+        {
+          ...xray.entities[0]!,
+          facts: [{ at: 3, sentence: 7, text: xray.sentences[7]! }],
+        },
+      ],
+    }
+    assert.deepStrictEqual(viewXray(earlyStamp, 5)[0]?.facts, [])
+    assert.deepStrictEqual(viewXray(earlyStamp, Number.NaN), [])
+  })
+
+  it("does not repeat a summary or the same key fact across passages", () => {
+    const ranger = xray.entities[0]!
+    const repeated = {
+      ...ranger,
+      facts: [
+        { sentence: 2, at: 3, text: xray.sentences[2]! },
+        { sentence: 5, at: 7, text: "The heir of Isildur." },
+        { sentence: 2, at: 3, text: "A different paraphrase." },
+      ],
+    }
+    const view = viewXray({ ...xray, entities: [repeated] }, 7)[0]!
+    assert.deepStrictEqual(view.facts, [repeated.facts[0]])
   })
 
   it("hides an entity until the text names it", () => {
@@ -94,7 +165,9 @@ describe("viewXray", () => {
       name: "Strider",
       aliases: ["Strider"],
       description: "A ranger met at the inn.",
-      facts: [{ text: "Sits in the corner of the inn.", sentence: 2, at: 3 }],
+      facts: [
+        { text: "Strider sat in the corner of the inn.", sentence: 2, at: 3 },
+      ],
       // Sentence 1 names "Aragorn", which is not yet tied to Strider.
       mentions: [2, 5],
     })
@@ -196,6 +269,25 @@ describe("chapterIndexForHref", () => {
       0,
     )
     assert.strictEqual(chapterIndexForHref(encoded, "chapter%2011.xhtml"), 1)
+  })
+
+  it("rejects ambiguous basenames and prefers an exact resource over a suffix", () => {
+    const duplicate: Xray = {
+      ...xray,
+      chapters: [
+        { ...xray.chapters[0]!, href: "part1/text/page.xhtml" },
+        { ...xray.chapters[1]!, href: "text/page.xhtml" },
+      ],
+    }
+    assert.strictEqual(chapterIndexForHref(duplicate, "page.xhtml"), -1)
+    assert.strictEqual(
+      chapterIndexForHref(duplicate, "./text/page.xhtml%23heading"),
+      1,
+    )
+    assert.strictEqual(
+      chapterIndexForHref(duplicate, "part1/text/page.xhtml"),
+      0,
+    )
   })
 
   it("does not match a file whose name merely ends the same", () => {

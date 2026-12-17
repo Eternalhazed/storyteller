@@ -1,6 +1,11 @@
 import { z } from "zod"
 
-import { AliasMatcher, UNSPACED_SCRIPT, aliasKey } from "./matcher.ts"
+import {
+  AliasMatcher,
+  UNSPACED_SCRIPT,
+  aliasKey,
+  tidySentence,
+} from "./matcher.ts"
 import {
   type XrayEntityType,
   type XrayStamped,
@@ -269,10 +274,8 @@ export function mergeDuplicates(drafts: readonly DraftEntity[]): DraftEntity[] {
 /**
  * Fold what the model said about one passage into the entities so far.
  *
- * Nothing the model says is trusted beyond what the text can back up: a name
- * is kept only if it literally appears in the passage, and a fact only if it
- * cites a sentence of the passage. Everything kept is stamped with the
- * sentence at which a reader may see it.
+ * Require literal names and complete source sentences. The final mention
+ * index checks which entity each quoted sentence actually names.
  *
  * Returns a note for each thing that was rejected.
  */
@@ -304,15 +307,13 @@ export function applySegmentOutput(
     // known one that already owns one of its names.
     let entity = proposed.id === null ? undefined : byId.get(proposed.id)
     if (proposed.id !== null && !entity) {
-      rejections.push(`unknown id ${proposed.id} for "${proposed.name}"`)
+      rejections.push(`unknown entity id ${proposed.id}`)
     }
     // The id says one entity and the name another: the model has slipped,
     // and there is no telling which of the two its notes are about.
     const nameOwner = owners.get(aliasKey(proposed.name))
     if (entity && nameOwner && nameOwner !== entity) {
-      rejections.push(
-        `id ${entity.id} is "${entity.names.at(-1)?.text}", not "${proposed.name}"`,
-      )
+      rejections.push(`name conflicts with entity id ${entity.id}`)
       continue
     }
     for (const key of candidates.keys()) {
@@ -325,19 +326,17 @@ export function applySegmentOutput(
       const owner = owners.get(key)
       if (owner) {
         if (entity && owner !== entity) {
-          rejections.push(
-            `"${text}" already names "${owner.names.at(-1)?.text}"`,
-          )
+          rejections.push(`alias already names entity ${owner.id}`)
         }
         continue
       }
       if (!isUsableAlias(text, type)) {
-        rejections.push(`"${text}" is not a usable name`)
+        rejections.push("unusable name")
         continue
       }
       const found = findOccurrences(text, segment, sentences)
       if (!found) {
-        rejections.push(`"${text}" does not appear in the passage`)
+        rejections.push("name does not appear in the passage")
         continue
       }
       added.push({ text, at: found.first, count: found.count })
@@ -345,7 +344,7 @@ export function applySegmentOutput(
 
     if (!entity) {
       if (!added.length) {
-        rejections.push(`no usable name for "${proposed.name}"`)
+        rejections.push("no usable name for new entity")
         continue
       }
       entity = {
@@ -393,21 +392,27 @@ export function applySegmentOutput(
     ) {
       entity.descriptions.push({ text: description, at: lastOrdinal })
     } else if (description.length > MAX_DESCRIPTION_LENGTH) {
-      rejections.push(`description too long for "${proposed.name}"`)
+      rejections.push(`description too long for entity ${entity.id}`)
     }
 
     for (const fact of proposed.facts.slice(0, MAX_FACTS_PER_PASSAGE)) {
-      const text = fact.text.trim()
       const at = segment.start + fact.sentence - 1
-      if (!text || text.length > MAX_FACT_LENGTH) {
-        rejections.push(`unusable fact for "${proposed.name}"`)
-      } else if (at < segment.start || at > lastOrdinal) {
+      if (at < segment.start || at > lastOrdinal) {
         rejections.push(
-          `fact for "${proposed.name}" cites sentence ${fact.sentence}, outside the passage`,
+          `fact cites sentence ${fact.sentence} outside the passage`,
         )
-      } else {
-        entity.facts.push({ text, at })
+        continue
       }
+      const text = tidySentence(sentences[at] ?? "")
+      if (
+        !text ||
+        text.length > MAX_FACT_LENGTH ||
+        tidySentence(fact.text) !== text
+      ) {
+        rejections.push(`unsupported fact at sentence ${fact.sentence}`)
+        continue
+      }
+      entity.facts.push({ text, at })
     }
   }
 

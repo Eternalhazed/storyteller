@@ -1,76 +1,43 @@
 import {
   type Xray,
   type XrayEntityView,
+  chapterIndexForHref,
   findEntity,
-  viewXray,
 } from "@storyteller/xray/view"
 
 import { type ReadiumLocator } from "@/modules/readium/src/Readium.types"
 
-import { getXrayBoundary } from "./xrayBoundary"
+import { type XraySnapshot } from "./xrayBoundary"
 
 export type XraySelection = {
   boundary: number
   entity: XrayEntityView
 }
 
-/** A selection can establish that its own sentence has been read, not later text. */
+/** Selection progression is a layout estimate, not permission to reveal text. */
 export function getSelectionXray({
   xray,
-  readerBoundary,
-  freezeBoundary = false,
-  readerLocator,
+  snapshot,
+  views,
   selection,
 }: {
   xray: Xray | null | undefined
-  readerBoundary: number
-  freezeBoundary?: boolean
-  readerLocator?: ReadiumLocator | null | undefined
+  snapshot: XraySnapshot | null
+  views: XrayEntityView[]
   selection: ReadiumLocator | null | undefined
 }): XraySelection | null {
   const text = selection?.text?.highlight
-  if (!xray?.entities.length || !selection || !text?.trim()) return null
-  const boundary = freezeBoundary
-    ? readerBoundary
-    : getXraySelectionBoundary({
-        xray,
-        readerBoundary,
-        readerLocator,
-        selection,
-      })
-  const entity = findEntity(viewXray(xray, boundary), text)
-  return entity ? { boundary, entity } : null
-}
-
-export function getXraySelectionBoundary({
-  xray,
-  readerBoundary,
-  readerLocator,
-  selection,
-}: {
-  xray: Xray | null | undefined
-  readerBoundary: number
-  readerLocator?: ReadiumLocator | null | undefined
-  selection: ReadiumLocator | null | undefined
-}) {
-  if (!xray || !selection) return readerBoundary
-  // A selection on the measured viewport cannot establish knowledge beyond
-  // that page. Its layout progression may be many pages ahead of its text.
-  if (readerLocator?.locations?.textEnd !== undefined) return readerBoundary
-  const progression = selection.locations?.progression
-  const selectionOrdinal =
-    progression === undefined
-      ? -1
-      : getXrayBoundary({
-          xray,
-          locator: {
-            href: selection.href,
-            type: selection.type,
-            locations: { progression },
-          },
-          mode: "audio",
-        })
-  return Math.max(readerBoundary, selectionOrdinal)
+  if (
+    !xray ||
+    !snapshot ||
+    !selection ||
+    !text?.trim() ||
+    !views.length ||
+    chapterIndexForHref(xray, selection.href) !== snapshot.chapterIndex
+  )
+    return null
+  const entity = findEntity(views, text)
+  return entity ? { boundary: snapshot.boundary, entity } : null
 }
 
 export function getXraySelectionFacts(entity: XrayEntityView) {

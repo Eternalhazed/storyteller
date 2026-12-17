@@ -127,7 +127,8 @@ export async function syncPositions(dispatch: AppDispatch) {
 }
 
 startAppListening({
-  predicate: () => true,
+  // The first store action can precede creation of the position tables.
+  matcher: localApi.endpoints.getGlobalPreferences.matchFulfilled,
   effect: async (_, listenerApi) => {
     listenerApi.unsubscribe()
 

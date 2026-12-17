@@ -22,10 +22,10 @@ const stampedSchema = z.object({
 /**
  * Something notable the text establishes about an entity.
  *
- * `sentence` is the sentence that states it, and where a reader is taken to
- * see it. `at` is the end of the passage it was written from: the wording was
- * chosen with the whole passage in view, so it is shown only once the reader
- * has finished that passage.
+ * `sentence` points to the exact source in `sentences`. New files repeat
+ * that sentence as `text` for older readers; legacy `text` can be an unverified
+ * paraphrase. `at` is the passage end, since the model selected the sentence
+ * with the whole passage in view.
  */
 const factSchema = stampedSchema.extend({
   sentence: z.number().int().nonnegative(),

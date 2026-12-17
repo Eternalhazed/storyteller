@@ -1,12 +1,14 @@
 import { skipToken } from "@reduxjs/toolkit/query"
-import deepmerge from "deepmerge"
 import { dequal } from "dequal"
 import { Link } from "expo-router"
-import { useMemo } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Check } from "lucide-react-native"
+import { Pressable, View } from "react-native"
+import { useUniwind } from "uniwind"
 
 import { Switch } from "@/components/ui/switch"
 import {
+  type BookPreferences,
+  type Preferences,
   type ReadaloudDecoratorStyle,
   defaultPreferences,
 } from "@/database/preferencesTypes"
@@ -24,606 +26,476 @@ import { type UUID } from "@/uuid"
 import { ColorPickerDialog } from "./ColorPickerDialog"
 import { LoadingView } from "./LoadingView"
 import { ButtonGroup, ButtonGroupButton } from "./ui/ButtonGroup"
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "./ui/accordion"
 import { Button } from "./ui/button"
 import { Select, SelectItem, SelectTrigger, SelectValue } from "./ui/select"
 import { Slider } from "./ui/slider"
 import { Text } from "./ui/text"
-import { colors } from "./ui/tokens/colors"
-import { fontSizes } from "./ui/tokens/fontSizes"
-import { spacing } from "./ui/tokens/spacing"
 
 type Props = {
   bookUuid?: UUID
 }
 
-function getFontPreviewFamily(fontFamily: string) {
-  switch (fontFamily) {
-    case "Literata":
-      return "Literata_500Medium"
-    case "OpenDyslexic":
-      return "OpenDyslexic-Regular"
-    default:
-      return fontFamily
-  }
+const readerFonts: Record<string, string> = {
+  Literata: "Literata_500Medium",
+  "Source Serif 4": "SourceSerif4-Regular",
+  Lora: "Lora-Regular",
+  "Atkinson Hyperlegible": "AtkinsonHyperlegible-Regular",
+  OpenDyslexic: "OpenDyslexic-Regular",
 }
+const fontNames = Object.keys(readerFonts)
 
-export function ReadingSettings({ bookUuid }: Props) {
-  const { data: globalPreferences } = useGetGlobalPreferencesQuery()
-
-  const { data: bookPreferences } = useGetBookPreferencesQuery(
-    bookUuid ? { uuid: bookUuid } : skipToken,
-  )
-
-  const [updateGlobalPreference] = useUpdateGlobalPreferenceMutation()
-  const [updateBookPreference] = useUpdateBookPreferenceMutation()
-  const [setBookPreferencesAsDefaults] =
-    useSetBookPreferencesAsDefaultsMutation()
-
-  const preferences = useMemo(
-    () =>
-      bookPreferences
-        ? globalPreferences && deepmerge(globalPreferences, bookPreferences)
-        : globalPreferences,
-    [globalPreferences, bookPreferences],
-  )
-
-  const dirty = useMemo(
-    () => dequal(globalPreferences, preferences),
-    [globalPreferences, preferences],
-  )
-
-  const typographyPreferencesAreDefaults = useMemo(
-    () => dequal(preferences?.typography, defaultPreferences.typography),
-    [preferences?.typography],
-  )
-
-  if (!preferences) return <LoadingView />
-
-  const readaloudDecoratorStyle =
-    preferences.readaloudDecoratorStyle ??
-    defaultPreferences.readaloudDecoratorStyle
-
+function ReadingSlider({
+  label,
+  start,
+  value,
+  onChange,
+  pixels = false,
+}: {
+  label: string
+  start: number
+  value: number
+  onChange: (value: number) => void
+  pixels?: boolean
+}) {
   return (
-    <View className="mt-8">
-      <Text variant="h2">Appearance</Text>
-      <View className="my-3 w-full flex-row items-center justify-between">
-        <Text maxFontSizeMultiplier={1} className="text-lg">
-          Dark mode
+    <View>
+      <View className="flex-row flex-wrap items-baseline gap-x-3">
+        <Text>{label}</Text>
+        <Text className="text-foreground/75 text-sm tabular-nums">
+          {pixels ? `${value} px` : `${formatNumber(value, 2)}×`}
         </Text>
-        <ButtonGroup
-          value={preferences.darkMode}
-          onChange={(value: boolean | "auto") => {
-            updateGlobalPreference({ name: "darkMode", value })
-          }}
-        >
-          <ButtonGroupButton accessibilityLabel="Use light mode" value={false}>
-            <Text maxFontSizeMultiplier={1}>Light</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton
-            accessibilityLabel="Use device dark mode setting"
-            value="auto"
-          >
-            <Text maxFontSizeMultiplier={1}>Device</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton accessibilityLabel="Use dark mode" value={true}>
-            <Text maxFontSizeMultiplier={1}>Dark</Text>
-          </ButtonGroupButton>
-        </ButtonGroup>
       </View>
-      <View className="my-3 w-full flex-row items-center justify-between">
-        <Text className="text-lg">Light theme</Text>
-        <Select
-          value={{
-            value: preferences.lightTheme,
-            label: preferences.lightTheme,
-          }}
-          onValueChange={(option) => {
-            if (!option) return
-            updateGlobalPreference({ name: "lightTheme", value: option.value })
-          }}
-        >
-          <SelectTrigger
-            accessibilityLabel={`Light theme, ${preferences.lightTheme}`}
-          >
-            <SelectValue placeholder="" />
-          </SelectTrigger>
-          {preferences.colorThemes
-            .filter(({ isDark }) => !isDark)
-            .map(({ name }) => (
-              <SelectItem key={name} label={name} value={name} />
-            ))}
-        </Select>
-      </View>
-      <View className="my-3 w-full flex-row items-center justify-between">
-        <Text className="text-lg">Dark theme</Text>
-        <Select
-          value={{
-            value: preferences.darkTheme,
-            label: preferences.darkTheme,
-          }}
-          onValueChange={(option) => {
-            if (!option) return
-            updateGlobalPreference({ name: "darkTheme", value: option.value })
-          }}
-        >
-          <SelectTrigger
-            accessibilityLabel={`Dark theme, ${preferences.darkTheme}`}
-          >
-            <SelectValue placeholder="" />
-          </SelectTrigger>
-          {preferences.colorThemes
-            .filter(({ isDark }) => isDark)
-            .map(({ name }) => (
-              <SelectItem key={name} label={name} value={name} />
-            ))}
-        </Select>
-      </View>
-      <Link href="/custom-theme" asChild>
-        <Button
-          accessibilityLabel="Manage custom themes"
-          size="flex"
-          variant="ghost"
-        >
-          <Text className="text-primary group-active:text-primary/80">
-            Manage custom themes
-          </Text>
-        </Button>
-      </Link>
-      <View className="my-3 w-full gap-3">
-        <View className="w-full flex-row flex-wrap items-center justify-between gap-3">
-          <Text maxFontSizeMultiplier={1.5} className="text-lg">
-            Readaloud decoration
-          </Text>
-          <ButtonGroup
-            value={readaloudDecoratorStyle}
-            onChange={(value: ReadaloudDecoratorStyle) => {
-              if (bookUuid) {
-                updateBookPreference({
-                  bookUuid,
-                  name: "readaloudDecoratorStyle",
-                  value,
-                })
-              } else {
-                updateGlobalPreference({
-                  name: "readaloudDecoratorStyle",
-                  value,
-                })
-              }
-            }}
-          >
-            <ButtonGroupButton
-              accessibilityLabel="Use highlight readaloud decoration"
-              size="sm"
-              value="highlight"
-            >
-              <Text maxFontSizeMultiplier={1.5}>Highlight</Text>
-            </ButtonGroupButton>
-            <ButtonGroupButton
-              accessibilityLabel="Use underline readaloud decoration"
-              size="sm"
-              value="underline"
-            >
-              <Text maxFontSizeMultiplier={1.5}>Underline</Text>
-            </ButtonGroupButton>
-          </ButtonGroup>
-        </View>
-        {readaloudDecoratorStyle === "highlight" && (
-          <View className="w-full flex-row items-center justify-between gap-4">
-            <Text maxFontSizeMultiplier={1.5} className="text-lg">
-              Highlight color
-            </Text>
-            <ColorPickerDialog
-              key={preferences.readaloudColor}
-              initialValue={preferences.readaloudColor}
-              onSave={(value) => {
-                if (bookUuid) {
-                  updateBookPreference({
-                    bookUuid,
-                    name: "readaloudColor",
-                    value,
-                  })
-                } else {
-                  updateGlobalPreference({ name: "readaloudColor", value })
-                }
-              }}
-            />
-          </View>
-        )}
-      </View>
-      <View className="my-3 w-full flex-row items-center gap-10">
-        <Text className="text-lg">Floating toolbars</Text>
-        <Switch
-          checked={preferences.floatingToolbar}
-          onCheckedChange={(value) =>
-            updateGlobalPreference({
-              name: "floatingToolbar",
-              value,
-            })
-          }
-        />
-      </View>
-      <Text variant="h2" className="mt-4">
-        Margins
-      </Text>
-      <View className="my-3 w-full gap-2">
-        <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
-            Left margin
-          </Text>
-          <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
-            {preferences.layout.marginLeft ?? 0}px
-          </Text>
-        </View>
-        <Slider
-          accessibilityLabel="Left margin"
-          className="w-full"
-          start={0}
-          stop={50}
-          step={1}
-          value={preferences.layout.marginLeft ?? 0}
-          onValueChange={(value) => {
-            const update = {
-              ...preferences.layout,
-              marginLeft: Math.round(value),
-            }
-            if (bookUuid) {
-              updateBookPreference({
-                bookUuid,
-                name: "layout",
-                value: update,
-              })
-            } else {
-              updateGlobalPreference({ name: "layout", value: update })
-            }
-          }}
-        />
-      </View>
-      <View className="my-3 w-full gap-2">
-        <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
-            Right margin
-          </Text>
-          <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
-            {preferences.layout.marginRight ?? 0}px
-          </Text>
-        </View>
-        <Slider
-          accessibilityLabel="Right margin"
-          className="w-full"
-          start={0}
-          stop={50}
-          step={1}
-          value={preferences.layout.marginRight ?? 0}
-          onValueChange={(value) => {
-            const update = {
-              ...preferences.layout,
-              marginRight: Math.round(value),
-            }
-            if (bookUuid) {
-              updateBookPreference({
-                bookUuid,
-                name: "layout",
-                value: update,
-              })
-            } else {
-              updateGlobalPreference({ name: "layout", value: update })
-            }
-          }}
-        />
-      </View>
-
-      <View>
-        <Text variant="h2">Layout</Text>
-        <View style={styles.field}>
-          <Text maxFontSizeMultiplier={1} className="text-lg">
-            Reader layout
-          </Text>
-          <ButtonGroup
-            value={preferences.layout.scroll ? "scroll" : "page"}
-            onChange={(layout: "page" | "scroll") => {
-              const update = {
-                ...preferences.layout,
-                scroll: layout === "scroll",
-              }
-              if (bookUuid) {
-                updateBookPreference({
-                  bookUuid,
-                  name: "layout",
-                  value: update,
-                })
-              } else {
-                updateGlobalPreference({ name: "layout", value: update })
-              }
-            }}
-          >
-            <ButtonGroupButton
-              accessibilityLabel="Use page layout"
-              value="page"
-            >
-              <Text maxFontSizeMultiplier={1}>Page</Text>
-            </ButtonGroupButton>
-            <ButtonGroupButton
-              accessibilityLabel="Use scroll layout"
-              value="scroll"
-            >
-              <Text maxFontSizeMultiplier={1}>Scroll</Text>
-            </ButtonGroupButton>
-          </ButtonGroup>
-        </View>
-      </View>
-      <View>
-        <Text variant="h2">Typography{!bookUuid && " defaults"}</Text>
-        {bookUuid ? (
-          <View style={styles.typographyControls}>
-            <Button
-              accessibilityLabel="Set typography as defaults"
-              disabled={dirty}
-              variant="ghost"
-              size="sm"
-              onPress={() => {
-                setBookPreferencesAsDefaults({ bookUuid })
-              }}
-            >
-              <Text
-                maxFontSizeMultiplier={1.5}
-                className={dirty ? "opacity-50" : "text-primary"}
-              >
-                Set as defaults
-              </Text>
-            </Button>
-            <Button
-              accessibilityLabel="Reset typography to defaults"
-              variant="ghost"
-              size="sm"
-              disabled={typographyPreferencesAreDefaults}
-              onPress={() => {
-                updateBookPreference({
-                  bookUuid,
-                  name: "typography",
-                  value: {},
-                })
-              }}
-            >
-              <Text
-                maxFontSizeMultiplier={1.5}
-                className={
-                  typographyPreferencesAreDefaults
-                    ? "opacity-50"
-                    : "text-primary"
-                }
-              >
-                Reset to defaults
-              </Text>
-            </Button>
-          </View>
-        ) : (
-          <Pressable
-            accessibilityLabel="Reset typography settings"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: typographyPreferencesAreDefaults }}
-            disabled={typographyPreferencesAreDefaults}
-            onPress={() => {
-              updateGlobalPreference({
-                name: "typography",
-                value: defaultPreferences.typography,
-              })
-            }}
-          >
-            <Text
-              className={cn(
-                "my-2 self-end",
-                typographyPreferencesAreDefaults
-                  ? "opacity-50"
-                  : "text-primary",
-              )}
-            >
-              Reset
-            </Text>
-          </Pressable>
-        )}
-      </View>
-
-      <View className="my-3 w-full gap-2">
-        <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
-            Font scaling
-          </Text>
-          <Text className="shrink-0 text-sm" maxFontSizeMultiplier={1}>
-            {formatNumber(preferences.typography.scale, 2)}x
-          </Text>
-        </View>
-        <Slider
-          accessibilityLabel="Font scaling"
-          className="w-full"
-          start={0.7}
-          stop={2}
-          step={0.05}
-          value={preferences.typography.scale}
-          onValueChange={(value) => {
-            const update = {
-              ...preferences.typography,
-              // Rounding to hundredths to account for floating point errors
-              scale: Math.round(value * 100) / 100,
-            }
-            if (bookUuid) {
-              updateBookPreference({
-                bookUuid,
-                name: "typography",
-                value: update,
-              })
-            } else {
-              updateGlobalPreference({ name: "typography", value: update })
-            }
-          }}
-        />
-      </View>
-      <View className="my-3 w-full gap-2">
-        <View className="w-full flex-row items-center justify-between gap-4">
-          <Text maxFontSizeMultiplier={1} className="text-lg">
-            Line height
-          </Text>
-          <Text maxFontSizeMultiplier={1} className="shrink-0 text-sm">
-            {formatNumber(preferences.typography.lineHeight, 2)}x
-          </Text>
-        </View>
-        <Slider
-          accessibilityLabel="Line height"
-          className="w-full"
-          start={1.0}
-          stop={2.0}
-          step={0.05}
-          value={preferences.typography.lineHeight}
-          onValueChange={(value) => {
-            const update = {
-              ...preferences.typography,
-              // Rounding to hundredths to account for floating point errors
-              lineHeight: Math.round(value * 100) / 100,
-            }
-            if (bookUuid) {
-              updateBookPreference({
-                bookUuid,
-                name: "typography",
-                value: update,
-              })
-            } else {
-              updateGlobalPreference({ name: "typography", value: update })
-            }
-          }}
-        />
-      </View>
-      <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1} className="text-lg">
-          Text alignment
-        </Text>
-        <ButtonGroup
-          value={preferences.typography.alignment}
-          onChange={(value: "justify" | "left") => {
-            const update = {
-              ...preferences.typography,
-              alignment: value,
-            }
-            if (bookUuid) {
-              updateBookPreference({
-                bookUuid,
-                name: "typography",
-                value: update,
-              })
-            } else {
-              updateGlobalPreference({ name: "typography", value: update })
-            }
-          }}
-        >
-          <ButtonGroupButton
-            accessibilityLabel="Justify text alignment"
-            value="justify"
-          >
-            <Text maxFontSizeMultiplier={1}>Justify</Text>
-          </ButtonGroupButton>
-          <ButtonGroupButton
-            accessibilityLabel="Use left text alignment"
-            value="left"
-          >
-            <Text maxFontSizeMultiplier={1}>Left</Text>
-          </ButtonGroupButton>
-        </ButtonGroup>
-      </View>
-      <View style={styles.field}>
-        <Text maxFontSizeMultiplier={1.25} className="text-lg">
-          Font family
-        </Text>
-        <Select
-          value={{
-            value: preferences.typography.fontFamily,
-            label: preferences.typography.fontFamily,
-          }}
-          onValueChange={(option) => {
-            if (!option) return
-            const update = {
-              ...preferences.typography,
-              fontFamily: option.value,
-            }
-            if (bookUuid) {
-              updateBookPreference({
-                bookUuid,
-                name: "typography",
-                value: update,
-              })
-            } else {
-              updateGlobalPreference({ name: "typography", value: update })
-            }
-          }}
-        >
-          <SelectTrigger
-            accessibilityLabel={`Font family, ${preferences.typography.fontFamily}`}
-          >
-            <SelectValue
-              placeholder=""
-              style={{
-                fontFamily: getFontPreviewFamily(
-                  preferences.typography.fontFamily,
-                ),
-              }}
-            />
-          </SelectTrigger>
-          <SelectItem label="Literata" value="Literata" />
-          <SelectItem label="OpenDyslexic" value="OpenDyslexic" />
-          {preferences.customFonts.map(({ name }) => (
-            <SelectItem key={name} label={name} value={name} />
-          ))}
-        </Select>
-      </View>
-      <Link href="custom-fonts" asChild>
-        <Button
-          accessibilityLabel="Manage custom fonts"
-          size="flex"
-          variant="ghost"
-        >
-          <Text className="text-primary group-active:text-primary/80">
-            Manage custom fonts
-          </Text>
-        </Button>
-      </Link>
+      <Slider
+        accessibilityLabel={label}
+        className="min-h-12 w-full"
+        start={start}
+        stop={pixels ? 50 : 2}
+        step={pixels ? 1 : 0.05}
+        value={value}
+        onValueChange={(next) =>
+          onChange(pixels ? Math.round(next) : Math.round(next * 100) / 100)
+        }
+      />
     </View>
   )
 }
 
-const styles = StyleSheet.create({
-  subsubheading: {
-    ...fontSizes.xl,
-    fontWeight: "600",
-    marginVertical: spacing["1.5"],
-  },
-  subheading: {
-    ...fontSizes["2xl"],
-    fontWeight: "bold",
-    marginVertical: spacing["1.5"],
-  },
-  explanation: {
-    ...fontSizes.xs,
-  },
-  field: {
-    width: "100%",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginVertical: spacing["1.5"],
-  },
-  label: {
-    ...fontSizes.lg,
-    flexGrow: 0,
-  },
-  typographyHeaderContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-  },
-  bookTypographyHeaderContainer: {},
-  typographyControls: { flexDirection: "row", justifyContent: "space-between" },
-  pressable: {
-    color: colors.primary9,
-  },
-  disabled: {
-    opacity: 0.6,
-  },
-})
+const field = "flex-row flex-wrap items-center gap-x-4 gap-y-1"
+const segment = "min-h-12 px-3 sm:min-h-12"
+const action = "min-h-12 px-1 sm:min-h-12"
+
+export function ReadingSettings({ bookUuid }: Props) {
+  const { theme } = useUniwind()
+  const { data: defaults, isError: defaultsError } =
+    useGetGlobalPreferencesQuery()
+  const { currentData: book, isError: bookError } = useGetBookPreferencesQuery(
+    bookUuid ? { uuid: bookUuid } : skipToken,
+  )
+  const [updateGlobalPreference, globalUpdate] =
+    useUpdateGlobalPreferenceMutation()
+  const [updateBookPreference, bookUpdate] = useUpdateBookPreferenceMutation()
+  const [setBookPreferencesAsDefaults, setDefaults] =
+    useSetBookPreferencesAsDefaultsMutation()
+
+  if (defaultsError || bookError) {
+    return <Text role="alert">Could not load reading settings.</Text>
+  }
+  if (!defaults || (bookUuid && !book)) return <LoadingView />
+
+  const typography = { ...defaults.typography, ...book?.typography }
+  const layout = { ...defaults.layout, ...book?.layout }
+  const decorator =
+    book?.readaloudDecoratorStyle ??
+    defaults.readaloudDecoratorStyle ??
+    defaultPreferences.readaloudDecoratorStyle
+  const highlightColor = book?.readaloudColor ?? defaults.readaloudColor
+  const { fontFamily } = typography
+  const previewFont = Object.hasOwn(readerFonts, fontFamily)
+    ? readerFonts[fontFamily]
+    : fontFamily
+  const followsDevice = defaults.darkMode === "auto"
+  const dark = followsDevice ? theme === "dark" : defaults.darkMode === true
+  const activeTheme = dark ? defaults.darkTheme : defaults.lightTheme
+  const canResetTypography = bookUuid
+    ? !!book?.typography && Object.keys(book.typography).length > 0
+    : !dequal(typography, defaultPreferences.typography)
+  const canSetDefaults =
+    !dequal(typography, defaults.typography) ||
+    !dequal(layout, defaults.layout) ||
+    decorator !== defaults.readaloudDecoratorStyle ||
+    highlightColor !== defaults.readaloudColor
+
+  function save<Name extends keyof BookPreferences & keyof Preferences>(
+    name: Name,
+    value: Preferences[Name],
+  ) {
+    if (bookUuid) {
+      updateBookPreference({ bookUuid, name, value })
+    } else {
+      updateGlobalPreference({ name, value })
+    }
+  }
+
+  return (
+    <View
+      className={cn("w-full max-w-140 self-center", bookUuid ? "pt-1" : "mt-8")}
+    >
+      <Text variant="h3">
+        {bookUuid ? "Reading appearance" : "Reading defaults"}
+      </Text>
+
+      <View className="mt-1 flex-row flex-wrap items-center gap-x-3">
+        <Text variant="h4">Theme</Text>
+        {bookUuid && (
+          <Text className="text-foreground/75 text-sm">All books</Text>
+        )}
+        <Link href="/custom-theme" asChild>
+          <Button
+            accessibilityLabel="Manage custom themes"
+            size="flex"
+            variant="link"
+            className={action}
+          >
+            <Text>Manage themes</Text>
+          </Button>
+        </Link>
+      </View>
+      <View className="flex-row flex-wrap gap-2">
+        {defaults.colorThemes.map(
+          ({ name, isDark, background, foreground }) => {
+            const selected = activeTheme === name
+            const preference = isDark ? "darkTheme" : "lightTheme"
+            return (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityLabel={`${name}, ${isDark ? "dark" : "light"} theme`}
+                accessibilityHint={
+                  followsDevice ? "Stops following the device theme" : undefined
+                }
+                accessibilityState={{ selected }}
+                className={cn(
+                  "xs:basis-[21%] min-h-16 basis-[45%] grow justify-center gap-1 rounded-lg border-2 px-2 py-2 active:opacity-75",
+                  selected ? "border-primary" : "border-border",
+                )}
+                style={{ backgroundColor: background }}
+                onPress={() => {
+                  if (defaults[preference] !== name) {
+                    updateGlobalPreference({ name: preference, value: name })
+                  }
+                  if (defaults.darkMode !== isDark) {
+                    updateGlobalPreference({ name: "darkMode", value: isDark })
+                  }
+                }}
+              >
+                <View className="flex-row items-center justify-between">
+                  <Text
+                    className="text-xl"
+                    maxFontSizeMultiplier={1.25}
+                    style={{ color: foreground, fontFamily: previewFont }}
+                  >
+                    Aa
+                  </Text>
+                  {selected && <Check size={16} color={foreground} />}
+                </View>
+                <Text
+                  className="text-sm font-medium"
+                  style={{ color: foreground }}
+                >
+                  {name}
+                </Text>
+              </Pressable>
+            )
+          },
+        )}
+      </View>
+      <View className={cn(field, "min-h-12 py-1")}>
+        <Text>Follow device theme</Text>
+        <Switch
+          accessibilityLabel="Follow device theme"
+          checked={followsDevice}
+          onCheckedChange={(checked) =>
+            updateGlobalPreference({
+              name: "darkMode",
+              value: checked ? "auto" : dark,
+            })
+          }
+        />
+      </View>
+      {followsDevice && (
+        <Text className="text-foreground/75 mb-2 text-sm">
+          Light: {defaults.lightTheme} · Dark: {defaults.darkTheme}
+        </Text>
+      )}
+
+      <View className="border-border gap-2 border-t pt-3">
+        <View className={field}>
+          <Text variant="h4">Typography</Text>
+          {bookUuid && (
+            <Text className="text-foreground/75 text-sm">
+              This{"\u00a0"}book
+            </Text>
+          )}
+        </View>
+        <View className={field}>
+          <Text>Font family</Text>
+          <Select
+            value={{ value: fontFamily, label: fontFamily }}
+            onValueChange={(option) => {
+              if (option)
+                save("typography", { ...typography, fontFamily: option.value })
+            }}
+          >
+            <SelectTrigger
+              accessibilityLabel={`Font family, ${fontFamily}`}
+              className="min-h-12 max-w-full"
+            >
+              <SelectValue
+                className="shrink text-base"
+                style={{ fontFamily: previewFont }}
+              />
+            </SelectTrigger>
+            {fontNames.map((name) => (
+              <SelectItem key={name} label={name} value={name} />
+            ))}
+            {defaults.customFonts.map(({ name }) =>
+              Object.hasOwn(readerFonts, name) ? null : (
+                <SelectItem key={name} label={name} value={name} />
+              ),
+            )}
+          </Select>
+        </View>
+        <ReadingSlider
+          label="Font size"
+          start={0.7}
+          value={typography.scale}
+          onChange={(scale) => save("typography", { ...typography, scale })}
+        />
+        <ReadingSlider
+          label="Line height"
+          start={1}
+          value={typography.lineHeight}
+          onChange={(lineHeight) =>
+            save("typography", { ...typography, lineHeight })
+          }
+        />
+      </View>
+      <View className={field}>
+        <Link href="custom-fonts" asChild>
+          <Button
+            accessibilityLabel="Manage custom fonts"
+            size="flex"
+            variant="link"
+            className={action}
+          >
+            <Text>Manage fonts</Text>
+          </Button>
+        </Link>
+        <Button
+          accessibilityLabel={
+            bookUuid
+              ? "Reset typography to defaults"
+              : "Reset typography settings"
+          }
+          size="flex"
+          variant="link"
+          className={action}
+          disabled={!canResetTypography}
+          onPress={() => {
+            if (bookUuid) {
+              updateBookPreference({ bookUuid, name: "typography", value: {} })
+            } else {
+              save("typography", defaultPreferences.typography)
+            }
+          }}
+        >
+          <Text>Reset typography</Text>
+        </Button>
+      </View>
+
+      <View className="border-border border-t">
+        <Accordion type="multiple" collapsible>
+          <AccordionItem value="layout">
+            <AccordionTrigger
+              accessibilityLabel="Page layout"
+              className="items-center"
+            >
+              <View className={cn(field, "flex-1")}>
+                <Text className="text-lg font-semibold">Page layout</Text>
+                <Text className="text-foreground/75 shrink text-sm">
+                  {layout.scroll ? "Scroll" : "Page"} · Margins and alignment
+                </Text>
+              </View>
+            </AccordionTrigger>
+            <AccordionContent className="gap-2">
+              <View className={field}>
+                <Text className="text-base">Reader layout</Text>
+                <ButtonGroup
+                  value={!!layout.scroll}
+                  onChange={(scroll: boolean) =>
+                    save("layout", { ...layout, scroll })
+                  }
+                >
+                  <ButtonGroupButton
+                    accessibilityLabel="Use page layout"
+                    size="flex"
+                    className={segment}
+                    value={false}
+                  >
+                    <Text>Page</Text>
+                  </ButtonGroupButton>
+                  <ButtonGroupButton
+                    accessibilityLabel="Use scroll layout"
+                    size="flex"
+                    className={segment}
+                    value={true}
+                  >
+                    <Text>Scroll</Text>
+                  </ButtonGroupButton>
+                </ButtonGroup>
+              </View>
+              <View className={field}>
+                <Text className="text-base">Text alignment</Text>
+                <ButtonGroup
+                  value={typography.alignment}
+                  onChange={(alignment: "justify" | "left") =>
+                    save("typography", { ...typography, alignment })
+                  }
+                >
+                  <ButtonGroupButton
+                    accessibilityLabel="Justify text alignment"
+                    size="flex"
+                    className={segment}
+                    value="justify"
+                  >
+                    <Text>Justify</Text>
+                  </ButtonGroupButton>
+                  <ButtonGroupButton
+                    accessibilityLabel="Use left text alignment"
+                    size="flex"
+                    className={segment}
+                    value="left"
+                  >
+                    <Text>Left</Text>
+                  </ButtonGroupButton>
+                </ButtonGroup>
+              </View>
+              <ReadingSlider
+                label="Left margin"
+                pixels
+                start={0}
+                value={layout.marginLeft ?? 0}
+                onChange={(marginLeft) =>
+                  save("layout", { ...layout, marginLeft })
+                }
+              />
+              <ReadingSlider
+                label="Right margin"
+                pixels
+                start={0}
+                value={layout.marginRight ?? 0}
+                onChange={(marginRight) =>
+                  save("layout", { ...layout, marginRight })
+                }
+              />
+              <View className={cn(field, "min-h-12")}>
+                <Text className="text-base">
+                  Floating toolbars{bookUuid && " · All books"}
+                </Text>
+                <Switch
+                  accessibilityLabel="Floating toolbars, all books"
+                  checked={defaults.floatingToolbar}
+                  onCheckedChange={(value) =>
+                    updateGlobalPreference({ name: "floatingToolbar", value })
+                  }
+                />
+              </View>
+            </AccordionContent>
+          </AccordionItem>
+          <AccordionItem value="narration">
+            <AccordionTrigger
+              accessibilityLabel="Narration"
+              className="items-center"
+            >
+              <View className={cn(field, "flex-1")}>
+                <Text className="text-lg font-semibold">Narration</Text>
+                <Text className="text-foreground/75 shrink text-sm">
+                  {decorator === "highlight"
+                    ? "Highlight and color"
+                    : "Underline"}
+                </Text>
+              </View>
+            </AccordionTrigger>
+            <AccordionContent className="gap-2">
+              <View className={field}>
+                <Text className="text-base">Narrated text</Text>
+                <ButtonGroup
+                  value={decorator}
+                  onChange={(value: ReadaloudDecoratorStyle) =>
+                    save("readaloudDecoratorStyle", value)
+                  }
+                >
+                  <ButtonGroupButton
+                    accessibilityLabel="Use highlight readaloud decoration"
+                    size="flex"
+                    className={segment}
+                    value="highlight"
+                  >
+                    <Text maxFontSizeMultiplier={1.5}>Highlight</Text>
+                  </ButtonGroupButton>
+                  <ButtonGroupButton
+                    accessibilityLabel="Use underline readaloud decoration"
+                    size="flex"
+                    className={segment}
+                    value="underline"
+                  >
+                    <Text maxFontSizeMultiplier={1.5}>Underline</Text>
+                  </ButtonGroupButton>
+                </ButtonGroup>
+              </View>
+              {decorator === "highlight" && (
+                <View className={field}>
+                  <Text className="text-base">Highlight color</Text>
+                  <ColorPickerDialog
+                    key={highlightColor}
+                    initialValue={highlightColor}
+                    onSave={(value) => save("readaloudColor", value)}
+                  />
+                </View>
+              )}
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      </View>
+
+      {bookUuid && (
+        <View className="items-start gap-2 pt-4">
+          <Text className="text-foreground/75 text-sm">
+            Use this book’s typography, page layout and narration as defaults
+            for other books. Their own settings will stay in place.
+          </Text>
+          <Button
+            size="flex"
+            variant="outline"
+            className="min-h-12 sm:min-h-12"
+            disabled={!canSetDefaults || setDefaults.isLoading}
+            onPress={() => setBookPreferencesAsDefaults({ bookUuid })}
+          >
+            <Text>{setDefaults.isLoading ? "Saving…" : "Set as defaults"}</Text>
+          </Button>
+        </View>
+      )}
+      {(bookUpdate.isError || globalUpdate.isError || setDefaults.isError) && (
+        <Text role="alert" className="text-destructive mt-2">
+          Could not save reading settings. Please try again.
+        </Text>
+      )}
+    </View>
+  )
+}

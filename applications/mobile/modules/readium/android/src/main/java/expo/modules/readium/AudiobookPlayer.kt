@@ -1049,12 +1049,38 @@ class AudiobookPlayer(
     }
 
     @androidx.annotation.OptIn(UnstableApi::class)
-    suspend fun loadTracks(tracks: List<Track>, attempt: String, format: String) {
-        unload()
+    suspend fun loadTracks(
+        tracks: List<Track>,
+        attempt: String,
+        format: String,
+        restore: Pair<Int, Double>? = null,
+    ) {
         val bookUuid = tracks.first().bookUuid
+        val previous = clipSource
+        if (restore != null) {
+            val current = controller
+            check(previous == null ||
+                (previous.attempt == attempt && previous.bookUuid == bookUuid && previous.format == format))
+            check(current == null || !current.isConnected || current.mediaItemCount == 0)
+            check(restore.first in tracks.indices && restore.second.isFinite() && restore.second >= 0)
+        }
+        unload()
         val controller = openController() ?: return
+        if (restore != null && controller.mediaItemCount != 0) {
+            // The service may have outlived the controller. Reattach to our own
+            // queue, but never replace a session started elsewhere (e.g. Auto).
+            if (previous?.owns(controller.currentMediaItem) != true) {
+                controller.release()
+                error("Playback queue changed")
+            }
+            attachController(controller)
+            connectToActiveSession(tracks, attempt, format)
+            return
+        }
         attachController(controller)
-        val source = PlaybackClipSource(bookUuid, format, attempt)
+        // A restored queue needs fresh clip scheduling even for the same JS opening.
+        val queueId = if (restore != null) UUID.randomUUID().toString() else attempt
+        val source = PlaybackClipSource(bookUuid, format, attempt, queueId)
         clipSource = source
         relativeUriToClips = BookService.getOverlayClips(bookUuid).groupBy { it.audioResource }
 
@@ -1095,6 +1121,12 @@ class AudiobookPlayer(
         }
         relativeUriToIndex = indexes
 
+        // A scroll may invalidate the tap before the reader confirms it. Leave
+        // the rebuilt player at its previous checkpoint, never at track zero.
+        if (restore != null) {
+            controller.pause()
+            controller.seekTo(restore.first, (restore.second * 1000).roundToLong())
+        }
         controller.prepare()
         getCurrentTrack()?.let { listener.onTrackChanged(it, getPosition(), getCurrentTrackIndex()) }
     }
@@ -1163,10 +1195,13 @@ class AudiobookPlayer(
     ): Locator? {
         if (controller !== ctrl || getClipSource(ctrl) !== source) return null
         val href = Url.fromEpubHref(clip.textResource) ?: return null
+        val snapshot = narrationSnapshot
         val locator = BookService.buildFragmentLocator(source.bookUuid, href, clip.fragmentId)
         // Building a locator reads the publication asynchronously. Even a
         // reload of the same book can retire the source while it is suspended.
-        return locator.takeIf { controller === ctrl && getClipSource(ctrl) === source }
+        return locator.takeIf {
+            controller === ctrl && getClipSource(ctrl) === source && narrationSnapshot === snapshot
+        }
     }
 
     suspend fun getCurrentClipEvent(): Map<String, Any>? {
@@ -1216,6 +1251,7 @@ class AudiobookPlayer(
 
     fun getCurrentTrack(): Track? {
         val player = controller ?: return null
+        if (!player.isConnected) return null
         val mediaItem = player.currentMediaItem ?: return null
         return Track.fromMediaItem(mediaItem)
     }
@@ -1257,6 +1293,7 @@ class AudiobookPlayer(
                 seekBy(-afterBreakRewind, true)
             }
         }
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
 
         val currentTrack = getCurrentTrack() ?: return
@@ -1422,7 +1459,7 @@ class AudiobookPlayer(
         val previous = controller
         controller = null
         previous?.run {
-            removeMediaItems(0, mediaItemCount)
+            if (isConnected) removeMediaItems(0, mediaItemCount)
             release()
         }
         publishNarrationSnapshot(null)
@@ -1504,6 +1541,7 @@ class AudiobookPlayer(
                     publishNarrationSnapshot(source.bookUuid, clip)
                 } else {
                     refreshNarrationSnapshot(controller)
+                    return result
                 }
 
                 return serviceScope.future {
