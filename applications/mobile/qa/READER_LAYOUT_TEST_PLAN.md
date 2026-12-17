@@ -31,6 +31,11 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 - Open a downloaded book with a map, then an unrelated book without maps. Only
   the first reader should have **Open maps** next to Contents. Check a small
   phone with X-Ray and narration enabled, then rotate the tablet.
+- Open a book whose maps have no caption, alt text or "map" file name (for
+  example `00002.jpg`). The on-device classifier should still list them, in
+  book order, titled "Map" unless the image has a caption. Then open a book of
+  charts, photos or portraits: no **Open maps** button should appear. Reopen
+  the same book in one session: maps appear without a second delay.
 - In airplane mode, open a low-resolution map. Compare the enhanced view with
   the original. Zoom, pan and fit the image. Search a place name and cycle
   repeated labels. Try a missing name and a map without readable labels.

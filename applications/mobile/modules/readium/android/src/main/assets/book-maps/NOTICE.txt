@@ -2,3 +2,10 @@ Super Resolution (sub_pixel_cnn_2016), ONNX Model Zoo contributors
 https://github.com/onnx/models/tree/main/validated/vision/super_resolution/sub_pixel_cnn_2016
 Unmodified super-resolution-10.onnx, SHA-256 85f36ff88cc504a24af5e0602148bc56a8aa09a58eca8c0da2756f3e8186035e
 Apache License 2.0; see onnx-models-LICENSE.txt.
+
+TinyCLIP ViT-40M/32 Text-19M LAION-400M, Microsoft Corporation
+https://github.com/wkcn/TinyCLIP (weights: https://huggingface.co/wkcn/TinyCLIP-ViT-40M-32-Text-19M-LAION400M)
+map-classifier.onnx is the image encoder extracted from the ONNX export and quantized to int8,
+SHA-256 ccbe912e46ebb38c5174ee08a408d48f94c3ca22d000386293076355e689c114.
+map-prompts.bin holds text-encoder embeddings for the 39 descriptions in map-prompts.txt (10 maps first).
+MIT License; see tinyclip-LICENSE.txt.

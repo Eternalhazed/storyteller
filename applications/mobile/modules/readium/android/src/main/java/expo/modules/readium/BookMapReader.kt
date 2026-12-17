@@ -31,7 +31,7 @@ internal class BookMapReader {
         images = emptyList()
         scans.clear()
         dir.listFiles()?.forEach { it.delete() }
-        images = findBookMaps(publication, root).mapNotNull { map ->
+        images = findBookMaps(publication, root, context).mapNotNull { map ->
             val file = if (fitsMapPreview(map.width, map.height)) map.file else {
                 val options = BitmapFactory.Options()
                 var sample = 2

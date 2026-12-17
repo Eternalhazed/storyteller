@@ -1,7 +1,9 @@
 package expo.modules.readium
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.jsoup.Jsoup
@@ -15,8 +17,16 @@ import java.io.IOException
 
 internal data class BookMap(val file: File, val title: String, val width: Int, val height: Int)
 
-internal suspend fun findBookMaps(publication: Publication, root: File): List<BookMap> =
-    MapScanner(root).find(publication)
+internal suspend fun findBookMaps(publication: Publication, root: File, context: Context): List<BookMap> =
+    MapScanner(root, context).find(publication)
+
+// Tuned on public-domain maps and a few thousand real book illustrations: precision
+// first, because a wrong guess puts a Maps button in a book that has none.
+private const val MAP_THRESHOLD = 0.8f
+// shortcut: verdicts aren't persisted, so a cold open re-checks up to 48 images
+// (roughly 2-3 s in the background); cache per edition if illustrated books feel slow.
+private const val CLASSIFY_FRONT = 40
+private const val CLASSIFY_BACK = 8
 
 private val mapWord = Regex("""(?<!\p{L})(?:world|city|town|battle)?maps?(?!\p{L})""", RegexOption.IGNORE_CASE)
 private val excluded = Regex(
@@ -38,7 +48,9 @@ private fun Element.caption(): String? {
     return text().takeIf { it.length <= 120 && mapCaption.containsMatchIn(it) }
 }
 
-private class MapScanner(private val root: File) {
+private class Candidate(val width: Int, val height: Int, val caption: String?)
+
+private class MapScanner(private val root: File, private val context: Context) {
     private val prefix = root.path + File.separator
     private val maps = linkedMapOf<File, BookMap>()
     private val covers = mutableSetOf<File>()
@@ -47,7 +59,10 @@ private class MapScanner(private val root: File) {
     private var tocLeft = 4096
     private var bytesLeft = 48L * 1024 * 1024
     private var imagesLeft = 4096
-    private val probed = mutableSetOf<File>()
+    private val sizes = mutableMapOf<File, Pair<Int, Int>?>()
+    private val order = mutableMapOf<File, Int>()
+    // Images with no map wording anywhere; the classifier decides these last.
+    private val unlabeled = linkedMapOf<File, Candidate>()
 
     // Resolve relative to the referring document, decoding once (a literal '+' is not a space).
     private fun local(parent: File, href: String): File? {
@@ -128,7 +143,37 @@ private class MapScanner(private val root: File) {
             if (file.extension.lowercase() in raster) offer(file, null)
             else scan(file, null)
         }
-        return maps.values.toList()
+        classifyUnlabeled()
+        return maps.values.sortedBy { order[it.file] }
+    }
+
+    private suspend fun classifyUnlabeled() {
+        val candidates = unlabeled.keys.toList()
+        if (candidates.isEmpty() || maps.size >= 64) return
+        // Maps sit in front matter or appendices; keep both ends of a heavily illustrated book.
+        val picked = if (candidates.size <= CLASSIFY_FRONT + CLASSIFY_BACK) candidates
+        else candidates.take(CLASSIFY_FRONT) + candidates.takeLast(CLASSIFY_BACK)
+        val classifier = try {
+            MapClassifier(context)
+        } catch (e: Exception) {
+            Log.w("BookMaps", "Map classifier unavailable; using labelled maps only", e)
+            return
+        }
+        classifier.use {
+            for (file in picked) {
+                currentCoroutineContext().ensureActive()
+                if (maps.size >= 64) return
+                val candidate = unlabeled.getValue(file)
+                val probability = try {
+                    classifier.mapProbability(file, candidate.width, candidate.height)
+                } catch (e: Exception) {
+                    null
+                } ?: continue
+                if (probability < MAP_THRESHOLD) continue
+                val title = candidate.caption?.takeIf { caption -> caption.any(Char::isLetter) } ?: "Map"
+                maps[file] = BookMap(file, title, candidate.width, candidate.height)
+            }
+        }
     }
 
     private fun hint(file: File): String? = titles[file] ?: when {
@@ -186,23 +231,37 @@ private class MapScanner(private val root: File) {
                 ?: hint(target) ?: labels.firstOrNull { it.isMap() }
                 ?: if (wrappers.any { it.id().isMap() || it.className().isMap() }) "Map" else null
             val title = clue?.let { labels.firstOrNull { !it.isMap() } ?: it }
-            if (ext == "svg") scan(target, title) else offer(target, title)
+            if (ext == "svg") scan(target, title) else offer(target, title, labels.firstOrNull())
             section = null
             heading = null
         }
     }
 
-    // Probe headers only for labelled candidates, never decode the pixels during discovery.
-    private fun offer(file: File, label: String?) {
-        val title = label ?: hint(file) ?: return
-        if (probed.size >= 256 || !probed.add(file) || file.length() !in 1..32L * 1024 * 1024) return
+    // Probe headers only, never decode the pixels during discovery.
+    private fun size(file: File): Pair<Int, Int>? {
+        if (file in sizes) return sizes[file]
+        if (sizes.size >= 512 || file.length() !in 1..32L * 1024 * 1024) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         try {
             file.inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
         } catch (_: IOException) {
+            return null.also { sizes[file] = null }
+        }
+        val fits = minOf(bounds.outWidth, bounds.outHeight) >= 128 && maxOf(bounds.outWidth, bounds.outHeight) in 256..32768
+        return (if (fits) bounds.outWidth to bounds.outHeight else null).also { sizes[file] = it }
+    }
+
+    private fun offer(file: File, label: String?, caption: String? = null) {
+        if (file in maps) return
+        order.putIfAbsent(file, order.size)
+        val (width, height) = size(file) ?: return
+        val title = label ?: hint(file)
+        if (title == null) {
+            unlabeled.putIfAbsent(file, Candidate(width, height, caption))
             return
         }
-        if (minOf(bounds.outWidth, bounds.outHeight) < 128 || maxOf(bounds.outWidth, bounds.outHeight) !in 256..32768) return
-        maps[file] = BookMap(file, title, bounds.outWidth, bounds.outHeight)
+        // A later caption or contents entry can still name an image seen unlabeled earlier.
+        unlabeled.remove(file)
+        maps[file] = BookMap(file, title, width, height)
     }
 }
