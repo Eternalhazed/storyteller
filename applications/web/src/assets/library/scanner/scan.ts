@@ -413,11 +413,20 @@ async function runWorkers(
       if (book) {
         scannedBookUuids.add(book.uuid)
         if (
-          ingested.format === "ebook" &&
-          (ingested.isNew || ingested.ebookImported)
+          ingested.format !== "audiobook" &&
+          (ingested.isNew || ingested.epubImported)
         ) {
-          if (!ingested.isNew) await removeXrayFiles(book.uuid)
-          importedBookUuids.add(book.uuid)
+          if (ingested.format === "ebook") {
+            if (!ingested.isNew)
+              await Promise.all([
+                removeXrayFiles(book.uuid),
+                removeBookMaps(book.uuid),
+              ])
+            importedBookUuids.add(book.uuid)
+          } else if (!book.ebook?.filepath || book.ebook.missing) {
+            if (!ingested.isNew) await removeBookMaps(book.uuid)
+            void mapStorage.enqueue?.(book.uuid)
+          }
         }
       }
       reportDelta(`${candidate.format} ${candidate.filepath}`, memBefore)

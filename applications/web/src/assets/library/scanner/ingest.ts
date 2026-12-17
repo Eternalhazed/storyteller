@@ -39,7 +39,7 @@ type IngestedBase = {
 export type IngestedEpub = IngestedBase & {
   format: "ebook" | "readaloud"
   /** A new EPUB was attached, rather than an existing filepath being rescanned. */
-  ebookImported?: boolean
+  epubImported?: boolean
   // null when ingest didn't open the file (existing-book branch); scanEbook
   // then calls openEpubStep, which upgrades EPUB 2 if needed.
   preopenedEpub: InMemoryEpubReader | null
@@ -298,7 +298,7 @@ function assembleExisting(
   book: BookWithRelations,
   filepath: string,
   format: ScanFormat,
-  ebookImported = false,
+  epubImported = false,
 ): IngestResult {
   if (format === "audiobook") {
     return {
@@ -314,7 +314,7 @@ function assembleExisting(
     filepath,
     format,
     isNew: false,
-    ebookImported,
+    epubImported: epubImported,
     preopenedEpub: null,
   }
 }
