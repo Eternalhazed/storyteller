@@ -140,6 +140,10 @@ if (globalThis.alignmentPiscina) {
       },
     }),
   })
+  // A worker that fails to load must fail its job, not take the server down.
+  alignmentPiscina.on("error", (err: unknown) => {
+    logger.error({ msg: "Alignment worker failed", err })
+  })
   globalThis.alignmentPiscina = alignmentPiscina
 }
 

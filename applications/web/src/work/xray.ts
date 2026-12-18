@@ -39,19 +39,26 @@ declare global {
   var xraySourcePiscina: Piscina | undefined
 }
 
-const sourcePiscina = (globalThis.xraySourcePiscina ??= new Piscina({
-  filename: join(cwd(), "work-dist", env.STORYTELLER_WORKER),
-  minThreads: 0,
-  maxThreads: 1,
-  idleTimeout: 30_000,
-  ...(env.NODE_ENV === "development" && {
-    env: {
-      ...process.env,
-      NODE_OPTIONS:
-        "--conditions=@storyteller-node --disable-warning=ExperimentalWarning --experimental-transform-types",
-    },
-  }),
-}))
+if (!globalThis.xraySourcePiscina) {
+  globalThis.xraySourcePiscina = new Piscina({
+    filename: join(cwd(), "work-dist", env.STORYTELLER_WORKER),
+    minThreads: 0,
+    maxThreads: 1,
+    idleTimeout: 30_000,
+    ...(env.NODE_ENV === "development" && {
+      env: {
+        ...process.env,
+        NODE_OPTIONS:
+          "--conditions=@storyteller-node --disable-warning=ExperimentalWarning --experimental-transform-types",
+      },
+    }),
+  })
+  // A worker that fails to load must fail its task, not take the server down.
+  globalThis.xraySourcePiscina.on("error", (err: unknown) => {
+    logger.error({ msg: "X-Ray source worker failed", err })
+  })
+}
+const sourcePiscina = globalThis.xraySourcePiscina
 
 const readXraySource: XraySourceReader = (task, signal) =>
   sourcePiscina.run(task, {

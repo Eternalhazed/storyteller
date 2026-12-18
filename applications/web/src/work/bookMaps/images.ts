@@ -1,4 +1,5 @@
-import { createRequire } from "node:module"
+// Namespace import: the production worker bundle's banner already declares `createRequire`.
+import * as nodeModule from "node:module"
 import { join } from "node:path"
 
 import type * as Ort from "onnxruntime-node"
@@ -146,9 +147,9 @@ export async function enhanceMap(image: Uint8Array) {
       .raw()
       .toBuffer()
     // A missing native binding must not prevent this worker from serving other tasks or originals.
-    const { InferenceSession, Tensor } = createRequire(import.meta.url)(
-      "onnxruntime-node",
-    ) as typeof Ort
+    const { InferenceSession, Tensor } = nodeModule.createRequire(
+      import.meta.url,
+    )("onnxruntime-node") as typeof Ort
     const session = (resolution ??= await InferenceSession.create(
       join(process.cwd(), "models", "book-maps", "super-resolution-10.onnx"),
       {
