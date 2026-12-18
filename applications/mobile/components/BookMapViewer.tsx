@@ -1,11 +1,7 @@
-import { getInfoAsync } from "expo-file-system/legacy"
 import { Image } from "expo-image"
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  CircleX,
   type LucideIcon,
   Maximize,
   Minus,
@@ -18,11 +14,11 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from "react"
 import {
   ActivityIndicator,
   Alert,
-  Keyboard,
   Modal,
   ScrollView,
   StyleSheet,
@@ -41,33 +37,36 @@ import Animated, {
 } from "react-native-reanimated"
 
 import { useAccountPreference } from "@/hooks/useAccountPreference"
-import ReadiumModule, {
-  type ScannedMap,
-} from "@/modules/readium/src/ReadiumModule"
 import { useGetBookQuery, useListServersQuery } from "@/store/localApi"
 import {
   MapRequestError,
   antiqueFile,
+  creatingAntique,
+  inspectEnhancement,
+  mapSource,
   saveAntiqueMap,
+  subscribeAntiques,
   type MapAccount,
   type MapEdition,
   type MapPreference,
+  type MapSource,
 } from "@/store/persistence/antiqueMap"
 import { type BookMap } from "@/store/persistence/bookMaps"
+import { activeAccountsKey } from "@/store/readingPersonalization"
 import { type UUID } from "@/uuid"
 
 import {
-  findMapLabels,
+  addAntique,
+  canRegenerate,
   fitMap,
   fitted,
-  focusMapLabel,
-  indexMapLabels,
   positionMap,
+  savedAntiques,
   zoomMap,
 } from "./bookMap"
+import { ButtonGroup, ButtonGroupButton } from "./ui/ButtonGroup"
 import { Button } from "./ui/button"
 import { Icon } from "./ui/icon"
-import { Input } from "./ui/input"
 import { Text } from "./ui/text"
 
 function Tool({
@@ -105,7 +104,6 @@ export function BookMapViewer({
   const page = maps[lastMap.value] ? lastMap.value : 0
   const map = maps[page]
   function turn(step: number) {
-    Keyboard.dismiss()
     void lastMap
       .setValue(
         (current) =>
@@ -115,16 +113,10 @@ export function BookMapViewer({
         Alert.alert("Couldn’t change maps", "Check your available storage."),
       )
   }
-  // Tablets and landscape phones put the title, search and editions in one row.
-  const wide = useWindowDimensions().width >= 720
-  const merged = wide && !!map && lastMap.ready
-  const lead = (
-    <>
+  const navigation = (
+    <View className="min-w-0 flex-row items-center">
       <Tool icon={X} label="Close maps" onPress={onClose} />
-      <View
-        className={merged ? "max-w-56 min-w-0 shrink" : "min-w-0 flex-1"}
-        accessibilityLiveRegion="polite"
-      >
+      <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
         {maps.length > 1 && (
           <Text className="text-muted-foreground text-xs">
             Map {page + 1} of {maps.length}
@@ -138,13 +130,17 @@ export function BookMapViewer({
           {map?.title ?? "No maps available"}
         </Text>
       </View>
-    </>
-  )
-  const trail = maps.length > 1 && (
-    <>
-      <Tool icon={ChevronLeft} label="Previous map" onPress={() => turn(-1)} />
-      <Tool icon={ChevronRight} label="Next map" onPress={() => turn(1)} />
-    </>
+      {maps.length > 1 && (
+        <>
+          <Tool
+            icon={ChevronLeft}
+            label="Previous map"
+            onPress={() => turn(-1)}
+          />
+          <Tool icon={ChevronRight} label="Next map" onPress={() => turn(1)} />
+        </>
+      )}
+    </View>
   )
   return (
     <Modal
@@ -155,21 +151,15 @@ export function BookMapViewer({
     >
       <GestureHandlerRootView style={{ flex: 1 }}>
         <View className="bg-background pt-safe pb-safe px-safe-or-2 flex-1">
-          {!merged && (
-            <View className="flex-row items-center">
-              {lead}
-              {trail}
-            </View>
-          )}
-          {map && lastMap.ready && (
+          {map && lastMap.ready ? (
             <MapPage
-              key={map.uri}
+              key={JSON.stringify([bookUuid, map.uri, map.enhancedUri])}
               bookUuid={bookUuid}
               map={map}
-              wide={wide}
-              lead={lead}
-              trail={trail}
+              navigation={navigation}
             />
+          ) : (
+            navigation
           )}
         </View>
       </GestureHandlerRootView>
@@ -177,45 +167,39 @@ export function BookMapViewer({
   )
 }
 
-// Native scans can't be interrupted. Skip superseded pages before decoding another bitmap.
-let scanning = Promise.resolve()
-
 const initialEdition: MapPreference = { edition: "Enhanced" }
 
 function MapPage({
   map,
   bookUuid,
-  wide,
-  lead,
-  trail,
+  navigation,
 }: {
   map: BookMap
   bookUuid: UUID
-  wide: boolean
-  lead: ReactNode
-  trail: ReactNode
+  navigation: ReactNode
 }) {
-  const [scan, setScan] = useState<ScannedMap | null>()
+  const { width, fontScale } = useWindowDimensions()
+  const wide = width >= 720 * Math.max(fontScale, 1)
   const { currentData: book } = useGetBookQuery({ uuid: bookUuid })
   const { currentData: servers } = useListServersQuery()
-  const [fingerprint, setFingerprint] = useState<string>()
-  const [creating, setCreating] = useState(false)
+  const [original, setOriginal] = useState<MapSource>()
+  const [enhancement, setEnhancement] = useState<
+    MapSource | { error: string }
+  >()
+  const [attempt, setAttempt] = useState(0)
   const [choosing, setChoosing] = useState(false)
-  const [lost, setLost] = useState<UUID>()
+  const [lost, setLost] = useState<UUID[]>([])
+  const preference = `book-map:${bookUuid}:${original?.fingerprint ?? ""}`
   const {
     value: saved,
     setValue: remember,
     ready,
-  } = useAccountPreference(
-    `book-map:${bookUuid}:${fingerprint ?? ""}`,
-    initialEdition,
-  )
+  } = useAccountPreference(preference, initialEdition)
   useEffect(() => {
     let active = true
-    void getInfoAsync(map.uri, { md5: true })
+    void mapSource(map.uri)
       .then((info) => {
-        if (!info.exists || !info.md5) throw new Error("Missing map")
-        if (active) setFingerprint(info.md5)
+        if (active) setOriginal(info)
       })
       .catch(() => {
         if (active)
@@ -228,20 +212,48 @@ function MapPage({
       active = false
     }
   }, [map.uri])
+  useEffect(() => {
+    if (!map.enhancedUri) return
+    let active = true
+    void inspectEnhancement(map.enhancedUri).then((result) => {
+      if (active) setEnhancement(result)
+    })
+    return () => {
+      active = false
+    }
+  }, [map.enhancedUri, attempt])
+
   const [imageFailed, setImageFailed] = useState(false)
-  const [query, setQuery] = useState("")
-  const [index, setIndex] = useState(0)
-  const labels = useMemo(() => indexMapLabels(scan?.labels ?? []), [scan])
-  const matches = useMemo(() => findMapLabels(labels, query), [labels, query])
-  const match = matches[index]?.label
-  const antique = useMemo(() => {
-    if (!saved.file || saved.file === lost) return null
-    const file = antiqueFile(bookUuid, saved.file)
-    return file.exists ? file.uri : null
-  }, [bookUuid, saved.file, lost])
   const [enhancedFailed, setEnhancedFailed] = useState(false)
   const enhanced = enhancedFailed ? null : map.enhancedUri
-  const source = enhanced ?? map.uri
+  const enhancedSource =
+    enhanced &&
+    enhancement &&
+    "canUpload" in enhancement &&
+    enhancement.canUpload
+      ? enhancement
+      : undefined
+  const source = enhancedSource ?? original
+  const requestKey = JSON.stringify([
+    servers && activeAccountsKey(servers),
+    preference,
+    source?.fingerprint,
+  ])
+  const creating = useSyncExternalStore(subscribeAntiques, () =>
+    creatingAntique(requestKey),
+  )
+  const antiques = useMemo(
+    () =>
+      savedAntiques(saved).flatMap((entry) => {
+        if (lost.includes(entry.file)) return []
+        const file = antiqueFile(bookUuid, entry.file)
+        return file.exists ? [{ ...entry, uri: file.uri }] : []
+      }),
+    [bookUuid, saved, lost],
+  )
+  const antique =
+    antiques.find((entry) => entry.file === saved.file) ?? antiques.at(-1)
+  const regenerate = canRegenerate(antiques, enhancedSource?.fingerprint)
   const edition =
     saved.edition === "Antique" && antique
       ? "Antique"
@@ -250,30 +262,40 @@ function MapPage({
         : "Original"
   const uri =
     edition === "Antique" && antique
-      ? antique
-      : edition === "Enhanced"
-        ? source
+      ? antique.uri
+      : edition === "Enhanced" && enhanced
+        ? enhanced
         : map.uri
 
-  function chooseEdition(next: MapEdition) {
+  function chooseEdition(next: MapEdition, file = antique?.file) {
     setChoosing(false)
-    if (next !== "Antique" || antique) {
-      void remember((previous) => ({ ...previous, edition: next })).catch(() =>
-        Alert.alert("Couldn’t save your map choice", "Please try again."),
-      )
+    if (next === "Antique" && !file) {
+      create()
       return
     }
-    const accounts: MapAccount[] = []
-    for (const server of servers ?? []) {
-      if (!server.username || !book) continue
+    void remember((previous) => ({
+      ...previous,
+      edition: next,
+      ...(next === "Antique" && file && { file }),
+    })).catch(() =>
+      Alert.alert("Couldn’t save your map choice", "Please try again."),
+    )
+  }
+
+  const accounts = (servers ?? []).flatMap(
+    ({ uuid, username, baseUrl, name }) => {
       if (
-        book.serverUuid &&
-        (server.uuid !== book.serverUuid ||
-          server.username !== book.readerUsername)
+        !username ||
+        !book ||
+        (book.serverUuid &&
+          (uuid !== book.serverUuid || username !== book.readerUsername))
       )
-        continue
-      accounts.push({ uuid: server.uuid, username: server.username })
-    }
+        return []
+      return [{ uuid, username, baseUrl, name }]
+    },
+  )
+
+  function create() {
     if (accounts.length === 0) {
       Alert.alert(
         "Sign in to create an antique map",
@@ -287,71 +309,57 @@ function MapPage({
 
   function confirm(account: MapAccount) {
     setChoosing(false)
-    const server = servers?.find((s) => s.uuid === account.uuid)
-    if (!server) return
+    if (!source || creating) return
+    const from = enhancedSource ? "Enhanced" : "Original"
     Alert.alert(
-      "Create an antique edition?",
-      `Send this map only through ${new URL(server.baseUrl).host} to an online image service. One generation may use paid credits. The original stays unchanged and the new edition is saved on this device.`,
+      regenerate ? "Regenerate Antique?" : "Create an antique edition?",
+      `Send only the ${from} map through ${new URL(account.baseUrl).host} to an online image service. This may use paid credits. ${regenerate ? "You can still view your previous Antique editions." : "The original stays unchanged."} The new edition is saved on this device.`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Create map",
+          text: regenerate ? "Regenerate" : "Create map",
           onPress: () => {
-            setCreating(true)
-            void saveAntiqueMap(bookUuid, account, source, map.uri)
-              .then((file) =>
-                remember((previous) => ({
-                  edition: previous === saved ? "Antique" : previous.edition,
-                  file,
-                })),
-              )
-              .catch((err: unknown) =>
-                Alert.alert(
-                  "Couldn’t save the antique map",
-                  err instanceof MapRequestError
-                    ? err.message
-                    : "Check your connection and available storage. Your original is unchanged.",
-                ),
-              )
-              .finally(() => setCreating(false))
+            void saveAntiqueMap(
+              requestKey,
+              bookUuid,
+              account,
+              source.uri,
+              async (file) => {
+                let added = false
+                await remember((previous) => {
+                  const next = addAntique(
+                    previous,
+                    saved,
+                    { file, source: source.fingerprint },
+                    (entry) =>
+                      !lost.includes(entry.file) &&
+                      antiqueFile(bookUuid, entry.file).exists,
+                  )
+                  added = next !== previous
+                  return next
+                })
+                return added
+              },
+            ).catch((err: unknown) =>
+              Alert.alert(
+                "Couldn’t save the antique map",
+                err instanceof MapRequestError
+                  ? err.message
+                  : "Check your connection and available storage. Your original is unchanged.",
+              ),
+            )
           },
         },
       ],
     )
   }
 
-  useEffect(() => {
-    if (scan !== undefined) return
-    let active = true
-    scanning = scanning.then(async () => {
-      if (!active) return
-      try {
-        const result = await ReadiumModule.scanBookMap(source)
-        if (active) setScan(result)
-      } catch {
-        if (active) setScan(null)
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [source, scan])
-
-  function search(value: string) {
-    setQuery(value)
-    setIndex(0)
-  }
-  function select(step: number) {
-    Keyboard.dismiss()
-    setIndex((current) => (current + step + matches.length) % matches.length)
-  }
-
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const frame = useMemo(() => fitMap(viewport, map), [viewport, map])
   const pose = useSharedValue(fitted)
   useLayoutEffect(() => {
-    pose.set(match ? focusMapLabel(frame, match) : fitted)
-  }, [frame, match, pose])
+    pose.set(fitted)
+  }, [frame, pose])
 
   const gesture = useMemo(
     () =>
@@ -382,111 +390,106 @@ function MapPage({
     const { x, y, scale } = pose.get()
     return { transform: [{ translateX: x }, { translateY: y }, { scale }] }
   })
-  // Draw outside the scaled image so the outline stays thin at every zoom level.
-  const outline = useAnimatedStyle((): ViewStyle => {
-    if (!match) return {}
-    const { x, y, scale } = pose.get()
-    const w = frame.imageWidth * scale
-    const h = frame.imageHeight * scale
-    return {
-      left: frame.width / 2 + x + (match.x - 0.5) * w - 6,
-      top: frame.height / 2 + y + (match.y - 0.5) * h - 6,
-      width: match.width * w + 12,
-      height: match.height * h + 12,
-    }
-  })
-
-  const searchBar = scan && labels.length > 0 && (
-    <View className="min-w-0 flex-1 flex-row items-center gap-1">
-      <Input
-        accessibilityLabel="Find a label on this map"
-        placeholder="Find a label"
-        autoCorrect={false}
-        autoCapitalize="none"
-        returnKeyType="search"
-        onSubmitEditing={Keyboard.dismiss}
-        className="min-w-0 flex-1"
-        maxLength={128}
-        value={query}
-        onChangeText={search}
-      />
-      {!!query.trim() && (
-        <Text
-          className="text-muted-foreground shrink-0 text-sm"
-          numberOfLines={1}
-          accessibilityLiveRegion="polite"
-        >
-          {match ? `${index + 1} of ${matches.length}` : "No match"}
-        </Text>
-      )}
-      {!!query && (
-        <Tool
-          icon={CircleX}
-          label="Clear search"
-          onPress={() => {
-            Keyboard.dismiss()
-            search("")
-            pose.set(fitted)
-          }}
-        />
-      )}
-      {matches.length > 1 && (
-        <>
-          <Tool
-            icon={ChevronUp}
-            label="Previous match"
-            onPress={() => select(-1)}
-          />
-          <Tool
-            icon={ChevronDown}
-            label="Next match"
-            onPress={() => select(1)}
-          />
-        </>
-      )}
-    </View>
-  )
-  const editions = (
-    <View className="flex-row items-center justify-center gap-1">
-      {(["Original", "Enhanced", "Antique"] as const).map((name) =>
-        name === "Enhanced" && !enhanced ? null : (
-          <Button
-            key={name}
-            variant={name === edition ? "default" : "outline"}
-            className="min-h-12 shrink px-3"
-            accessibilityLabel={`${name} map`}
-            accessibilityState={{ selected: edition === name }}
-            disabled={
-              !ready || !fingerprint || (name === "Antique" && creating)
-            }
-            onPress={() => chooseEdition(name)}
-          >
-            {name === "Antique" && creating ? (
-              <ActivityIndicator accessibilityLabel="Creating antique map" />
-            ) : (
-              <Text>{name}</Text>
-            )}
-          </Button>
-        ),
-      )}
-    </View>
-  )
+  const names: MapEdition[] = enhanced
+    ? ["Original", "Enhanced", "Antique"]
+    : ["Original", "Antique"]
+  const index = antique ? antiques.indexOf(antique) : -1
+  const busy = creating || (!!enhanced && enhancement === undefined)
 
   return (
     <>
-      {wide ? (
-        <View className="min-h-12 flex-row items-center gap-2 pb-1">
-          {lead}
-          {searchBar || <View className="flex-1" />}
-          {editions}
-          {trail}
+      <View className={wide ? "flex-row items-center gap-3 pb-1" : "pb-1"}>
+        <View className={wide ? "min-w-0 flex-1" : ""}>{navigation}</View>
+        <ButtonGroup
+          className={
+            wide
+              ? "bg-muted flex-[1.5] rounded-xl p-1"
+              : "bg-muted rounded-xl p-1"
+          }
+          value={edition}
+          onChange={chooseEdition}
+        >
+          {names.map((name) => {
+            const needsCreation = name === "Antique" && !antique
+            const label = needsCreation ? "Create Antique" : name
+            return (
+              <ButtonGroupButton
+                key={name}
+                size="flex"
+                value={name}
+                className="min-h-12 min-w-0 flex-1 px-1"
+                accessibilityLabel={needsCreation ? label : `${name} map`}
+                disabled={!ready || !original || (needsCreation && busy)}
+              >
+                {needsCreation && creating ? (
+                  <ActivityIndicator accessibilityLabel="Creating antique map" />
+                ) : (
+                  <Text className="shrink text-center">{label}</Text>
+                )}
+              </ButtonGroupButton>
+            )
+          })}
+        </ButtonGroup>
+      </View>
+      {enhanced && enhancement && "error" in enhancement && (
+        <View className="flex-row items-center gap-2">
+          <Text className="flex-1" accessibilityLiveRegion="polite">
+            {enhancement.error}
+          </Text>
+          <Button
+            variant="outline"
+            className="min-h-12"
+            onPress={() => {
+              setEnhancement(undefined)
+              setAttempt((value) => value + 1)
+            }}
+          >
+            <Text>Retry</Text>
+          </Button>
         </View>
-      ) : (
-        searchBar && (
-          <View className="min-h-12 flex-row items-center pb-1">
-            {searchBar}
-          </View>
-        )
+      )}
+      {(antiques.length > 1 || regenerate) && (
+        <View className="flex-row flex-wrap items-center justify-center gap-1">
+          {antiques.length > 1 && (
+            <View className="flex-row items-center">
+              <Tool
+                icon={ChevronLeft}
+                label="Previous antique edition"
+                onPress={() =>
+                  chooseEdition("Antique", antiques.at(index - 1)?.file)
+                }
+              />
+              <Text accessibilityLiveRegion="polite">
+                Antique {index + 1} of {antiques.length}
+              </Text>
+              <Tool
+                icon={ChevronRight}
+                label="Next antique edition"
+                onPress={() =>
+                  chooseEdition(
+                    "Antique",
+                    antiques[(index + 1) % antiques.length]?.file,
+                  )
+                }
+              />
+            </View>
+          )}
+          {regenerate && (
+            <Button
+              variant="ghost"
+              size="flex"
+              className="min-h-12"
+              disabled={busy}
+              onPress={create}
+            >
+              {creating ? (
+                <ActivityIndicator accessibilityLabel="Regenerating antique map" />
+              ) : (
+                <Text>Regenerate Antique</Text>
+              )}
+            </Button>
+          )}
+        </View>
       )}
       <GestureDetector gesture={gesture}>
         <View
@@ -505,6 +508,7 @@ function MapPage({
           accessible={!imageFailed || edition !== "Original"}
           accessibilityRole="image"
           accessibilityLabel={map.title}
+          accessibilityHint="Pinch to zoom. Drag to explore."
           accessibilityActions={[
             { name: "left", label: "Pan left" },
             { name: "right", label: "Pan right" },
@@ -549,55 +553,20 @@ function MapPage({
                   allowDownscaling={false}
                   cachePolicy="none"
                   onError={() => {
-                    if (edition === "Antique") {
-                      setLost(saved.file)
+                    if (edition === "Antique" && antique) {
+                      setLost((previous) => [...previous, antique.file])
                       Alert.alert(
                         "Couldn’t open this edition",
                         "The original is still available.",
                       )
                     } else if (edition === "Enhanced") {
-                      search("")
                       setEnhancedFailed(true)
-                      setScan(undefined)
                     } else {
                       setImageFailed(true)
                     }
                   }}
                 />
               </Animated.View>
-              {match && (
-                <Animated.View
-                  pointerEvents="none"
-                  className="absolute rounded-md border-[3px] border-red-600"
-                  style={outline}
-                >
-                  <View className="flex-1 rounded-sm border border-white" />
-                </Animated.View>
-              )}
-              {scan !== undefined && scan !== null ? null : (
-                <View
-                  className="bg-background/90 border-border absolute top-2 flex-row items-center gap-2 self-center rounded-full border px-3"
-                  accessibilityLiveRegion="polite"
-                >
-                  {scan === undefined ? (
-                    <>
-                      <ActivityIndicator size="small" />
-                      <Text className="py-2 text-sm">Reading labels…</Text>
-                    </>
-                  ) : (
-                    <>
-                      <Text className="text-sm">Couldn’t read labels.</Text>
-                      <Button
-                        variant="ghost"
-                        className="min-h-12 px-2"
-                        onPress={() => setScan(undefined)}
-                      >
-                        <Text>Retry</Text>
-                      </Button>
-                    </>
-                  )}
-                </View>
-              )}
               <View className="bg-background/90 border-border absolute right-2 bottom-2 rounded-full border">
                 <Tool
                   icon={Plus}
@@ -623,28 +592,25 @@ function MapPage({
         <View className="max-h-40">
           <Text className="font-semibold">Choose a library for this map</Text>
           <ScrollView>
-            {servers?.map(
-              ({ uuid, username, name, baseUrl }) =>
-                username && (
-                  <Button
-                    key={uuid}
-                    variant="ghost"
-                    className="min-h-12"
-                    onPress={() => confirm({ uuid, username })}
-                  >
-                    <Text>
-                      {username} · {name || new URL(baseUrl).host}
-                    </Text>
-                  </Button>
-                ),
-            )}
+            {accounts.map((account) => (
+              <Button
+                key={account.uuid}
+                variant="ghost"
+                className="min-h-12"
+                onPress={() => confirm(account)}
+              >
+                <Text>
+                  {account.username} ·{" "}
+                  {account.name || new URL(account.baseUrl).host}
+                </Text>
+              </Button>
+            ))}
           </ScrollView>
           <Button variant="ghost" onPress={() => setChoosing(false)}>
             <Text>Cancel</Text>
           </Button>
         </View>
       )}
-      {!wide && <View className="pt-1 pb-1">{editions}</View>}
     </>
   )
 }

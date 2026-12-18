@@ -52,11 +52,8 @@ export function NotificationSettings({ servers }: Props) {
     delivery.kind === "push" || (delivery.kind === "inbox" && delivery.chosen)
 
   return (
-    <View className="mt-8">
-      <Text variant="h2">Notifications</Text>
-      <Text variant="p" className="text-sm">
-        {describeDelivery(delivery)}
-      </Text>
+    <View>
+      <Text className="text-sm">{describeDelivery(delivery)}</Text>
       {delivery.kind === "inbox" && delivery.detail && (
         <Text className="text-muted-foreground mt-1 text-xs">
           {delivery.detail}

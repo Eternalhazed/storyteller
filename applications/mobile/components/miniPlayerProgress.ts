@@ -1,5 +1,34 @@
 import { positionToPageCount } from "@/links"
 
+const pages = [
+  { mode: "text", scope: "chapter", title: "Chapter pages" },
+  { mode: "text", scope: "book", title: "Book pages" },
+  { mode: "pages-left", scope: "chapter", title: "Chapter pages left" },
+  { mode: "pages-left", scope: "book", title: "Book pages left" },
+] as const
+const narrated = [
+  ...pages,
+  { mode: "audio", scope: "chapter", title: "Chapter time left" },
+  { mode: "audio", scope: "book", title: "Book time left" },
+] as const
+
+export type ProgressChoice = (typeof narrated)[number]
+
+export function progressChoices(format: "ebook" | "readaloud") {
+  return format === "ebook" ? pages : narrated
+}
+
+export function nextProgressChoice(
+  choices: readonly ProgressChoice[],
+  mode: ProgressChoice["mode"],
+  scope: ProgressChoice["scope"],
+) {
+  const index = choices.findIndex(
+    (choice) => choice.scope === scope && choice.mode === mode,
+  )
+  return choices[index + 1] ?? pages[0]
+}
+
 export function formatPages(
   position: number,
   count: number,

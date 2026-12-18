@@ -75,13 +75,19 @@ class EpubFragment(
             listener = listener,
             paginationListener = listener,
             configuration = EpubNavigatorFragment.Configuration {
-                val families = listOf("Source Serif 4", "Lora", "Atkinson Hyperlegible")
-                val styles = listOf("Regular", "Italic", "Bold", "BoldItalic")
+                val families = listOf(
+                    "Source Serif 4", "Lora", "Atkinson Hyperlegible", "EB Garamond",
+                    "Crimson Pro", "Libre Baskerville", "Merriweather", "Alegreya", "Charis SIL",
+                    "Source Sans 3", "Noto Sans", "Lexend", "IBM Plex Sans"
+                )
+                // Lexend has no italic faces. Let the browser synthesize emphasis.
+                fun styles(family: String) = if (family == "Lexend") listOf("Regular", "Bold")
+                    else listOf("Regular", "Italic", "Bold", "BoldItalic")
                 fun path(family: String, style: String) =
                     "fonts/${family.replace(" ", "")}-$style.ttf"
 
                 servedAssets = listOf("fonts/Literata_500Medium.ttf") +
-                    families.flatMap { family -> styles.map { path(family, it) } }
+                    families.flatMap { family -> styles(family).map { path(family, it) } }
                 shouldApplyInsetsPadding = false
                 disablePageTurnsWhileScrolling = true
 
@@ -95,7 +101,7 @@ class EpubFragment(
 
                 for (family in families) {
                     addFontFamilyDeclaration(FontFamily(family)) {
-                        for (style in styles) {
+                        for (style in styles(family)) {
                             addFontFace {
                                 addSource(path(family, style))
                                 setFontStyle(if (style.endsWith("Italic")) FontStyle.ITALIC else FontStyle.NORMAL)

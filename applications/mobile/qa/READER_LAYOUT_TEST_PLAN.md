@@ -37,16 +37,18 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
   device must not show **Open maps**.
 - After the maps download, reopen the book in airplane mode. On a
   low-resolution map, compare the enhanced view with
-  the original. Zoom, pan and fit the image. Search a place name and cycle
-  repeated labels. Try a missing name and a map without readable labels.
-  For a map without an enhanced image, check that **Enhanced** is hidden and
-  label search still works on the original.
-- Switch maps before recognition finishes. A late result must not replace
-  the selected map. Very large originals should stay readable without enlargement.
-- Select **Antique**. Cancel before generation: nothing is sent. Confirm with a
-  test account and a synthetic map. Compare labels and coastlines, search for
-  the same label in all three versions, then reopen offline. Each map should
-  remember its own edition and never generate again just because it was opened.
+  the original. Zoom, pan and fit the image. For a map without an enhanced
+  image, check that **Enhanced** is hidden. Check that changing editions
+  never starts label recognition or shows a search field.
+- Select **Create Antique**. Cancel before generation: nothing is sent. With
+  an approved test account and synthetic map, compare labels and coastlines
+  across all three editions, then reopen offline. Replace the enhanced source:
+  creating a new Antique must require confirmation and preserve the old one.
+  Leave and return during generation: no duplicate submission or lost choice.
+- On a disposable server, check that a normal sweep preserves a custom map.
+  For an explicit ink restoration set `restoreOriginalInk: true` on one entry
+  in its `maps.json`. Check that the old enhanced JPEG survives as a `.bak`,
+  the new image retains the printed labels and the flag clears only on success.
 - Close with Back. Text position, bookmark state and narration must be unchanged.
   Switch readers or editions and confirm no other book's labels appear.
 
@@ -77,6 +79,18 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 - [ ] Tap a highlight in the current chapter that is far above or below the current viewport.
 - [ ] Expected: the reader scrolls to that highlight once and then stays put.
 - [ ] Expected: the saved reader position updates to the selected highlight location.
+
+### Missing Contents and front matter
+
+- [ ] Try missing, empty, Start-only and fully authored Contents. Confirm that
+      the complete list stays intact; check recovered headings, numbered
+      sections and anchors against the actual downloaded text.
+- [ ] From the middle of a book, open **Beginning of book**, turn pages and
+      return. Repeat while paused, playing and with plain text. Close the book
+      during preview and reopen it. Only **Continue here** or **Play from here**
+      should adopt the preview position; playing narration must not rewind.
+- [ ] Open **Maps** from Contents, compare the count with the toolbar viewer,
+      and close without changing text position or narration.
 
 ### Same-Chapter TOC Navigation
 
@@ -171,8 +185,8 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 
 ### Progress display
 
-- [ ] Tap the title or progress line in the reader footer. Switch between
-      chapter and book pages, then pages left. Check that the menu marks the
+- [ ] Tap the title or progress line in the reader footer to cycle through
+      all displays and wrap. Hold to choose directly. Check that the menu marks the
       selected display and the book remembers it after reopening.
 - [ ] Expected: pages left excludes the current estimated page, never falls
       below zero, and does not replace the book percentage. Read-alongs also
@@ -250,9 +264,10 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 ### Aa: Reading appearance
 
 - [ ] Open Aa on a compact phone and a landscape tablet, then repeat with
-      enlarged system text. Check that Theme and Typography are open, labels
-      sit near their values and both Page layout and Narration start collapsed.
-      Scroll to the last action and check that nothing overlaps or clips.
+      enlarged system text. Check that Typography opens first and the undimmed
+      book remains readable above the compact sheet. Tap and drag the handle
+      to expand and collapse. Switch all four tabs and scroll to the last
+      action. Check that Contents and footnote heights haven't changed.
 - [ ] Choose Day, Sepia, Crisp White, Night and a custom theme from Manage
       themes. Compare each Aa sample with the actual page colors. Verify that
       the active theme has a check mark and is announced as selected.
@@ -261,8 +276,8 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
       be remembered. Tap a preview to stop following the device. Reopen Aa and
       another book: theme changes are for all books.
 - [ ] Set different typography defaults in Settings. In book A, change Font
-      family, Font size and Line height. Expand Page layout, change alignment,
-      both margins and Page/Scroll; expand Narration, try Underline and then
+      family, Font size and Line height. Choose Layout, change alignment,
+      both margins and Page/Scroll; choose Narration, try Underline and then
       Highlight. Dismiss an unsaved color change, then save a new color.
       Check actual text and narrated passages. Reopen A and then book B:
       only A should have changed. Floating toolbars applies to both.
@@ -271,7 +286,7 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
       Change the font again and tap Set as defaults. Verify that B without
       overrides picks up the new defaults immediately and that an existing
       book-specific font in another book is unchanged.
-- [ ] With a screen reader, check theme selection, both disclosure buttons,
+- [ ] With a screen reader, check theme selection, tabs, handle,
       the color picker and the labels and values for the sliders and switches.
 
 ### Font And Theme Changes
@@ -279,8 +294,9 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 - [ ] Enable scroll layout.
 - [ ] Change font size, line height, alignment, font family, and color theme.
 - [ ] With the device offline, use Aa → Typography → Font family to try
-      Literata, Source Serif 4, Lora, Atkinson Hyperlegible, OpenDyslexic, and
-      an imported font. Compare the page, not just the selection label. Check
+      all 15 bundled families and an imported font. Check that the same
+      sentence appears in each typeface here and in Settings. Compare the
+      actual page, not just the selection label. Check
       bold and italic text, then reopen the book and verify the choice sticks.
 - [ ] Expected: the reader remains in scroll layout.
 - [ ] Expected: bookmark/highlight/TOC navigation still scrolls to the requested location after reflow.
@@ -288,9 +304,11 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 
 ### Orientation Or Size Class Changes
 
-- [ ] In Settings → Navigation, choose Automatic. Check the existing phone
+- [ ] In Settings → Navigation position, choose Automatic. Check the existing phone
       bottom bar and tablet left rail in portrait and landscape.
-- [ ] Choose Bottom on a tablet. Confirm the bar stays at the bottom after
+- [ ] Choose Bottom with three-button navigation. Press each tab: no animation
+      extends behind the system keys and the system buttons remain usable.
+      Confirm the bar stays at the bottom after
       rotation. Choose Left in a medium or wide window and confirm the rail is
       pinned on the left. Narrow or shorten the window: the bottom bar should
       replace the rail. Restore the window and verify the rail returns.

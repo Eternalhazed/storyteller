@@ -5,7 +5,30 @@ import {
   bookProgressFraction,
   formatBookPercent,
   formatPages,
+  nextProgressChoice,
+  progressChoices,
 } from "./miniPlayerProgress"
+
+test("cycling wraps to chapter pages without offering audio for an ebook", () => {
+  const text = progressChoices("ebook")
+  const synced = progressChoices("readaloud")
+  assert.equal(
+    nextProgressChoice(text, "pages-left", "book").title,
+    "Chapter pages",
+  )
+  assert.equal(
+    nextProgressChoice(synced, "pages-left", "book").title,
+    "Chapter time left",
+  )
+  assert.equal(
+    nextProgressChoice(synced, "audio", "chapter").title,
+    "Book time left",
+  )
+  assert.equal(
+    nextProgressChoice(synced, "audio", "book").title,
+    "Chapter pages",
+  )
+})
 
 test("remaining pages exclude the current page, including a partial last page", () => {
   assert.equal(formatPages(1, 7, true), "2 pages left")

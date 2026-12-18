@@ -1,21 +1,43 @@
-import type { ScannedMap } from "@/modules/readium/src/ReadiumModule"
-import { searchKey } from "@/store/library"
+import type {
+  AntiqueEdition,
+  MapPreference,
+} from "@/store/persistence/antiqueMap"
 
 type Size = { width: number; height: number }
 type Frame = Size & { imageWidth: number; imageHeight: number }
 type Pose = { x: number; y: number; scale: number }
-type Label = ScannedMap["labels"][number]
-type IndexedLabel = { label: Label; key: string }
 
-export function indexMapLabels(labels: Label[]) {
-  return labels
-    .map((label) => ({ label, key: searchKey(label.text) }))
-    .filter(({ key }) => key !== "")
+// Before source tracking, preferences stored just the selected file.
+export function savedAntiques(saved: MapPreference): AntiqueEdition[] {
+  return saved.antiques ?? (saved.file ? [{ file: saved.file }] : [])
 }
 
-export function findMapLabels(index: IndexedLabel[], query: string) {
-  const term = searchKey(query)
-  return term ? index.filter(({ key }) => key.includes(term)) : []
+export function addAntique(
+  current: MapPreference,
+  requested: MapPreference,
+  antique: AntiqueEdition,
+  available: (entry: AntiqueEdition) => boolean = () => true,
+): MapPreference {
+  const history = savedAntiques(current)
+  if (
+    antique.source &&
+    history.some((entry) => entry.source === antique.source && available(entry))
+  )
+    return current
+  // A paid request may finish after the reader switched editions.
+  return {
+    edition: current === requested ? "Antique" : current.edition,
+    file: current === requested ? antique.file : (current.file ?? antique.file),
+    antiques: [...history, antique],
+  }
+}
+
+export function canRegenerate(available: AntiqueEdition[], enhanced?: string) {
+  return (
+    !!enhanced &&
+    available.length > 0 &&
+    !available.some((antique) => antique.source === enhanced)
+  )
 }
 
 export function fitMap({ width, height }: Size, image: Size): Frame {
@@ -68,25 +90,5 @@ export function zoomMap(
     scale,
     x + (pose.x - x) * ratio,
     y + (pose.y - y) * ratio,
-  )
-}
-
-export function focusMapLabel(frame: Frame, label: Label) {
-  const { imageWidth, imageHeight, width, height } = frame
-  if (!width || !height) return fitted
-  // Aim for a readable label without cropping a long name on a narrow phone.
-  const scale = Math.max(
-    1,
-    Math.min(
-      maxScale,
-      (width * 0.8) / (label.width * imageWidth),
-      Math.min(36, height * 0.6) / (label.height * imageHeight),
-    ),
-  )
-  return positionMap(
-    frame,
-    scale,
-    (0.5 - label.x - label.width / 2) * imageWidth * scale,
-    (0.5 - label.y - label.height / 2) * imageHeight * scale,
   )
 }

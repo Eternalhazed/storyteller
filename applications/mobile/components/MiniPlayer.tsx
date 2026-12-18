@@ -37,6 +37,9 @@ import {
   bookProgressFraction,
   formatBookPercent,
   formatPages,
+  nextProgressChoice,
+  progressChoices,
+  type ProgressChoice,
 } from "./miniPlayerProgress"
 import { PlayPause } from "./PlayPause"
 import { ProgressBar } from "./ProgressBar"
@@ -55,16 +58,8 @@ type Props = {
   floatingToolbar: boolean
 }
 
-const choices = [
-  { mode: "text", scope: "chapter", title: "Chapter pages" },
-  { mode: "text", scope: "book", title: "Book pages" },
-  { mode: "pages-left", scope: "chapter", title: "Chapter pages left" },
-  { mode: "pages-left", scope: "book", title: "Book pages left" },
-  { mode: "audio", scope: "chapter", title: "Chapter time left" },
-  { mode: "audio", scope: "book", title: "Book time left" },
-] as const
-
 export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
+  const choices = progressChoices(format)
   const locator = book.position?.locator
   const { currentData: bookPrefs } = useGetBookPreferencesQuery({
     uuid: book.uuid,
@@ -147,6 +142,18 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
   ]
     .filter(Boolean)
     .join(" · ")
+  function showProgress({ mode, scope }: ProgressChoice) {
+    void update({
+      bookUuid: book.uuid,
+      name: "detailView",
+      value: { mode, scope },
+    })
+      .unwrap()
+      .catch(() =>
+        Alert.alert("Couldn’t change progress display", "Try again."),
+      )
+  }
+
   function seek(value: number) {
     if (blocked || whole) return
     if (audio) {
@@ -235,31 +242,23 @@ export function MiniPlayer({ book, format, hidden, floatingToolbar }: Props) {
           </TouchableOpacity>
           <View className="min-w-0 flex-1">
             <Menu
-              actions={choices
-                .filter(
-                  (choice) => format === "readaloud" || choice.mode !== "audio",
-                )
-                .map(({ title, mode, scope: target }) => ({
-                  title,
-                  state: target === scope && mode === display ? "on" : "off",
-                  onPress: () =>
-                    void update({
-                      bookUuid: book.uuid,
-                      name: "detailView",
-                      value: { mode, scope: target },
-                    })
-                      .unwrap()
-                      .catch(() =>
-                        Alert.alert(
-                          "Couldn’t change progress display",
-                          "Try again.",
-                        ),
-                      ),
-                }))}
+              shouldOpenOnLongPress
+              actions={choices.map((choice) => ({
+                title: choice.title,
+                state:
+                  choice.scope === scope && choice.mode === display
+                    ? "on"
+                    : "off",
+                onPress: () => showProgress(choice),
+              }))}
             >
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Change progress display. ${title}. ${description}`}
+                accessibilityHint="Tap for the next display or hold to choose one."
+                onPress={() =>
+                  showProgress(nextProgressChoice(choices, display, scope))
+                }
                 className="min-h-12 justify-center active:opacity-60"
               >
                 <Text numberOfLines={1} className="text-sm font-semibold">

@@ -29,12 +29,12 @@ server, it is the base URL in your invite (the URL minus the
 
 ### Switching to a different account
 
-To sign this device in as someone else on the same server, open Settings and tap
-**Switch account** under the server. The browser signs out of its current web
-session and asks for the other account's login. Books, downloads, and highlights
-stay on the device; the library, reading statuses, positions, and Shortlist
-switch to the new account. Books the new account cannot see are removed from the
-device.
+To sign this device in as someone else on the same server, open **Settings →
+Accounts & servers** and tap **Switch account** under the server. The browser
+signs out of its current web session and asks for the other account's login.
+Books, downloads, and highlights stay on the device; the library, reading
+statuses, positions, and Shortlist switch to the new account. Books the new
+account cannot see are removed from the device.
 
 Avoid **Log out** for this: it removes the server and every book on it that is
 not downloaded, along with those books' highlights.
@@ -79,13 +79,15 @@ and saves your place first.
 
 ## Library and Activity on Android
 
-Use the bottom navigation on a phone or the side navigation on a wide tablet.
-**Library** shows all books available to the current reader. Switch between
-covers and a list, search across titles, authors, narrators, series and tags, or
-browse authors and collections. Books imported on this device share matching
-local author, series and tag entries without merging them into a server library.
-On a wide screen, select a book to open its details beside the list. Close the
-details or press Back to return to browsing.
+In **Settings → Navigation position**, choose **Bottom**, **Left** or
+**Automatic**. Automatic uses the side on wide screens. In a small window the
+tabs move to the bottom even if you prefer the left. System buttons remain
+available below the tabs. **Library** shows all books available to the current
+reader. Switch between covers and a list, search across titles, authors,
+narrators, series and tags, or browse authors and collections. Books imported on
+this device share matching local author, series and tag entries without merging
+them into a server library. On a wide screen, select a book to open its details
+beside the list. Close the details or press Back to return to browsing.
 
 Combine **Filters** to narrow the results. For example, choose **Downloaded**,
 **Readaloud**, and **Under 10h** for short read-alongs you can use offline.
@@ -150,8 +152,8 @@ independent of reading status. Open the Shortlist from Home or Library to move
 books to the top or edit their order.
 
 A book leaves the Shortlist when you start it, or when you finish it if you
-change that in **Settings → Shortlist**. The Shortlist belongs to your account,
-so it's the same on every device and in the web app.
+change that in **Settings → Home & Shortlist**. The Shortlist belongs to your
+account, so it's the same on every device and in the web app.
 
 ## Series
 
@@ -171,6 +173,37 @@ mark it read, mark it read and start the next book in its series (or the top of
 your Shortlist), or choose **Not yet**. A book you start moves from **To read**
 to **Reading** on its own. Change the threshold, switch to marking books read
 automatically, or turn this off in **Settings → Finishing books**.
+
+## Reading appearance
+
+Choose **Settings → Reading appearance** for your defaults. Inside a book, open
+**Aa** to adjust the page while you read. Tap the handle or drag it up for more
+space, or tap the page above the controls to close them.
+
+- **Typography** compares the same sentence in each bundled and imported font.
+  Choose a family, then adjust font size and line height.
+- **Theme** changes colors for all books.
+- **Layout** controls pages or scrolling, margins and alignment. Floating
+  toolbars apply to all books.
+- **Narration** highlights or underlines the words being read aloud.
+
+Use **Set as defaults** to carry your book’s typography, layout and narration
+settings to other books without replacing their individual overrides.
+
+## Contents and maps
+
+In **Contents**, choose **Beginning of book** to preview the opening pages
+without moving your saved place. Use **Return** to go back. Choosing a chapter
+instead moves you there. If the publisher’s chapter list is missing or sparse,
+Android looks for headings and matching printed chapter titles. Sections without
+reliable names may appear as numbered sections.
+
+On Android, open **Maps** from Contents or the reader toolbar when maps have
+downloaded. Pinch to zoom and drag to pan. **Original** shows the printed map.
+**Enhanced** improves the image but can't recover illegible words. Both work
+offline. **Create Antique** sends the selected source image for online
+processing only after confirmation and may cost credits. Saved editions stay on
+the device. Creating another edition is optional, never automatic.
 
 ## Returning after looking up a passage
 
@@ -197,15 +230,16 @@ newer position during a preview, it is offered after you return.
 
 ## Chapter and book progress
 
-In the reader, tap the progress label to choose chapter or book pages, or
-listening time for a read-along. Page counts are paperback estimates, not the
-number of screens on your device. The cover opens book details. Drag the chapter
-bar to change your place when the chapter has multiple positions. The whole-book
-indicator in the reader is read-only. In the expanded audio player, choose
-**Book** to seek across the entire recording. Time left reflects your playback
-speed. Books without chapter markers use tracks. For a recording under an hour,
-the finish prompt uses your percentage setting rather than assuming the last ten
-minutes mean you're done.
+In the reader, tap the progress label to cycle through chapter and book pages,
+pages left, and (for read-alongs) time left. Hold the label to pick a display
+directly. The book remembers your choice. Page counts are paperback estimates,
+not the number of screens on your device. The cover opens book details. Drag the
+chapter bar to change your place when the chapter has multiple positions. The
+whole-book indicator in the reader is read-only. In the expanded audio player,
+choose **Book** to seek across the entire recording. Time left reflects your
+playback speed. Books without chapter markers use tracks. For a recording under
+an hour, the finish prompt uses your percentage setting rather than assuming the
+last ten minutes mean you're done.
 
 ## Turning pages during a read-along
 

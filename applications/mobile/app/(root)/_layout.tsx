@@ -85,10 +85,9 @@ export default function ModalLayout() {
       <Stack.Screen
         name="reading-settings"
         options={{
-          presentation: "formSheet",
-          sheetAllowedDetents: "fitToContents",
-          sheetGrabberVisible: false,
-          sheetLargestUndimmedDetentIndex: "none",
+          presentation: "transparentModal",
+          animation: reduceMotion ? "none" : "slide_from_bottom",
+          contentStyle: { backgroundColor: "transparent" },
         }}
       />
       <Stack.Screen

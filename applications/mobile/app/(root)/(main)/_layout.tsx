@@ -6,7 +6,7 @@ import {
   LibraryBig,
   ListOrdered,
 } from "lucide-react-native"
-import { View } from "react-native"
+import { Platform, Pressable, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useCSSVariable } from "uniwind"
 
@@ -22,6 +22,7 @@ function BrowseTabs() {
   const accent = useCSSVariable("--color-accent") as string
   const count = useAttentionCount()
   const rail = useNavigationRailWidth()
+  const { fontScale } = useWindowDimensions()
   const { bottom, top, left } = useSafeAreaInsets()
   return (
     <Tabs
@@ -36,6 +37,20 @@ function BrowseTabs() {
         tabBarInactiveTintColor: muted,
         tabBarActiveBackgroundColor: accent,
         tabBarPosition: rail ? "left" : "bottom",
+        ...(!rail &&
+          Platform.OS === "android" && {
+            tabBarButton: ({
+              android_ripple: _ripple,
+              ref: _ref,
+              style,
+              ...props
+            }) => (
+              <Pressable
+                {...props}
+                style={({ pressed }) => [style, pressed && { opacity: 0.65 }]}
+              />
+            ),
+          }),
         tabBarVariant: rail ? "material" : "uikit",
         tabBarLabelPosition: "below-icon",
         tabBarStyle: rail
@@ -49,12 +64,17 @@ function BrowseTabs() {
             }
           : {
               backgroundColor: background,
-              height: 62 + bottom,
+              // The navigator pads the inside of this surface for system keys.
+              height: 56 + Math.ceil(16 * Math.max(0, fontScale - 1)) + bottom,
               borderTopColor: border,
             },
         tabBarItemStyle: rail
           ? { height: 68, borderRadius: 12, marginBottom: 6 }
-          : { paddingTop: 4, paddingBottom: 5 },
+          : {
+              marginHorizontal: 2,
+              marginVertical: 2,
+              borderRadius: 10,
+            },
         tabBarLabelStyle: { fontSize: rail ? 13 : 11, fontWeight: "600" },
         tabBarHideOnKeyboard: !rail,
       }}

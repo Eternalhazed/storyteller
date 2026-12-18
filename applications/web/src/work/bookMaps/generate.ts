@@ -1,5 +1,7 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { constants, copyFile, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+
+import sharp from "sharp"
 
 import { DECIDER_MODELS } from "@/decider/client"
 import { logger } from "@/logging"
@@ -8,7 +10,6 @@ import {
   BOOK_MAP_GENERATOR_VERSION,
   type BookMaps,
   BookMapsSchemaV2,
-  wantsBookMapEnhancer,
 } from "@/schemas/v2/bookMaps"
 
 import { entrySizes, openBook } from "./archive"
@@ -27,7 +28,7 @@ export type BookMapTask = {
   key: string | null
 }
 
-export type BookMapUpgrade = { directory: string; key: string }
+export type BookMapUpgrade = { directory: string }
 
 /** Only the caller publishes this temporary directory, after checking for replacement. */
 export async function generateBookMaps({
@@ -65,7 +66,8 @@ export async function generateBookMaps({
     await writeFile(join(directory, original), bytes)
     let enhancer = "local"
     let jpeg: Buffer | null = null
-    if (key && useModel && wantsBookMapEnhancer({ width, height })) {
+    // Reserve paid artwork for small maps on first discovery.
+    if (key && useModel && Math.max(width, height) <= 1200) {
       jpeg = await enhanceMapWithModel(bytes, key).catch((err: unknown) => {
         logger.warn({
           msg: "Could not enhance book map with the image model",
@@ -96,38 +98,37 @@ export async function generateBookMaps({
   await writeFile(join(directory, "maps.json"), JSON.stringify(manifest))
 }
 
-/** Redraws, in a copy of a published book, the maps the image model hasn't drawn
- * yet. Skips a map the provider rejects; stops when it refuses everything (key,
- * credit, rate limit, outage) and keeps whatever it already improved. */
-export async function upgradeBookMaps({ directory, key }: BookMapUpgrade) {
+/** Restore only explicitly selected maps in a staged copy, without a provider.
+ * Preserve the previous artwork outside the set of downloadable filenames. */
+export async function upgradeBookMaps({ directory }: BookMapUpgrade) {
   const path = join(directory, "maps.json")
-  const manifest = BookMapsSchemaV2.parse(
-    JSON.parse(await readFile(path, "utf8")),
-  )
-  let changed = false
-  let blocked = false
+  // Validate but keep the original objects, including custom edition metadata.
+  const manifest = JSON.parse(await readFile(path, "utf8")) as BookMaps
+  BookMapsSchemaV2.parse(manifest)
   for (const map of manifest.maps) {
-    if (!wantsBookMapEnhancer(map)) continue
-    try {
-      const jpeg = await enhanceMapWithModel(
-        await readFile(join(directory, map.original)),
-        key,
-      )
+    if (!map.restoreOriginalInk) continue
+    if (
+      !/^\d{1,2}$/.test(map.id) ||
+      !map.original.startsWith(`${map.id}-original.`) ||
+      (map.enhanced && map.enhanced !== `${map.id}-enhanced.jpg`)
+    )
+      throw new Error("Unexpected map filenames")
+
+    const target = join(directory, `${map.id}-enhanced.jpg`)
+    if (map.enhanced)
+      await copyFile(target, `${target}.bak`, constants.COPYFILE_EXCL)
+    const jpeg = await enhanceMap(
+      await readFile(join(directory, map.original)),
+      map.enhanced
+        ? sharp(`${target}.bak`, { limitInputPixels: 32_000_000 })
+        : undefined,
+    )
+    await writeFile(target, jpeg, { flag: map.enhanced ? "w" : "wx" })
+    if (!map.enhanced) {
       map.enhanced = `${map.id}-enhanced.jpg`
-      map.enhancer = BOOK_MAP_ENHANCER
-      await writeFile(join(directory, map.enhanced), jpeg)
-      changed = true
-    } catch (err) {
-      logger.warn({
-        msg: "Could not enhance book map with the image model",
-        err,
-        id: map.id,
-      })
-      if (!blocksEveryMap(err)) continue
-      blocked = true
-      break
+      map.enhancer = "local"
     }
+    delete map.restoreOriginalInk
   }
-  if (changed) await writeFile(path, JSON.stringify(manifest))
-  return { changed, blocked }
+  await writeFile(path, JSON.stringify(manifest))
 }

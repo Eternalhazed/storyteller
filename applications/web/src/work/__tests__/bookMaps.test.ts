@@ -429,10 +429,54 @@ it("pads a map to the image model's nearest shape and crops the padding back off
   }
 })
 
+it("uses the model's broad colors but only the original's tiny letters and coastlines", async () => {
+  const render = (marks: string) =>
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="160">${marks}</svg>`,
+      ),
+    )
+      .png()
+      .toBuffer()
+  // One-pixel lettering on transparent paper, plus a fine coastline.
+  const original = await render(
+    '<path stroke="black" fill="none" d="M80.5 88V80.5H86M80.5 84.5H85M12 107.5H288"/>',
+  )
+  // A smaller, differently shaped model image with no original ink and a new word.
+  const invented = await render(
+    '<path fill="#3ca0ee" d="M0 0H150V160H0Z"/><path fill="#feca76" d="M150 0H300V160H150Z"/><path stroke="black" stroke-width="3" d="M208 73V89M216 73V89M208 81H216M224 73V89"/>',
+  )
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(
+      Response.json({ data: [{ b64_json: invented.toString("base64") }] }),
+    ),
+  )
+  try {
+    const { data, info } = await sharp(
+      await enhanceMapWithModel(original, "synthetic"),
+    )
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    assert.deepEqual([info.width, info.height], [900, 480])
+    const pixel = (x: number, y: number, channel = 0) =>
+      data.readUInt8(((y * 3 + 1) * info.width + x * 3 + 1) * 3 + channel)
+    assert.ok(pixel(80, 86) < 60 && pixel(83, 84) < 60 && pixel(84, 80) < 60)
+    assert.ok(pixel(83, 82) > 160)
+    assert.ok(pixel(220, 107) < 60)
+    assert.ok(pixel(80, 55, 2) - pixel(80, 55) > 30)
+    assert.ok(pixel(220, 55) - pixel(220, 55, 2) > 30)
+    for (let x = 202; x < 230; x++)
+      assert.ok(Math.abs(pixel(x, 81) - pixel(230, 81)) < 10)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it("draws small maps with the image model and falls back to local enhancement for the rest of a refused book", async () => {
   const body =
     '<img src="../img/a.jpg" alt="Map of the North"/><img src="../img/b.jpg" alt="Map of the South"/>'
   await using drawn = await fixture(body, ["jacket", "a", "b"])
+  await using rejected = await fixture(body, ["jacket", "a", "b"])
   await using refused = await fixture(body, ["jacket", "a", "b"])
   const read = async (directory: string) =>
     BookMapsSchemaV2.parse(
@@ -445,9 +489,19 @@ it("draws small maps with the image model and falls back to local enhancement fo
       ["1-enhanced.jpg", BOOK_MAP_ENHANCER],
       ["2-enhanced.jpg", BOOK_MAP_ENHANCER],
     ])
+    fakeEnhancer((call) => (call === 1 ? 400 : undefined))
+    await generateBookMaps({ ...rejected, key: "synthetic" })
+    assert.deepEqual(await read(rejected.directory), [
+      ["1-enhanced.jpg", "local"],
+      ["2-enhanced.jpg", BOOK_MAP_ENHANCER],
+    ])
     const requests = fakeEnhancer(() => 402)
     await generateBookMaps({ ...refused, key: "synthetic" })
     assert.equal(requests.length, 1)
+    assert.deepEqual(
+      await readFile(join(refused.directory, "1-enhanced.jpg")),
+      await enhanceMap(refused.picture),
+    )
     assert.deepEqual(await read(refused.directory), [
       ["1-enhanced.jpg", "local"],
       ["2-enhanced.jpg", "local"],
@@ -457,51 +511,59 @@ it("draws small maps with the image model and falls back to local enhancement fo
   }
 })
 
-it("upgrades only small locally enhanced maps, skips one the provider rejects and stops when refused", async () => {
+it("restores only selected maps locally, keeping the previous artwork and custom metadata", async () => {
   await using book = await fixture(
     '<img src="../img/a.jpg" alt="Map of the North"/><img src="../img/b.jpg" alt="Map of the South"/>',
     ["jacket", "a", "b"],
   )
-  await generateBookMaps({ ...book, key: null })
-  const path = join(book.directory, "maps.json")
-  const enhancers = async () =>
-    BookMapsSchemaV2.parse(JSON.parse(await readFile(path, "utf8"))).maps.map(
-      (map) => map.enhancer,
-    )
+  const { directory } = book
+  await generateBookMaps({ directory, epubPath: book.epubPath, key: null })
+  const path = join(directory, "maps.json")
+  const saved = BookMapsSchemaV2.parse(JSON.parse(await readFile(path, "utf8")))
+  const first = {
+    ...saved.maps[0],
+    restoreOriginalInk: true,
+    enhancer: "manual",
+  }
+  const second = { ...saved.maps[1], notes: "hand-lettered" }
+  const request = JSON.stringify({ ...saved, maps: [first, second] })
+  await writeFile(path, request)
+  const art = await sharp({
+    create: { width: 320, height: 180, channels: 3, background: "navy" },
+  })
+    .jpeg()
+    .toBuffer()
+  const enhanced = join(directory, "1-enhanced.jpg")
+  await writeFile(enhanced, art)
+  await writeFile(join(directory, "2-enhanced.jpg"), art)
+  const requests = fakeEnhancer()
   try {
-    let requests = fakeEnhancer((call) => (call === 1 ? 400 : undefined))
+    await upgradeBookMaps({ directory })
+    assert.deepEqual(await readFile(`${enhanced}.bak`), art)
+    assert.deepEqual(await readFile(join(directory, "2-enhanced.jpg")), art)
     assert.deepEqual(
-      await upgradeBookMaps({ directory: book.directory, key: "synthetic" }),
-      { changed: true, blocked: false },
+      await readFile(join(directory, "1-original.jpg")),
+      book.picture,
     )
-    assert.equal(requests.length, 2)
-    assert.deepEqual(await enhancers(), ["local", BOOK_MAP_ENHANCER])
-    requests = fakeEnhancer(() => 402)
-    assert.deepEqual(
-      await upgradeBookMaps({ directory: book.directory, key: "synthetic" }),
-      { changed: false, blocked: true },
-    )
-    assert.equal(requests.length, 1)
-    // The model draws about 1900 px, so it would shrink a larger original.
-    const manifest = JSON.parse(await readFile(path, "utf8")) as {
-      maps: { width: number }[]
-    }
-    manifest.maps[0]!.width = 1500
-    await writeFile(path, JSON.stringify(manifest))
-    requests = fakeEnhancer()
-    assert.deepEqual(
-      await upgradeBookMaps({ directory: book.directory, key: "synthetic" }),
-      { changed: false, blocked: false },
-    )
+    const result = JSON.parse(await readFile(path, "utf8")) as typeof saved
+    assert.deepEqual(result.maps[1], second)
+    assert.equal(result.maps[0]?.restoreOriginalInk, undefined)
+    const rgb = await sharp(enhanced).raw().toBuffer()
+    assert.ok(rgb[0]! > 150 && rgb[2]! > rgb[0]! + 25)
+
+    // Even a second explicit request cannot clobber an existing backup.
+    await writeFile(path, request)
+    await assert.rejects(upgradeBookMaps({ directory }), { code: "EEXIST" })
+    assert.deepEqual(await readFile(`${enhanced}.bak`), art)
     assert.equal(requests.length, 0)
   } finally {
     vi.unstubAllGlobals()
   }
 })
 
-it("honors both preview limits for originals, 2x and contrast-only enhancement", async () => {
+it("enlarges fine detail up to the preview edge and pixel limits", async () => {
   for (const [width, height, expected] of [
-    [1400, 128, 2800],
+    [1400, 128, 4096],
     [4500, 450, 4096],
     [3000, 3000, 2828],
   ] as const) {

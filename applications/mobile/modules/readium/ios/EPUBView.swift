@@ -623,9 +623,14 @@ class EPUBView: ExpoView {
 
         let resources = Bundle.main.resourceURL!
 
-        let readingFonts = ["Source Serif 4", "Lora", "Atkinson Hyperlegible"].map { family in
+        let readingFonts = [
+            "Source Serif 4", "Lora", "Atkinson Hyperlegible", "EB Garamond",
+            "Crimson Pro", "Libre Baskerville", "Merriweather", "Alegreya", "Charis SIL",
+            "Source Sans 3", "Noto Sans", "Lexend", "IBM Plex Sans",
+        ].map { family in
             let prefix = family.replacingOccurrences(of: " ", with: "")
-            let faces = ["Regular", "Italic", "Bold", "BoldItalic"].map { style in
+            let styles = family == "Lexend" ? ["Regular", "Bold"] : ["Regular", "Italic", "Bold", "BoldItalic"]
+            let faces = styles.map { style in
                 CSSFontFace(
                     file: FileURL(url: resources.appendingPathComponent("\(prefix)-\(style).ttf"))!,
                     style: style.hasSuffix("Italic") ? .italic : .normal,

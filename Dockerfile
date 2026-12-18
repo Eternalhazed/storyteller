@@ -156,7 +156,6 @@ COPY --from=builder /app/scripts/ ./.next/standalone/applications/web/scripts/
 
 # worker bundles (ESM with code-split chunks)
 COPY --from=builder /app/applications/web/work-dist ./.next/standalone/applications/web/work-dist
-COPY --from=builder /app/applications/web/models/book-maps ./.next/standalone/applications/web/models/book-maps
 COPY --from=builder /app/applications/web/file-write-dist ./.next/standalone/applications/web/file-write-dist
 
 COPY --from=builder /app/libraries/align/prebuilds/linux-x64 ./.next/standalone/applications/web/work-dist/@storyteller/align/prebuilds/linux-x64

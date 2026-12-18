@@ -12,6 +12,7 @@ import {
   type ReadiumTextFragment,
   type StorytellerTrack,
 } from "./Readium.types"
+import { type ContentsSection } from "./contents"
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type EventsMap = Record<string, (...args: any[]) => void>
@@ -44,18 +45,7 @@ export type EpubSearchResult = {
   }[]
 }
 
-export type ScannedMap = {
-  labels: {
-    text: string
-    x: number
-    y: number
-    width: number
-    height: number
-  }[]
-}
-
 declare class ReadiumModule extends NativeModule<ReadiumEvents> {
-  scanBookMap(uri: string): Promise<ScannedMap>
   openWikipediaSearch(query: string): Promise<boolean>
   extractArchive(archiveUrl: string, extractedUrl: string): Promise<void>
   openPublication(
@@ -67,6 +57,7 @@ declare class ReadiumModule extends NativeModule<ReadiumEvents> {
   locateLink(bookUuid: UUID, link: ReadiumLink): Promise<ReadiumLocator>
   getPositions(bookUuid: UUID): Promise<ReadiumLocator[]>
   getResource(bookUuid: UUID, link: ReadiumLink): Promise<string>
+  getContentsSections(bookUuid: UUID): Promise<ContentsSection[]>
   searchEpub(
     bookUuid: UUID,
     query: string,

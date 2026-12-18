@@ -30,7 +30,6 @@ import org.readium.r2.shared.util.fromEpubHref
 
 class ReadiumModule : Module(), Listener {
     private lateinit var player: AudiobookPlayer
-    private val bookMaps = BookMapReader()
 
     // Each module class must implement the definition function. The definition consists of
     // components
@@ -49,11 +48,6 @@ class ReadiumModule : Module(), Listener {
         Name("Readium")
 
         Events("clipChanged", "isPlayingChanged", "positionChanged", "sleepTimerExpired", "trackChanged")
-
-        AsyncFunction("scanBookMap") Coroutine { uri: String ->
-            val context = requireNotNull(appContext.reactContext)
-            withContext(Dispatchers.Default) { bookMaps.scan(context, uri) }
-        }
 
         AsyncFunction("openWikipediaSearch") Coroutine { query: String ->
             withContext(Dispatchers.Main) {
@@ -209,6 +203,10 @@ class ReadiumModule : Module(), Listener {
             withContext(Dispatchers.IO) {
                 EpubSearch.search(bookUuid, query, scope, boundary, chapter, cursor)
             }
+        }
+
+        AsyncFunction("getContentsSections") Coroutine { bookUuid: String ->
+            withContext(Dispatchers.IO) { EpubContents.sections(bookUuid) }
         }
 
         AsyncFunction("getPositions") Coroutine

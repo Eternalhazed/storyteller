@@ -1,12 +1,14 @@
+import { createHash } from "node:crypto"
+import { createReadStream } from "node:fs"
 import {
   cp,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   rename,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises"
 import { join } from "node:path"
@@ -24,7 +26,6 @@ import {
   BOOK_MAP_ENHANCER,
   BOOK_MAP_GENERATOR_VERSION,
   BookMapsSchemaV2,
-  wantsBookMapEnhancer,
 } from "@/schemas/v2/bookMaps"
 import type { UUID } from "@/uuid"
 
@@ -34,11 +35,7 @@ declare global {
   var bookMapPool: Piscina | undefined
   var bookMapTail: Promise<void> | undefined
   var bookMapSweep: boolean | undefined
-  var bookMapEnhancerRetryAt: number | undefined
 }
-
-// After a refusal (usually spent credit), wait for a later sweep instead of trying every book.
-const ENHANCER_BACKOFF = 50 * 60_000
 
 async function readOptional(path: string) {
   try {
@@ -49,37 +46,105 @@ async function readOptional(path: string) {
   }
 }
 
-/** "upgrade": discovery is current, but the image model can still redraw some maps. */
-async function current(
-  directory: string,
-  key: boolean,
-): Promise<"current" | "upgrade" | false> {
-  const data = await readOptional(join(directory, "maps.json"))
-  if (!data) return false
+function current(uuid: UUID, data: string | null, key: boolean) {
+  if (data === null) return false
+  // Published images may have been replaced by hand without changing the
+  // enhancer tag. Never rediscover or pay to redraw a populated edition.
   try {
-    const manifest = BookMapsSchemaV2.safeParse(JSON.parse(data)).data
+    const manifest = BookMapsSchemaV2.parse(JSON.parse(data))
+    if (manifest.maps.some((map) => map.restoreOriginalInk)) return "upgrade"
+    if (manifest.maps.length) return "current"
     if (
-      manifest?.generator.version !== BOOK_MAP_GENERATOR_VERSION ||
+      manifest.generator.version !== BOOK_MAP_GENERATOR_VERSION ||
       (key &&
         !DECIDER_MODELS.some((model) => manifest.generator.decider === model))
     )
       return false
-    return key &&
-      Date.now() >= (globalThis.bookMapEnhancerRetryAt ?? 0) &&
-      manifest.maps.some(wantsBookMapEnhancer)
-      ? "upgrade"
-      : "current"
   } catch (err) {
-    if (err instanceof SyntaxError) return false
+    logger.warn({
+      msg: "Leaving unreadable book map manifest untouched",
+      uuid,
+      err,
+    })
+    return "invalid"
+  }
+  return "current"
+}
+
+async function entries(directory: string) {
+  try {
+    return await readdir(directory)
+  } catch (err) {
+    if (isMissing(err)) return []
     throw err
   }
 }
 
+// A rollback directory may be the only copy of an edition, regardless of age.
+let recoveryNeeded = true
+async function recoverInterrupted() {
+  await mapStorage.lock.lock()
+  try {
+    const names = await entries(BOOK_MAPS_DIR)
+    const live = new Set(names)
+    for (const name of names) {
+      const match = /^([^.]+)\.tmp-[^.]+(\.previous)?$/.exec(name)
+      if (!match) continue
+      const uuid = match[1] as UUID
+      if (!match[2] && mapStorage.pending.has(uuid)) continue
+      const path = join(BOOK_MAPS_DIR, name)
+      const info = await lstat(path)
+      if (!info.isDirectory()) continue
+      if (match[2]) {
+        if (live.has(uuid)) {
+          // Never resurrect a superseded edition after a later book replacement.
+          const retained = `${path}.retained`
+          await rename(path, retained)
+          logger.warn({ msg: "Retained superseded map backup", uuid, retained })
+        } else {
+          await rename(path, join(BOOK_MAPS_DIR, uuid))
+          live.add(uuid)
+        }
+      } else if (Date.now() - info.mtimeMs > 60 * 60_000) {
+        await rm(path, { recursive: true, force: true })
+      }
+    }
+    recoveryNeeded = false
+  } finally {
+    mapStorage.lock.unlock()
+  }
+}
+
+// Include unselected artwork, backups and custom files, not just maps.json.
+async function fingerprint(directory: string) {
+  const hash = createHash("sha256")
+  for (const name of (await readdir(directory, { recursive: true })).sort()) {
+    const path = join(directory, name)
+    const info = await lstat(path)
+    hash.update(JSON.stringify([name, info.isDirectory() ? null : info.size]))
+    if (info.isDirectory()) continue
+    if (!info.isFile()) throw new Error("Unexpected map file type")
+    for await (const chunk of createReadStream(path))
+      hash.update(chunk as Buffer)
+  }
+  return hash.digest("hex")
+}
+
 async function generate(uuid: UUID, valid: () => boolean) {
+  if (recoveryNeeded) await recoverInterrupted()
   const destination = join(BOOK_MAPS_DIR, uuid)
   const key = await getDeciderKey()
-  const state = await current(destination, !!key)
-  if (!valid() || state === "current") return
+  const published = await readOptional(join(destination, "maps.json"))
+  const state = current(uuid, published, !!key)
+  if (!valid() || state === "current" || state === "invalid") return
+  // A manual install may still have an empty manifest, or none at all.
+  if (
+    !state &&
+    (await entries(destination)).some(
+      (name) => published === null || name !== "maps.json",
+    )
+  )
+    return
   const book = await getBook(uuid)
   const epubPath =
     book?.ebook?.filepath && !book.ebook.missing
@@ -109,21 +174,28 @@ async function generate(uuid: UUID, valid: () => boolean) {
   await mkdir(BOOK_MAPS_DIR, { recursive: true })
   const directory = await mkdtemp(`${destination}.tmp-`)
   const previous = `${directory}.previous`
+  let snapshot: string | undefined
   try {
-    if (state === "upgrade" && key) {
+    if (state === "upgrade") {
       await mapStorage.lock.lock()
       try {
-        await cp(destination, directory, { recursive: true })
+        await cp(destination, directory, {
+          recursive: true,
+          filter: async (file) => {
+            if ((await lstat(file)).isSymbolicLink())
+              throw new Error("Cannot restore symlinked map files")
+            return true
+          },
+        })
       } finally {
         mapStorage.lock.unlock()
       }
-      const { changed, blocked } = (await pool.run(
-        { directory, key } satisfies BookMapUpgrade,
-        { name: "upgradeBookMaps" },
-      )) as { changed: boolean; blocked: boolean }
-      if (blocked)
-        globalThis.bookMapEnhancerRetryAt = Date.now() + ENHANCER_BACKOFF
-      if (!changed) return
+      if ((await readOptional(join(directory, "maps.json"))) !== published)
+        return
+      snapshot = await fingerprint(directory)
+      await pool.run({ directory } satisfies BookMapUpgrade, {
+        name: "upgradeBookMaps",
+      })
     } else {
       await pool.run({ epubPath, directory, key } satisfies BookMapTask, {
         name: "generateBookMaps",
@@ -132,20 +204,26 @@ async function generate(uuid: UUID, valid: () => boolean) {
     await mapStorage.lock.lock()
     try {
       if (!valid()) return
-      let replacing = false
-      try {
-        await rename(destination, previous)
-        replacing = true
-      } catch (err) {
-        if (!isMissing(err)) throw err
+      if (published === null) {
+        // A rename cannot replace a non-empty directory installed mid-job.
+        await rename(directory, destination)
+        return
       }
+      // Move first so a manual install cannot slip between the check and swap.
+      await rename(destination, previous)
       try {
+        const unchanged = snapshot
+          ? (await fingerprint(previous)) === snapshot
+          : (await readOptional(join(previous, "maps.json"))) === published &&
+            (await readdir(previous)).length === 1
+        if (!unchanged) throw new Error("Book maps changed during processing")
         await rename(directory, destination)
       } catch (err) {
-        if (replacing) await rename(previous, destination)
+        recoveryNeeded = true
+        await rename(previous, destination)
         throw err
       }
-      if (replacing) await rm(previous, { recursive: true, force: true })
+      await rm(previous, { recursive: true, force: true })
     } finally {
       mapStorage.lock.unlock()
     }
@@ -177,14 +255,7 @@ export async function backfillBookMaps(sweep = false) {
   globalThis.bookMapSweep = true
   const marker = join(BOOK_MAPS_DIR, "backfill-version")
   try {
-    // A crash skips generate()'s cleanup. Old enough work folders can't belong to a live run.
-    for (const entry of await readdir(BOOK_MAPS_DIR).catch(() => [])) {
-      if (!entry.includes(".tmp-")) continue
-      const path = join(BOOK_MAPS_DIR, entry)
-      const { mtimeMs } = await stat(path)
-      if (Date.now() - mtimeMs > 60 * 60_000)
-        await rm(path, { recursive: true, force: true })
-    }
+    await recoverInterrupted()
     const useDecider = !!(await getDeciderKey())
     const stamp = useDecider
       ? `${BOOK_MAP_GENERATOR_VERSION}:${DECIDER_MODELS[0]}:${BOOK_MAP_ENHANCER}`
@@ -206,10 +277,15 @@ export async function backfillBookMaps(sweep = false) {
     // interrupted startup resumes, and allow fresh imports between books.
     let complete = true
     for (const { bookUuid } of books) {
-      const directory = join(BOOK_MAPS_DIR, bookUuid)
-      if ((await current(directory, useDecider)) === "current") continue
-      await enqueueBookMaps(bookUuid)
-      if ((await current(directory, useDecider)) !== "current") complete = false
+      const path = join(BOOK_MAPS_DIR, bookUuid, "maps.json")
+      const state = current(bookUuid, await readOptional(path), useDecider)
+      if (state === "current") continue
+      if (state !== "invalid") await enqueueBookMaps(bookUuid)
+      if (
+        state === "invalid" ||
+        current(bookUuid, await readOptional(path), useDecider) !== "current"
+      )
+        complete = false
     }
     if (!complete) {
       await rm(marker, { force: true })
