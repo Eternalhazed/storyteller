@@ -84,7 +84,7 @@ export async function readXraySource({ epubPath }: { epubPath: string }) {
   return await readBookSource(epubPath)
 }
 
-export { generateBookMaps } from "./bookMaps/generate"
+export { generateBookMaps, upgradeBookMaps } from "./bookMaps/generate"
 
 export default async function processBook({
   jobUuid,

@@ -17,9 +17,10 @@ import { afterAll, afterEach, it, vi } from "vitest"
 import { seedBooks, setupTestDb } from "@/__tests__/harness/testDb"
 import { BOOK_MAPS_DIR, removeBookMaps } from "@/assets/bookMaps"
 import { DECIDER_MODELS } from "@/decider/client"
+import { BOOK_MAP_ENHANCER } from "@/schemas/v2/bookMaps"
 import { encryptSecret } from "@/secrets"
 import type { UUID } from "@/uuid"
-import type { BookMapTask } from "@/work/bookMaps/generate"
+import type { BookMapTask, BookMapUpgrade } from "@/work/bookMaps/generate"
 import { backfillBookMaps, enqueueBookMaps } from "@/work/bookMaps/queue"
 
 vi.mock(import("@/directories"), async (original) => ({
@@ -29,6 +30,7 @@ vi.mock(import("@/directories"), async (original) => ({
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  globalThis.bookMapEnhancerRetryAt = undefined
   assert.ok(BOOK_MAPS_DIR.startsWith(join(tmpdir(), "book-map-queue-")))
   await rm(BOOK_MAPS_DIR, { recursive: true, force: true })
 })
@@ -87,6 +89,69 @@ it("sweeps missing results, upgrades text-only manifests when configured, and ac
   )
   await backfillBookMaps(true)
   assert.equal(pool.mock.calls.length, 5)
+})
+
+it("redraws a published book's maps from a copy and waits after the image model refuses", async () => {
+  using ctx = setupTestDb()
+  const id = seedBooks(ctx, [{ title: "Atlas", ebook: "atlas.epub" }])[0]!
+  ctx.sqlite
+    .prepare("UPDATE settings SET value = ? WHERE name = 'openRouterApiKey'")
+    .run(JSON.stringify(await encryptSecret("synthetic")))
+  const published = join(BOOK_MAPS_DIR, id)
+  await mkdir(published, { recursive: true })
+  const manifest = {
+    schemaVersion: 1,
+    generator: { version: 1, decider: DECIDER_MODELS[0] },
+    maps: [
+      {
+        id: "1",
+        title: "Map",
+        width: 300,
+        height: 160,
+        original: "1-original.jpg",
+        enhanced: "1-enhanced.jpg",
+        enhancer: "local",
+      },
+    ],
+  }
+  await writeFile(join(published, "maps.json"), JSON.stringify(manifest))
+  await writeFile(join(published, "1-original.jpg"), "original")
+  let refuse = true
+  const pool = vi
+    .spyOn(Piscina.prototype, "run")
+    .mockImplementation(async (task: BookMapUpgrade, options) => {
+      assert.equal(options?.name, "upgradeBookMaps")
+      assert.equal(
+        await readFile(join(task.directory, "1-original.jpg"), "utf8"),
+        "original",
+      )
+      if (refuse) return { changed: false, blocked: true }
+      manifest.maps[0]!.enhancer = BOOK_MAP_ENHANCER
+      await writeFile(
+        join(task.directory, "maps.json"),
+        JSON.stringify(manifest),
+      )
+      return { changed: true, blocked: false }
+    })
+  await backfillBookMaps(true)
+  await backfillBookMaps(true)
+  assert.equal(pool.mock.calls.length, 1)
+  refuse = false
+  const later = Date.now() + 60 * 60_000
+  vi.spyOn(Date, "now").mockReturnValue(later)
+  await backfillBookMaps(true)
+  assert.equal(pool.mock.calls.length, 2)
+  assert.ok(
+    (await readFile(join(published, "maps.json"), "utf8")).includes(
+      BOOK_MAP_ENHANCER,
+    ),
+  )
+  assert.equal(
+    await readFile(join(published, "1-original.jpg"), "utf8"),
+    "original",
+  )
+  await backfillBookMaps(true)
+  assert.equal(pool.mock.calls.length, 2)
 })
 
 it("removes work folders a crashed run left behind, but not a live one", async () => {

@@ -947,7 +947,7 @@
             "fetchlayerApiKey": "FetchLayer API-sleutel (Reddit zoeken voor de leeshulp)",
             "fetchlayerApiKeyDescription": "Optioneel. Als deze is ingesteld, leest de leeshulp ook Reddit-draadjes waarin lezers vergelijkbare vragen beantwoordden. Alleen de vraag en de boeken die erin worden genoemd worden verstuurd, nooit je leesgeschiedenis.",
             "openRouterApiKey": "OpenRouter API-sleutel",
-            "openRouterApiKeyDescription": "Optioneel. Gebruikt voor dicteren in de leeshulp, antieke kaarten en snelle ja-of-nee-controles: kaarten herkennen aan het begin en eind van boeken, X-Ray-namen onderscheiden van gewone woorden, geïmporteerde leesgeschiedenis koppelen en Reddit-discussies rangschikken. Opnames, kaartafbeeldingen en korte tekstfragmenten gaan alleen voor deze functies naar OpenRouter.",
+            "openRouterApiKeyDescription": "Optioneel. Gebruikt voor dicteren in de leeshulp, verbeterde en antieke kaarten en snelle ja-of-nee-controles: kaarten herkennen aan het begin en eind van boeken, X-Ray-namen onderscheiden van gewone woorden, geïmporteerde leesgeschiedenis koppelen en Reddit-discussies rangschikken. Opnames, kaartafbeeldingen en korte tekstfragmenten gaan alleen voor deze functies naar OpenRouter.",
             "speechModel": "Spraak-naar-tekstmodel voor de leeshulp",
             "speechModelDescription": "Als de aanbieder van dit model het te druk heeft of een opname weigert, probeert dicteren x-ai/grok-stt-2.0.",
             "autoGenerate": "X-Ray automatisch genereren",

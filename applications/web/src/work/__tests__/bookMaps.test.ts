@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createWriteStream } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pipeline } from "node:stream/promises"
@@ -10,12 +10,16 @@ import { it, vi } from "vitest"
 import { ZipFile } from "yazl"
 
 import { DECIDER_MODELS } from "@/decider/client"
-import { BookMapsSchemaV2 } from "@/schemas/v2/bookMaps"
+import { BOOK_MAP_ENHANCER, BookMapsSchemaV2 } from "@/schemas/v2/bookMaps"
 import { entrySizes, openBook } from "@/work/bookMaps/archive"
 import { mapProbability } from "@/work/bookMaps/classifier"
 import { discoverMaps } from "@/work/bookMaps/discovery"
-import { generateBookMaps } from "@/work/bookMaps/generate"
-import { enhanceMap, originalImage } from "@/work/bookMaps/images"
+import { generateBookMaps, upgradeBookMaps } from "@/work/bookMaps/generate"
+import {
+  enhanceMap,
+  enhanceMapWithModel,
+  originalImage,
+} from "@/work/bookMaps/images"
 
 async function fixture(body: string, names: string[], epub2 = false) {
   const directory = await mkdtemp(join(tmpdir(), "book-maps-"))
@@ -333,6 +337,7 @@ it("publishes a byte-identical original and enhanced JPEG, and records an empty 
       height: 160,
       original: "1-original.jpg",
       enhanced: "1-enhanced.jpg",
+      enhancer: "local",
     },
   ])
   assert.deepEqual(
@@ -351,6 +356,147 @@ it("publishes a byte-identical original and enhanced JPEG, and records an empty 
     ).maps,
     [],
   )
+})
+
+// Answers like the image model: the padded reference drawn 3x larger, unless refused.
+function fakeEnhancer(
+  refuse: (call: number) => number | undefined = () => undefined,
+) {
+  const requests: { model: string; aspect_ratio: string }[] = []
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>().mockImplementation(async (url, opts) => {
+      assert.equal(url, "https://openrouter.ai/api/v1/images")
+      const body = JSON.parse(opts!.body as string) as {
+        model: string
+        aspect_ratio: string
+        input_references: [{ image_url: { url: string } }]
+      }
+      requests.push(body)
+      const status = refuse(requests.length)
+      if (status) return new Response(null, { status })
+      const reference = sharp(
+        Buffer.from(
+          body.input_references[0].image_url.url.split(",")[1]!,
+          "base64",
+        ),
+      )
+      const { width, height } = await reference.metadata()
+      const png = await reference
+        .resize(width * 3, height * 3)
+        .png()
+        .toBuffer()
+      return Response.json({ data: [{ b64_json: png.toString("base64") }] })
+    }),
+  )
+  return requests
+}
+
+it("pads a map to the image model's nearest shape and crops the padding back off", async () => {
+  // 300x160 is nearest 16:9, so the model sees 4 padding rows above and 5 below.
+  const image = await sharp({
+    create: { width: 300, height: 160, channels: 3, background: "white" },
+  })
+    .composite([
+      {
+        input: {
+          create: { width: 300, height: 4, channels: 3, background: "black" },
+        },
+        top: 0,
+        left: 0,
+      },
+    ])
+    .png()
+    .toBuffer()
+  const requests = fakeEnhancer()
+  try {
+    const { data, info } = await sharp(
+      await enhanceMapWithModel(image, "synthetic"),
+    )
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    assert.deepEqual([info.width, info.height], [900, 480])
+    assert.deepEqual(
+      requests.map(({ model, aspect_ratio }) => [model, aspect_ratio]),
+      [[BOOK_MAP_ENHANCER, "16:9"]],
+    )
+    // The map's black top edge starts the image again, so no white padding survived.
+    const row = (y: number) => data[info.width * 3 * y]
+    assert.ok(row(3)! < 80, `row 3 is ${row(3)}`)
+    assert.ok(row(30)! > 200)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("draws small maps with the image model and falls back to local enhancement for the rest of a refused book", async () => {
+  const body =
+    '<img src="../img/a.jpg" alt="Map of the North"/><img src="../img/b.jpg" alt="Map of the South"/>'
+  await using drawn = await fixture(body, ["jacket", "a", "b"])
+  await using refused = await fixture(body, ["jacket", "a", "b"])
+  const read = async (directory: string) =>
+    BookMapsSchemaV2.parse(
+      JSON.parse(await readFile(join(directory, "maps.json"), "utf8")),
+    ).maps.map((map) => [map.enhanced, map.enhancer])
+  try {
+    fakeEnhancer()
+    await generateBookMaps({ ...drawn, key: "synthetic" })
+    assert.deepEqual(await read(drawn.directory), [
+      ["1-enhanced.jpg", BOOK_MAP_ENHANCER],
+      ["2-enhanced.jpg", BOOK_MAP_ENHANCER],
+    ])
+    const requests = fakeEnhancer(() => 402)
+    await generateBookMaps({ ...refused, key: "synthetic" })
+    assert.equal(requests.length, 1)
+    assert.deepEqual(await read(refused.directory), [
+      ["1-enhanced.jpg", "local"],
+      ["2-enhanced.jpg", "local"],
+    ])
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("upgrades only small locally enhanced maps, skips one the provider rejects and stops when refused", async () => {
+  await using book = await fixture(
+    '<img src="../img/a.jpg" alt="Map of the North"/><img src="../img/b.jpg" alt="Map of the South"/>',
+    ["jacket", "a", "b"],
+  )
+  await generateBookMaps({ ...book, key: null })
+  const path = join(book.directory, "maps.json")
+  const enhancers = async () =>
+    BookMapsSchemaV2.parse(JSON.parse(await readFile(path, "utf8"))).maps.map(
+      (map) => map.enhancer,
+    )
+  try {
+    let requests = fakeEnhancer((call) => (call === 1 ? 400 : undefined))
+    assert.deepEqual(
+      await upgradeBookMaps({ directory: book.directory, key: "synthetic" }),
+      { changed: true, blocked: false },
+    )
+    assert.equal(requests.length, 2)
+    assert.deepEqual(await enhancers(), ["local", BOOK_MAP_ENHANCER])
+    requests = fakeEnhancer(() => 402)
+    assert.deepEqual(
+      await upgradeBookMaps({ directory: book.directory, key: "synthetic" }),
+      { changed: false, blocked: true },
+    )
+    assert.equal(requests.length, 1)
+    // The model draws about 1900 px, so it would shrink a larger original.
+    const manifest = JSON.parse(await readFile(path, "utf8")) as {
+      maps: { width: number }[]
+    }
+    manifest.maps[0]!.width = 1500
+    await writeFile(path, JSON.stringify(manifest))
+    requests = fakeEnhancer()
+    assert.deepEqual(
+      await upgradeBookMaps({ directory: book.directory, key: "synthetic" }),
+      { changed: false, blocked: false },
+    )
+    assert.equal(requests.length, 0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it("honors both preview limits for originals, 2x and contrast-only enhancement", async () => {

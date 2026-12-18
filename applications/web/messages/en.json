@@ -1063,7 +1063,7 @@
             "fetchlayerApiKey": "FetchLayer API key (Reading helper Reddit search)",
             "fetchlayerApiKeyDescription": "Optional. When set, Reading helper also reads Reddit threads where readers answered similar requests. Only the request and the books it names are sent, never your reading history.",
             "openRouterApiKey": "OpenRouter API key",
-            "openRouterApiKeyDescription": "Optional. Used for Reading helper dictation, antique maps, and quick yes-or-no checks: spotting maps near the start and end of books, telling X-Ray names from ordinary words, matching imported reading history, and ranking Reddit threads. Recordings, map images and short text excerpts go to OpenRouter only for these features.",
+            "openRouterApiKeyDescription": "Optional. Used for Reading helper dictation, enhanced and antique maps, and quick yes-or-no checks: spotting maps near the start and end of books, telling X-Ray names from ordinary words, matching imported reading history, and ranking Reddit threads. Recordings, map images and short text excerpts go to OpenRouter only for these features.",
             "speechModel": "Reading helper speech-to-text model",
             "speechModelDescription": "When this model’s provider is busy or refuses a recording, dictation tries x-ai/grok-stt-2.0 instead.",
             "autoGenerate": "Generate X-Ray automatically",
