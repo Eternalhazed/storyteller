@@ -2,8 +2,10 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises"
 import { join } from "node:path"
@@ -142,6 +144,14 @@ export async function backfillBookMaps(sweep = false) {
   globalThis.bookMapSweep = true
   const marker = join(BOOK_MAPS_DIR, "backfill-version")
   try {
+    // A crash skips generate()'s cleanup. Old enough work folders can't belong to a live run.
+    for (const entry of await readdir(BOOK_MAPS_DIR).catch(() => [])) {
+      if (!entry.includes(".tmp-")) continue
+      const path = join(BOOK_MAPS_DIR, entry)
+      const { mtimeMs } = await stat(path)
+      if (Date.now() - mtimeMs > 60 * 60_000)
+        await rm(path, { recursive: true, force: true })
+    }
     const useDecider = !!(await getDeciderKey())
     const stamp = useDecider
       ? `${BOOK_MAP_GENERATOR_VERSION}:${DECIDER_MODELS[0]}`

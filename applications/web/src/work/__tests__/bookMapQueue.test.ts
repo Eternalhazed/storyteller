@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -79,6 +87,21 @@ it("sweeps missing results, upgrades text-only manifests when configured, and ac
   )
   await backfillBookMaps(true)
   assert.equal(pool.mock.calls.length, 5)
+})
+
+it("removes work folders a crashed run left behind, but not a live one", async () => {
+  using _ctx = setupTestDb()
+  const crashed = join(BOOK_MAPS_DIR, "book.tmp-crashed")
+  const live = join(BOOK_MAPS_DIR, "book.tmp-live")
+  await mkdir(crashed, { recursive: true })
+  await mkdir(live)
+  const old = new Date(Date.now() - 2 * 60 * 60_000)
+  await utimes(crashed, old, old)
+  await backfillBookMaps(true)
+  assert.deepEqual(
+    (await readdir(BOOK_MAPS_DIR)).filter((entry) => entry.includes(".tmp-")),
+    ["book.tmp-live"],
+  )
 })
 
 it("does not publish an in-flight generation after deletion or replacement", async () => {

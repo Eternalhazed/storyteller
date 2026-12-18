@@ -12,7 +12,13 @@ import {
   Plus,
   X,
 } from "lucide-react-native"
-import { useEffect, useLayoutEffect, useMemo, useState } from "react"
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react"
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +28,7 @@ import {
   StyleSheet,
   View,
   type ViewStyle,
+  useWindowDimensions,
 } from "react-native"
 import {
   Gesture,
@@ -108,6 +115,37 @@ export function BookMapViewer({
         Alert.alert("Couldn’t change maps", "Check your available storage."),
       )
   }
+  // Tablets and landscape phones put the title, search and editions in one row.
+  const wide = useWindowDimensions().width >= 720
+  const merged = wide && !!map && lastMap.ready
+  const lead = (
+    <>
+      <Tool icon={X} label="Close maps" onPress={onClose} />
+      <View
+        className={merged ? "max-w-56 min-w-0 shrink" : "min-w-0 flex-1"}
+        accessibilityLiveRegion="polite"
+      >
+        {maps.length > 1 && (
+          <Text className="text-muted-foreground text-xs">
+            Map {page + 1} of {maps.length}
+          </Text>
+        )}
+        <Text
+          accessibilityRole="header"
+          className="font-semibold"
+          numberOfLines={1}
+        >
+          {map?.title ?? "No maps available"}
+        </Text>
+      </View>
+    </>
+  )
+  const trail = maps.length > 1 && (
+    <>
+      <Tool icon={ChevronLeft} label="Previous map" onPress={() => turn(-1)} />
+      <Tool icon={ChevronRight} label="Next map" onPress={() => turn(1)} />
+    </>
+  )
   return (
     <Modal
       visible
@@ -117,39 +155,21 @@ export function BookMapViewer({
     >
       <GestureHandlerRootView style={{ flex: 1 }}>
         <View className="bg-background pt-safe pb-safe px-safe-or-2 flex-1">
-          <View className="flex-row items-center">
-            <Tool icon={X} label="Close maps" onPress={onClose} />
-            <View className="min-w-0 flex-1" accessibilityLiveRegion="polite">
-              {maps.length > 1 && (
-                <Text className="text-muted-foreground text-xs">
-                  Map {page + 1} of {maps.length}
-                </Text>
-              )}
-              <Text
-                accessibilityRole="header"
-                className="font-semibold"
-                numberOfLines={1}
-              >
-                {map?.title ?? "No maps available"}
-              </Text>
+          {!merged && (
+            <View className="flex-row items-center">
+              {lead}
+              {trail}
             </View>
-            {maps.length > 1 && (
-              <>
-                <Tool
-                  icon={ChevronLeft}
-                  label="Previous map"
-                  onPress={() => turn(-1)}
-                />
-                <Tool
-                  icon={ChevronRight}
-                  label="Next map"
-                  onPress={() => turn(1)}
-                />
-              </>
-            )}
-          </View>
+          )}
           {map && lastMap.ready && (
-            <MapPage key={map.uri} bookUuid={bookUuid} map={map} />
+            <MapPage
+              key={map.uri}
+              bookUuid={bookUuid}
+              map={map}
+              wide={wide}
+              lead={lead}
+              trail={trail}
+            />
           )}
         </View>
       </GestureHandlerRootView>
@@ -162,7 +182,19 @@ let scanning = Promise.resolve()
 
 const initialEdition: MapPreference = { edition: "Enhanced" }
 
-function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
+function MapPage({
+  map,
+  bookUuid,
+  wide,
+  lead,
+  trail,
+}: {
+  map: BookMap
+  bookUuid: UUID
+  wide: boolean
+  lead: ReactNode
+  trail: ReactNode
+}) {
   const [scan, setScan] = useState<ScannedMap | null>()
   const { currentData: book } = useGetBookQuery({ uuid: bookUuid })
   const { currentData: servers } = useListServersQuery()
@@ -364,88 +396,97 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
     }
   })
 
-  return (
-    <>
-      <View className="min-h-12 flex-row items-center justify-center gap-1">
-        {scan === undefined ? (
-          <>
-            <ActivityIndicator />
-            <Text accessibilityLiveRegion="polite">
-              Scanning map on device…
-            </Text>
-          </>
-        ) : scan === null ? (
-          <>
-            <Text className="shrink text-sm" accessibilityLiveRegion="polite">
-              Couldn’t load scan.
-            </Text>
-            <Button
-              variant="outline"
-              className="min-h-12"
-              onPress={() => setScan(undefined)}
-            >
-              <Text>Retry</Text>
-            </Button>
-          </>
-        ) : !labels.length ? (
-          <Text
-            className="text-muted-foreground text-sm"
-            accessibilityLiveRegion="polite"
-          >
-            No readable labels detected.
-          </Text>
-        ) : (
-          <>
-            <Input
-              accessibilityLabel="Find a label on this map"
-              placeholder="Find a label"
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="search"
-              onSubmitEditing={Keyboard.dismiss}
-              className="min-w-0 flex-1"
-              maxLength={128}
-              value={query}
-              onChangeText={search}
-            />
-            {!!query && (
-              <Tool
-                icon={CircleX}
-                label="Clear search"
-                onPress={() => {
-                  Keyboard.dismiss()
-                  search("")
-                  pose.set(fitted)
-                }}
-              />
-            )}
-            {matches.length > 1 && (
-              <>
-                <Tool
-                  icon={ChevronUp}
-                  label="Previous match"
-                  onPress={() => select(-1)}
-                />
-                <Tool
-                  icon={ChevronDown}
-                  label="Next match"
-                  onPress={() => select(1)}
-                />
-              </>
-            )}
-          </>
-        )}
-      </View>
+  const searchBar = scan && labels.length > 0 && (
+    <View className="min-w-0 flex-1 flex-row items-center gap-1">
+      <Input
+        accessibilityLabel="Find a label on this map"
+        placeholder="Find a label"
+        autoCorrect={false}
+        autoCapitalize="none"
+        returnKeyType="search"
+        onSubmitEditing={Keyboard.dismiss}
+        className="min-w-0 flex-1"
+        maxLength={128}
+        value={query}
+        onChangeText={search}
+      />
       {!!query.trim() && (
         <Text
-          className="pb-1 text-sm"
+          className="text-muted-foreground shrink-0 text-sm"
           numberOfLines={1}
           accessibilityLiveRegion="polite"
         >
-          {match
-            ? `${index + 1} of ${matches.length} · ${match.text}`
-            : "No matching labels"}
+          {match ? `${index + 1} of ${matches.length}` : "No match"}
         </Text>
+      )}
+      {!!query && (
+        <Tool
+          icon={CircleX}
+          label="Clear search"
+          onPress={() => {
+            Keyboard.dismiss()
+            search("")
+            pose.set(fitted)
+          }}
+        />
+      )}
+      {matches.length > 1 && (
+        <>
+          <Tool
+            icon={ChevronUp}
+            label="Previous match"
+            onPress={() => select(-1)}
+          />
+          <Tool
+            icon={ChevronDown}
+            label="Next match"
+            onPress={() => select(1)}
+          />
+        </>
+      )}
+    </View>
+  )
+  const editions = (
+    <View className="flex-row items-center justify-center gap-1">
+      {(["Original", "Enhanced", "Antique"] as const).map((name) =>
+        name === "Enhanced" && !enhanced ? null : (
+          <Button
+            key={name}
+            variant={name === edition ? "default" : "outline"}
+            className="min-h-12 shrink px-3"
+            accessibilityLabel={`${name} map`}
+            accessibilityState={{ selected: edition === name }}
+            disabled={
+              !ready || !fingerprint || (name === "Antique" && creating)
+            }
+            onPress={() => chooseEdition(name)}
+          >
+            {name === "Antique" && creating ? (
+              <ActivityIndicator accessibilityLabel="Creating antique map" />
+            ) : (
+              <Text>{name}</Text>
+            )}
+          </Button>
+        ),
+      )}
+    </View>
+  )
+
+  return (
+    <>
+      {wide ? (
+        <View className="min-h-12 flex-row items-center gap-2 pb-1">
+          {lead}
+          {searchBar || <View className="flex-1" />}
+          {editions}
+          {trail}
+        </View>
+      ) : (
+        searchBar && (
+          <View className="min-h-12 flex-row items-center pb-1">
+            {searchBar}
+          </View>
+        )
       )}
       <GestureDetector gesture={gesture}>
         <View
@@ -533,27 +574,51 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
                   <View className="flex-1 rounded-sm border border-white" />
                 </Animated.View>
               )}
+              {scan !== undefined && scan !== null ? null : (
+                <View
+                  className="bg-background/90 border-border absolute top-2 flex-row items-center gap-2 self-center rounded-full border px-3"
+                  accessibilityLiveRegion="polite"
+                >
+                  {scan === undefined ? (
+                    <>
+                      <ActivityIndicator size="small" />
+                      <Text className="py-2 text-sm">Reading labels…</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text className="text-sm">Couldn’t read labels.</Text>
+                      <Button
+                        variant="ghost"
+                        className="min-h-12 px-2"
+                        onPress={() => setScan(undefined)}
+                      >
+                        <Text>Retry</Text>
+                      </Button>
+                    </>
+                  )}
+                </View>
+              )}
+              <View className="bg-background/90 border-border absolute right-2 bottom-2 rounded-full border">
+                <Tool
+                  icon={Plus}
+                  label="Zoom in"
+                  onPress={() => pose.set(zoomMap(frame, pose.get(), 2))}
+                />
+                <Tool
+                  icon={Maximize}
+                  label="Fit map"
+                  onPress={() => pose.set(fitted)}
+                />
+                <Tool
+                  icon={Minus}
+                  label="Zoom out"
+                  onPress={() => pose.set(zoomMap(frame, pose.get(), 0.5))}
+                />
+              </View>
             </>
           )}
         </View>
       </GestureDetector>
-      <View className="flex-row items-center justify-center">
-        <Tool
-          icon={Minus}
-          label="Zoom out"
-          onPress={() => pose.set(zoomMap(frame, pose.get(), 0.5))}
-        />
-        <Tool
-          icon={Maximize}
-          label="Fit map"
-          onPress={() => pose.set(fitted)}
-        />
-        <Tool
-          icon={Plus}
-          label="Zoom in"
-          onPress={() => pose.set(zoomMap(frame, pose.get(), 2))}
-        />
-      </View>
       {choosing && (
         <View className="max-h-40">
           <Text className="font-semibold">Choose a library for this map</Text>
@@ -579,29 +644,7 @@ function MapPage({ map, bookUuid }: { map: BookMap; bookUuid: UUID }) {
           </Button>
         </View>
       )}
-      <View className="flex-row items-center justify-center gap-1 pb-1">
-        {(["Original", "Enhanced", "Antique"] as const).map((name) =>
-          name === "Enhanced" && !enhanced ? null : (
-            <Button
-              key={name}
-              variant={name === edition ? "default" : "outline"}
-              className="min-h-12 shrink px-3"
-              accessibilityLabel={`${name} map`}
-              accessibilityState={{ selected: edition === name }}
-              disabled={
-                !ready || !fingerprint || (name === "Antique" && creating)
-              }
-              onPress={() => chooseEdition(name)}
-            >
-              {name === "Antique" && creating ? (
-                <ActivityIndicator accessibilityLabel="Creating antique map" />
-              ) : (
-                <Text>{name}</Text>
-              )}
-            </Button>
-          ),
-        )}
-      </View>
+      {!wide && <View className="pt-1 pb-1">{editions}</View>}
     </>
   )
 }
