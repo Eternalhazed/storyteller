@@ -98,6 +98,7 @@ it("promotes later labels without disturbing first appearance and classifies onl
     <div><img src="../img/unknown.jpg" alt="The last island"/></div>
     <div><img src="../img/numbers.jpg" alt="123"/></div>
     <div><img src="../img/art.jpg"/></div>
+    <div><img src="../img/mind.jpg" alt="Due diligence drawn as a mind map"/></div>
     <div><img src="../img/jacket.jpg" alt="Map of the jacket"/><img src="../img/front.jpg" alt="Map of the front"/></div>`,
     [
       "jacket",
@@ -111,6 +112,7 @@ it("promotes later labels without disturbing first appearance and classifies onl
       "unknown",
       "numbers",
       "art",
+      "mind",
       "Map_of_Wales",
       "byId",
       "logo",
@@ -129,7 +131,8 @@ it("promotes later labels without disturbing first appearance and classifies onl
       return Promise.resolve(++calls <= 2 ? 0.5 : 0.49)
     },
   )
-  assert.equal(calls, 3)
+  // The mind map is unlabeled, so the decider sees and rejects it.
+  assert.equal(calls, 4)
   assert.deepEqual(
     maps.map((map) => [map.path, map.title]),
     [

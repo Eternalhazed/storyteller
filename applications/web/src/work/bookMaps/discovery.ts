@@ -16,7 +16,7 @@ import { type Bounds, probe, rasterBytes } from "./images"
 
 const mapWord = /(?<!\p{L})(?:world|city|town|battle)?maps?(?!\p{L})/iu
 const excluded =
-  /(?<!\p{L})(?:(?:front|back|book)?cover(?:image)?|logo|icon|thumb(?:nail)?|ornament|decor(?:ation|ative)?|divider|separator|flourish|border|bullet|spacer|(?:bit|road|site)map)s?(?!\p{L})/iu
+  /(?<!\p{L})(?:(?:front|back|book)?cover(?:image)?|logo|icon|thumb(?:nail)?|ornament|decor(?:ation|ative)?|divider|separator|flourish|border|bullet|spacer|(?:bit|road|site)map|(?:mind|heat|concept)[\s-]?map)s?(?!\p{L})/iu
 const mapCaption = /^maps?(?:\s+of\b|\s*\d|\s*[:.-]|$)/i
 const imageTag = /<(?:[\w.-]+:)?(?:img|image|object)\b/i
 const raster = /\.(?:jpe?g|jpe|png|webp|bmp|gif)$/i
