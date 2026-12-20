@@ -12,6 +12,7 @@ import {
   StatusBar,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
@@ -25,6 +26,7 @@ import { useSpansFold } from "@/lib/pose"
 import { cn } from "@/lib/utils"
 import { logger } from "@/logger"
 import { EPUBView } from "@/modules/readium"
+import { narrationCue } from "@/modules/readium/src/narrationCue"
 import {
   type EPUBViewRef,
   type ReadiumLocator,
@@ -62,6 +64,7 @@ import { MiniPlayer } from "./MiniPlayer"
 import { SelectionMenu } from "./SelectionMenu"
 import { Toolbar } from "./Toolbar"
 import { XrayPopover } from "./XrayPopover"
+import { appearance, readerStyle } from "./readingAppearance"
 import { NavigationReturnControl } from "./toolbarItems/navigation/NavigationReturnControl"
 import { Group } from "./ui/Group"
 import { HideableView } from "./ui/HideableView"
@@ -343,7 +346,32 @@ export function Epub({ book, format, locator }: Props) {
   const isPlaying = useAppSelector(getIsPlaying)
 
   const floatingToolbar = preferences?.floatingToolbar
-  const readerPaddingTop = floatingToolbar ? topInset : 24
+  const { width } = useWindowDimensions()
+  const [sheetTop, setSheetTop] = useState<number>()
+  useEffect(() => {
+    if (format !== "readaloud") return
+    const listener = DeviceEventEmitter.addListener(
+      `storyteller:appearance:${book.uuid}`,
+      setSheetTop,
+    )
+    return () => listener.remove()
+  }, [book.uuid, format])
+  const page = useMemo(
+    () => globalPreferences && appearance(globalPreferences, bookPreferences),
+    [globalPreferences, bookPreferences],
+  )
+  const styleJson = useMemo(
+    () =>
+      page &&
+      readerStyle(
+        page,
+        width - insets.left - insets.right,
+        detached || preview ? undefined : sheetTop,
+      ),
+    [page, width, insets.left, insets.right, detached, preview, sheetTop],
+  )
+  const readerPaddingTop =
+    (floatingToolbar ? topInset : 0) + (page?.layout.marginTop ?? 0)
   // Selection events are relative to the reader view, not this screen.
   const selectionX = (selection?.x ?? 0) + insets.left
   const selectionY =
@@ -391,7 +419,12 @@ export function Epub({ book, format, locator }: Props) {
     return () => listener.remove()
   }, [])
 
-  if (isLoadingPreferences || isPreferencesUninitialized) {
+  if (
+    isLoadingPreferences ||
+    isPreferencesUninitialized ||
+    !page ||
+    !styleJson
+  ) {
     return (
       <View className="bg-background flex-1">
         {shouldKeepAwake && <EpubKeepAwake />}
@@ -560,24 +593,27 @@ export function Epub({ book, format, locator }: Props) {
         />
       )}
       <View
-        className={cn("z-1 flex-1", {
-          "pb-safe-or-2": floatingToolbar,
-        })}
+        className="z-1 flex-1"
         style={{
           backgroundColor: background,
           paddingLeft: insets.left,
           paddingRight: insets.right,
           paddingTop: readerPaddingTop,
+          paddingBottom:
+            (floatingToolbar ? Math.max(insets.bottom, 8) : 0) +
+            (page.layout.marginBottom ?? 0),
         }}
       >
         <EPUBView
           ref={epubViewRef}
           style={{ flex: 1 }}
           bookUuid={book.uuid}
+          narrationEnabled={format === "readaloud"}
+          narrationNavigationHeld={preview || isMoving(move)}
+          cueScript={narrationCue}
+          readingStyle={styleJson}
           {...(narratedReader && {
-            narrationEnabled: true,
             narrationDetached: detached,
-            narrationNavigationHeld: preview || isMoving(move),
             narrationSuspended:
               !!selection || !!definition || !!xrayCard || externalLookup,
             onReaderMovement: ({ nativeEvent }) => {
@@ -646,10 +682,12 @@ export function Epub({ book, format, locator }: Props) {
           lineHeight={preferences?.typography?.lineHeight}
           textAlign={preferences?.typography?.alignment}
           fontFamily={preferences?.typography?.fontFamily}
-          marginLeft={preferences?.layout.marginLeft}
-          marginRight={preferences?.layout.marginRight}
-          readaloudColor={preferences?.readaloudColor}
-          readaloudDecoratorStyle={preferences?.readaloudDecoratorStyle}
+          marginLeft={page.layout.marginLeft ?? 0}
+          marginRight={page.layout.marginRight ?? 0}
+          readaloudColor={
+            page.readaloudColor === "yellow" ? "#ffff00" : page.readaloudColor
+          }
+          readaloudDecoratorStyle={page.readaloudDecoratorStyle}
           scrollMode={preferences?.layout.scroll ?? false}
           colorTheme={{ foreground, background }}
           customFonts={customFonts?.map((font) => ({

@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import Foundation
 import ReadiumShared
 import ReadiumNavigator
 
@@ -67,6 +68,7 @@ public class ReadiumModule: Module {
 
         AsyncFunction("unload") {
             await AudiobookPlayerActor.shared.unload()
+            await MainActor.run { EPUBView.current?.refreshNarration() }
         }
 
         AsyncFunction("skip") { (position: Double) in
@@ -292,6 +294,22 @@ public class ReadiumModule: Module {
                 view.pendingProps.foreground = Color(hex: foregroundHex)
             }
 
+            Prop("readingStyle") { (view: EPUBView, prop: String) in
+                view.pendingProps.readingStyle = try? JSONDecoder().decode(ReadingStyle.self, from: Data(prop.utf8))
+            }
+
+            Prop("cueScript") { (view: EPUBView, prop: String) in
+                view.pendingProps.cueScript = prop
+            }
+
+            Prop("narrationEnabled") { (view: EPUBView, prop: Bool) in
+                view.pendingProps.narrationEnabled = prop
+            }
+
+            Prop("narrationNavigationHeld") { (view: EPUBView, prop: Bool) in
+                view.pendingProps.narrationNavigationHeld = prop
+            }
+
             Prop("readaloudColor") { (view: EPUBView, prop: String) in
                 view.pendingProps.readaloudColor = Color(hex: prop)
             }
@@ -356,6 +374,7 @@ public class ReadiumModule: Module {
     }
 
     func onClipChanged(overlayPar: OverlayPar, locator: Locator) {
+        Task { @MainActor in EPUBView.current?.refreshNarration() }
         sendEvent("clipChanged", [
             "relativeUrl": overlayPar.relativeUrl.absoluteString,
             "fragmentId": overlayPar.fragmentId,
@@ -379,6 +398,7 @@ public class ReadiumModule: Module {
     }
 
     func onTrackChanged(track: Track, position: Double, index: Int) {
+        Task { @MainActor in EPUBView.current?.refreshNarration() }
         sendEvent("trackChanged", ["track": track.toJson(), "position": position, "index": index])
     }
 

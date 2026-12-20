@@ -263,11 +263,18 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
 
 ### Aa: Reading appearance
 
-- [ ] Open Aa on a compact phone and a landscape tablet, then repeat with
-      enlarged system text. Check that Typography opens first and the undimmed
-      book remains readable above the compact sheet. Tap and drag the handle
-      to expand and collapse. Switch all four tabs and scroll to the last
-      action. Check that Contents and footnote heights haven't changed.
+- [ ] Open Aa on portrait and landscape tablets and a small phone, including
+      enlarged system text. Expect one third of the screen by default in both
+      orientations. Pull the grip both ways to each limit;
+      shrinking must not dismiss and expanding must leave at least half the
+      book visible. Rotate and switch tabs without losing the chosen size.
+- [ ] Scroll to the last action and drag a slider without resizing. Check
+      presets, spacing, font previews and custom colors. Tap the handle or page
+      to close; reopen at one third. Check screen-reader increment and
+      decrement actions and that Contents and footnote heights haven't changed.
+- [ ] Play into the bottom lines, open and enlarge Aa, then close. The cue
+      should clear the panel where it fits, without a seek or repagination.
+      Check paused retention, page turns, scrolling and a detached preview.
 - [ ] Choose Day, Sepia, Crisp White, Night and a custom theme from Manage
       themes. Compare each Aa sample with the actual page colors. Verify that
       the active theme has a check mark and is announced as selected.
@@ -288,6 +295,24 @@ Manual QA checklist for the scroll-layout reader changes, especially same-resour
       book-specific font in another book is unchanged.
 - [ ] With a screen reader, check theme selection, tabs, handle,
       the color picker and the labels and values for the sliders and switches.
+
+### Narrated reading appearance
+
+- [ ] In portrait, play short dialogue and a long sentence spanning a page.
+      Choose Read-along, then Sea glass. Check the cue follows the exact text,
+      not a whole line. Test pausing on both sides of a page turn, seeking and
+      playing at increased speed. Repeat a chapter that reuses sentence IDs.
+- [ ] Combine Gentle focus with Soft highlight, Underline and None. Check
+      contrast on white, sepia and dark paper. Pause with retention on and off.
+      Verify a permanent highlight, link and selection still work and that
+      a preview, Return and rotation do not move playback.
+- [ ] While playing, change paragraph style, word and letter spacing, margins,
+      hyphenation, columns and orientation. Check scrolling and narrow windows
+      use a single column. Check large system text and all controls on a phone.
+- [ ] Save My preset, change appearance, restore the preset and reopen offline.
+      Check theme and speed did not change. Reset just line height, change the
+      global font and verify only explicit local overrides remain. Close the
+      sheet immediately after a slider drag and verify the last value persisted.
 
 ### Font And Theme Changes
 

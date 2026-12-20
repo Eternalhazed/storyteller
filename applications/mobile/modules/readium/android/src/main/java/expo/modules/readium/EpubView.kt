@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import android.widget.Toast
 import androidx.annotation.ColorInt
 import androidx.core.graphics.toColorInt
@@ -42,6 +43,7 @@ import org.readium.r2.navigator.HyperlinkNavigator
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.KeyEvent as ReadiumKeyEvent
 import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.navigator.preferences.ColumnCount
 import org.readium.r2.navigator.preferences.FontFamily
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.navigator.preferences.TextAlign
@@ -55,7 +57,6 @@ import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.util.AbsoluteUrl
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.fromEpubHref
-import org.readium.r2.shared.util.mediatype.MediaType
 import org.json.JSONArray
 import org.json.JSONObject
 import org.readium.r2.shared.publication.Link
@@ -68,6 +69,33 @@ data class Highlight(val id: String, @ColorInt val color: Int, val locator: Loca
 data class EpubBookmark(val id: String, val locator: Locator)
 
 data class CustomFont(val uri: String, val name: String, val type: String)
+
+class ReadingStyle(json: JSONObject) {
+    private fun JSONObject.spacing(name: String, default: Double = 0.0): Double =
+        optDouble(name).takeIf { it.isFinite() && it >= 0 } ?: default
+
+    val preferences = EpubPreferences(
+        paragraphSpacing = json.spacing("paragraphSpacing", 0.5),
+        paragraphIndent = json.optDouble("paragraphIndent").takeIf { it.isFinite() },
+        wordSpacing = json.spacing("wordSpacing").takeIf { it > 0 },
+        // Readium 3.1.2 halves this preference when converting to CSS rem.
+        letterSpacing = json.spacing("letterSpacing").takeIf { it > 0 }?.times(2),
+        hyphens = when (json.optString("hyphens")) {
+            "on" -> true
+            "off" -> false
+            else -> null
+        },
+        columnCount = when (json.optString("columns")) {
+            "1" -> ColumnCount.ONE
+            "2" -> ColumnCount.TWO
+            else -> ColumnCount.AUTO
+        },
+    )
+    val intensity = json.spacing("intensity", 1.0).coerceAtMost(1.0)
+    val focus = json.spacing("focus").coerceAtMost(1.0)
+    val keepPaused = json.optBoolean("keepPaused")
+    val sheetTop = json.optDouble("sheetTop").takeIf { it.isFinite() }
+}
 
 data class Props(
     var bookUuid: String?,
@@ -82,7 +110,8 @@ data class Props(
     @ColorInt var background: Int?,
     var fontFamily: FontFamily?,
     var lineHeight: Double?,
-    var paragraphSpacing: Double?,
+    var readingStyle: ReadingStyle,
+    var cueScript: String,
     var fontSize: Double?,
     var textAlign: TextAlign?,
     var marginLeft: Int?,
@@ -108,7 +137,8 @@ data class FinalizedProps(
     @ColorInt var background: Int,
     var fontFamily: FontFamily,
     var lineHeight: Double,
-    var paragraphSpacing: Double,
+    val readingStyle: ReadingStyle,
+    val cueScript: String,
     var fontSize: Double,
     var textAlign: TextAlign,
     var marginLeft: Int,
@@ -164,6 +194,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && !detachedResizePending) {
+            cancelResizeRestore()
+        }
         if (props?.narrationEnabled == true) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -200,6 +233,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) reflowFocus?.complete(Unit)
         if (props?.narrationEnabled != true) return
         if (hasWindowFocus) updateNarration()
         else cancelNarrationMovement()
@@ -275,13 +309,15 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     // text; returning to this element keeps the reader's place.
     private var readingAnchor: Locator? = null
     private var resizeRestoreJob: Job? = null
+    private var reflowFocus: CompletableDeferred<Unit>? = null
     private var bookmarkPageJob: Job? = null
     // Keep the same text anchor through consecutive rotations. The first
     // visible word on the resized page can be earlier than the original one.
     private var detachedResizeAnchor: Locator? = null
     private var detachedResizePending = false
     private var viewportLayoutRevision = 0L
-    private var narrationLocator: Locator? = null
+    private var cueJob: Job? = null
+    private var publicationBase: AbsoluteUrl? = null
     private var readerScrollInProgress = false
     private var narrationDetached = false
     private var narrationDirection: String? = null
@@ -301,6 +337,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var resourcePager: ViewPager? = null
     private val resourcePagerListener = object : ViewPager.SimpleOnPageChangeListener() {
         override fun onPageSelected(position: Int) {
+            refreshCue()
             val origin = readerMovementOrigin ?: return
             readerResourceChangingFrom = origin.href
             readerMovementOrigin = null
@@ -325,7 +362,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         background = null,
         fontFamily = null,
         lineHeight = null,
-        paragraphSpacing = null,
+        readingStyle = ReadingStyle(JSONObject()),
+        cueScript = "",
         fontSize = null,
         textAlign = null,
         marginLeft = null,
@@ -435,13 +473,15 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         readerScrollInProgress = false
     }
 
+    private fun cancelResizeRestore() {
+        detachedResizePending = false
+        resizeRestoreJob?.cancel()
+        resizeRestoreJob = null
+    }
+
     private fun armReaderMovement() {
+        cancelResizeRestore()
         if (props?.narrationEnabled != true) return
-        if (resizeRestoreJob?.isActive == true) {
-            detachedResizePending = false
-            resizeRestoreJob?.cancel()
-            resizeRestoreJob = null
-        }
         if (readerMovementOrigin == null) {
             readerMovementOrigin = navigator?.currentLocator?.value
             readerMovementRevision = displayedLocatorRevision
@@ -520,8 +560,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     // Every page change the reader starts detaches narration at once.
     private fun readerTurnedPage() {
-        if (props?.narrationEnabled != true) return
         armReaderMovement()
+        if (props?.narrationEnabled != true) return
         val current = navigator?.currentLocator?.value ?: return
         readerMovementOrigin = null
         readerMoved(readingAnchor ?: current)
@@ -534,6 +574,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (!narrationDetached && props?.isPlaying == true) {
             narrationDetached = true
             cancelNarrationMovement()
+            refreshCue()
         }
         onReaderMovement(mapOf(
             "locator" to locator.toJSON().toMap(),
@@ -555,7 +596,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         selectionActive || props?.narrationSuspended == true || !hasWindowFocus()
 
     private fun canFollowNarration(): Boolean =
-        props?.narrationEnabled == true && props?.isPlaying == true &&
+        props?.narrationEnabled == true && props?.isPlaying == true && liveNarration()?.playing == true &&
             !narrationDetached && !narrationIsProtected() && !touchInProgress &&
             !readerScrollInProgress && readerResourceChangingFrom == null && !hasPendingReaderMovement() &&
             props?.narrationNavigationHeld != true &&
@@ -566,15 +607,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     fun narrationChanged() {
         if (current !== this || props?.narrationEnabled != true) return
-        val locator = liveNarration()?.locator
-        val changed = !isSameLocatorPosition(narrationLocator, locator)
-        narrationLocator = locator
-        if (props?.isPlaying == true && changed) {
-            if (locator == null) clearReadaloudDecoration() else applyReadaloudDecoration(locator)
-            player?.cancelScheduledClipEvent()
-            pageCrossingJob?.cancel()
-        }
-        if (changed || narrationNeedsUpdate) updateNarration()
+        refreshCue()
+        cancelNarrationMovement()
+        updateNarration()
     }
 
     private data class NarrationViewport(
@@ -602,6 +637,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         val result = nav.evaluateJavascript("""
             (function() {
                 const settled = ${viewportSettledScript()};
+                if (!(${matchesDocument(locator)})) return null;
                 const sentence = document.getElementById(${JSONObject.quote(fragment)});
                 if (!sentence) return { relation: null, start: false, settled };
                 const rects = Array.from(sentence.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
@@ -691,6 +727,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 val following = if (wasDetached) viewport.startVisible else visible
                 narrationDetached = !following
                 if (!narrationDetached) detachedResizeAnchor = null
+                if (narrationDetached != wasDetached) refreshCue()
                 val direction = when {
                     following -> null
                     visible -> "behind"
@@ -736,8 +773,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     private interface EpubLayoutBehavior {
 
-        fun preferences(view: EpubView): EpubPreferences
-        fun submitModePreferences(view: EpubView, change: LayoutChange)
         fun shouldNavigateToLocator(view: EpubView, change: LayoutChange): Boolean
         fun navigateToLocator(view: EpubView, locator: Locator)
         fun handleExternalLocatorChange(
@@ -745,7 +780,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             change: LayoutChange,
             didNavigateToLocator: Boolean
         )
-        fun submitReadingPreferences(view: EpubView, change: LayoutChange)
         fun onTap(
             view: EpubView,
             event: TapEvent,
@@ -759,15 +793,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private object PagedLayoutBehavior : EpubLayoutBehavior {
-        override fun preferences(view: EpubView): EpubPreferences =
-            view.epubPreferences()
-
-        override fun submitModePreferences(view: EpubView, change: LayoutChange) {
-            if (change.enteredPageLayout) {
-                view.navigator?.submitPreferences(view.epubPreferences(scroll = false))
-            }
-        }
-
         override fun shouldNavigateToLocator(view: EpubView, change: LayoutChange): Boolean {
             return change.locatorChangedFromExternalUpdate && !change.enteredPageLayout
         }
@@ -781,10 +806,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             change: LayoutChange,
             didNavigateToLocator: Boolean
         ) = Unit
-
-        override fun submitReadingPreferences(view: EpubView, change: LayoutChange) {
-            view.navigator?.submitPreferences(view.epubPreferences())
-        }
 
         override fun onTap(
             view: EpubView,
@@ -802,19 +823,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private object ScrollLayoutBehavior : EpubLayoutBehavior {
-        override fun preferences(view: EpubView): EpubPreferences =
-            view.epubPreferences(scroll = true)
-
-        override fun submitModePreferences(view: EpubView, change: LayoutChange) {
-            view.navigator?.submitPreferences(view.epubPreferences(scroll = true))
-        }
-
         override fun shouldNavigateToLocator(view: EpubView, change: LayoutChange): Boolean {
             val currentLocator = view.navigator?.currentLocator?.value
             return change.finalProps.locator?.let { locator ->
                 change.layoutModeChanged ||
-                    currentLocator == null ||
-                    locator.href != currentLocator.href
+                    (change.locatorChangedFromExternalUpdate && locator.href != currentLocator?.href)
             } ?: false
         }
 
@@ -833,8 +846,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 view.go(locator, scrollAfterNavigation = true)
             }
         }
-
-        override fun submitReadingPreferences(view: EpubView, change: LayoutChange) = Unit
 
         override fun onTap(
             view: EpubView,
@@ -869,33 +880,19 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private fun layoutBehavior(props: FinalizedProps? = this.props): EpubLayoutBehavior =
         if (props?.scrollMode == true) ScrollLayoutBehavior else PagedLayoutBehavior
 
-    fun layoutPreferences(): EpubPreferences =
-        layoutBehavior(props!!).preferences(this)
-
-    fun epubPreferences(scroll: Boolean? = null): EpubPreferences {
-        val props = props!!
-        return if (scroll == null) {
-            EpubPreferences(
-                backgroundColor = org.readium.r2.navigator.preferences.Color(props.background),
-                fontFamily = props.fontFamily,
-                fontSize = props.fontSize,
-                lineHeight = props.lineHeight,
-                paragraphSpacing = props.paragraphSpacing,
-                textAlign = props.textAlign,
-                textColor = org.readium.r2.navigator.preferences.Color(props.foreground),
-            )
-        } else {
-            EpubPreferences(
-                backgroundColor = org.readium.r2.navigator.preferences.Color(props.background),
-                fontFamily = props.fontFamily,
-                fontSize = props.fontSize,
-                lineHeight = props.lineHeight,
-                paragraphSpacing = props.paragraphSpacing,
-                scroll = scroll,
-                textAlign = props.textAlign,
-                textColor = org.readium.r2.navigator.preferences.Color(props.foreground),
-            )
-        }
+    fun layoutPreferences(): EpubPreferences {
+        val current = props!!
+        val layout = current.readingStyle.preferences
+        return layout.copy(
+            backgroundColor = org.readium.r2.navigator.preferences.Color(current.background),
+            columnCount = if (current.scrollMode) null else layout.columnCount,
+            fontFamily = current.fontFamily,
+            fontSize = current.fontSize,
+            lineHeight = current.lineHeight,
+            scroll = current.scrollMode,
+            textAlign = current.textAlign,
+            textColor = org.readium.r2.navigator.preferences.Color(current.foreground),
+        )
     }
 
     fun finalizeProps() {
@@ -920,8 +917,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 fontFamily = pendingProps.fontFamily
                     ?: oldProps?.fontFamily ?: FontFamily("Literata"),
                 lineHeight = pendingProps.lineHeight ?: oldProps?.lineHeight ?: 1.4,
-                paragraphSpacing = pendingProps.paragraphSpacing
-                    ?: oldProps?.paragraphSpacing ?: 0.5,
+                readingStyle = pendingProps.readingStyle,
+                cueScript = pendingProps.cueScript,
                 fontSize = pendingProps.fontSize ?: oldProps?.fontSize ?: 1.0,
                 textAlign = pendingProps.textAlign ?: oldProps?.textAlign ?: TextAlign.JUSTIFY,
                 marginLeft = pendingProps.marginLeft ?: oldProps?.marginLeft ?: 0,
@@ -937,7 +934,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (finalProps.narrationEnabled) {
             if (oldProps == null || oldProps.bookUuid != finalProps.bookUuid) {
                 narrationDetached = pendingProps.narrationDetached == true
-                narrationLocator = null
                 needsVisibilityCheck = false
             }
             if (oldProps?.narrationNavigationHeld == true && !finalProps.narrationNavigationHeld &&
@@ -967,6 +963,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         val locatorChangedFromExternalUpdate = finalProps.locator != null &&
             !isSameLocatorPosition(finalProps.locator, oldProps?.locator) &&
             !isSameLocatorPosition(finalProps.locator, lastEmittedLocator)
+        if (locatorChangedFromExternalUpdate && resizeRestoreJob?.isActive == true) cancelResizeRestore()
         val playbackStarted = finalProps.isPlaying && oldProps?.isPlaying != true
         val layoutChange = LayoutChange(
             finalProps = finalProps,
@@ -976,10 +973,18 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         )
         val layoutBehavior = layoutBehavior(finalProps)
 
-        if (
-            finalProps.bookUuid != oldProps?.bookUuid ||
-            customFontsChanged
-        ) {
+        val recreate = finalProps.bookUuid != oldProps?.bookUuid || customFontsChanged
+        val themeChanged = finalProps.background != oldProps?.background ||
+            finalProps.foreground != oldProps?.foreground
+        val marginsChanged = finalProps.marginLeft != oldProps?.marginLeft ||
+            finalProps.marginRight != oldProps?.marginRight
+        val layout = finalProps.readingStyle.preferences
+        val previousLayout = oldProps?.readingStyle?.preferences
+        val typographyChanged = fontFamilyChanged || finalProps.fontSize != oldProps?.fontSize ||
+            finalProps.lineHeight != oldProps?.lineHeight || finalProps.textAlign != oldProps?.textAlign ||
+            layout != previousLayout
+
+        if (recreate) {
             destroyNavigator()
             initializeNavigator()
         }
@@ -992,7 +997,15 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             injectCustomFonts()
         }
 
-        layoutBehavior.submitModePreferences(this, layoutChange)
+        if (!recreate && (typographyChanged || marginsChanged || scrollModeChanged) &&
+            !locatorChangedFromExternalUpdate && firstPageLoaded.isCompleted
+        ) restoreAfterReflow()
+        if (!recreate && (typographyChanged || scrollModeChanged || themeChanged)) {
+            navigator?.submitPreferences(layoutPreferences())
+        }
+        if (!recreate && (marginsChanged || scrollModeChanged || layout.columnCount != previousLayout?.columnCount)) {
+            applyPageLayout(reset = true)
+        }
         // An imperative jump controls the viewport until it has arrived. Its
         // confirmed locator is then echoed back as a prop, not a second jump.
         val ownsViewport = referenceNavigationJob?.isActive != true &&
@@ -1012,26 +1025,16 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             )
         }
 
-        if (finalProps.marginLeft != oldProps?.marginLeft) {
-            setCssVar("--st-padding-left", "${finalProps.marginLeft}px")
-        }
-
-        if (finalProps.marginRight != oldProps?.marginRight) {
-            setCssVar("--st-padding-right", "${finalProps.marginRight}px")
-        }
-
-        if (finalProps.narrationEnabled && finalProps.isPlaying) {
-            if (playbackStarted || finalProps.readaloudColor != oldProps?.readaloudColor ||
+        if (finalProps.narrationEnabled || oldProps?.narrationEnabled == true) {
+            if (recreate || themeChanged || typographyChanged || scrollModeChanged || marginsChanged ||
+                finalProps.narrationEnabled != oldProps?.narrationEnabled ||
+                finalProps.narrationNavigationHeld != oldProps?.narrationNavigationHeld ||
+                finalProps.isPlaying != oldProps?.isPlaying ||
+                finalProps.readingStyle !== oldProps?.readingStyle ||
+                finalProps.cueScript != oldProps?.cueScript ||
+                finalProps.readaloudColor != oldProps?.readaloudColor ||
                 finalProps.readaloudDecoratorStyle != oldProps?.readaloudDecoratorStyle
-            ) {
-                val live = liveNarration()?.locator
-                if (live != null) {
-                    narrationLocator = live
-                    applyReadaloudDecoration(live)
-                }
-            }
-        } else if (oldProps?.isPlaying != false) {
-            clearReadaloudDecoration()
+            ) refreshCue()
         }
 
         if (finalProps.highlights != oldProps?.highlights) {
@@ -1045,11 +1048,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (playbackStarted || resumedNarration || scrollModeChanged ||
             (oldProps?.narrationNavigationHeld == true && !finalProps.narrationNavigationHeld)
         ) updateNarration()
-        layoutBehavior.submitReadingPreferences(this, layoutChange)
     }
 
     fun initializeNavigator() {
         val publication = BookService.getPublication(props!!.bookUuid) ?: return
+        publicationBase = publication.baseUrl as? AbsoluteUrl ?: AbsoluteUrl("https://readium/publication/")!!
 
         val fragmentTag = resources.getString(R.string.epub_fragment_tag)
         val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
@@ -1122,6 +1125,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     fun destroyNavigator() {
         cancelReferenceNavigation()
+        cueJob?.cancel()
+        cueJob = null
         if (props?.narrationEnabled == true) cancelNarrationMovement()
         beginProgrammaticMove()
         resourcePager?.removeOnPageChangeListener(resourcePagerListener)
@@ -1144,15 +1149,16 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         locationEmitter = null
 
         val navigator = this.navigator ?: return
-        val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
-        // allowStateLoss prevents throwing when the navigator is unmounted while
-        // the app is backgrounded
-        activity?.supportFragmentManager?.commitNow(allowStateLoss = true) {
-            setReorderingAllowed(true)
-            remove(navigator.requireParentFragment())
+        // Activity recreation can detach the old reader before Expo drops its view.
+        val parent = navigator.parentFragment
+        val container = parent?.view
+        if (parent != null && parent.isAdded && !parent.parentFragmentManager.isDestroyed) {
+            parent.parentFragmentManager.commitNow(allowStateLoss = true) {
+                setReorderingAllowed(true)
+                remove(parent)
+            }
         }
-
-        removeView(navigator.view)
+        if (container != null) removeView(container)
 
         this.navigator = null
 
@@ -1161,17 +1167,41 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
     }
 
-    private fun setCssVar(name: String, value: String) {
-        val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
-
-        activity?.lifecycleScope?.launch {
-            navigator?.evaluateJavascript(
-                """
-                (function() {
-                  document.body.style.setProperty('${name}', '${value}')
-                })();
-            """.trimIndent()
-            )
+    private fun applyPageLayout(reset: Boolean = false) {
+        val nav = navigator ?: return
+        val current = props ?: return
+        val css = buildString {
+            if (current.marginLeft != 0 || current.marginRight != 0) {
+                // Keep Readium's responsive gutter and border-box page width.
+                append(":root[style] body {")
+                append("padding-left: calc(var(--RS__pageGutter, 20px) + ${current.marginLeft}px) !important;")
+                append("padding-right: calc(var(--RS__pageGutter, 20px) + ${current.marginRight}px) !important;}")
+            }
+            // The bundled CSS otherwise ignores explicit counts below its tablet breakpoint.
+            if (!current.scrollMode && current.readingStyle.preferences.columnCount == ColumnCount.TWO) {
+                append("@media (min-width:600px) { :root:not([style*=readium-scroll-on]) {")
+                append("column-width:auto !important;column-count:2 !important;} }")
+            }
+        }
+        if (css.isEmpty() && !reset) return
+        val script = """
+            (() => {
+                const css = ${JSONObject.quote(css)};
+                let sheet = document.getElementById("storyteller-page-layout");
+                if (!css) { sheet?.remove(); return; }
+                if (!sheet) {
+                    sheet = document.createElementNS("http://www.w3.org/1999/xhtml", "style");
+                    sheet.id = "storyteller-page-layout";
+                    document.head.appendChild(sheet);
+                }
+                if (sheet.textContent !== css) sheet.textContent = css;
+            })()
+        """.trimIndent()
+        // Apply before a preloaded chapter is turned into view, not after its
+        // first navigation. Fixed-layout pages use a different WebView ID.
+        for (page in nav.childFragmentManager.fragments) {
+            val web = page.view?.findViewById<WebView>(org.readium.r2.navigator.R.id.webView) ?: continue
+            if (web.visibility == VISIBLE) web.evaluateJavascript(script, null)
         }
     }
 
@@ -1357,10 +1387,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 nav.currentLocator.value.href.removeFragment().isEquivalent(locator.href.removeFragment())
         }
         val target = if (mode == "live") liveNarration()?.locator ?: return false else locator
-        resizeRestoreJob?.cancel()
-        resizeRestoreJob = null
+        cancelResizeRestore()
         detachedResizeAnchor = null
-        detachedResizePending = false
         if (props?.narrationEnabled == true) cancelNarrationMovement()
         beginProgrammaticMove()
         val arrived = navigateToReference(
@@ -1372,6 +1400,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             narrationDetached = false
             narrationDirection = null
             finishNarrationProtection()
+            refreshCue()
         }
         return arrived
     }
@@ -1766,6 +1795,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (oldw == 0 || oldh == 0 || navigator == null) return
+        if (props?.narrationEnabled == true) refreshCue()
+        restoreAfterReflow()
+    }
+
+    private fun restoreAfterReflow() {
         viewportLayoutRevision += 1
         if (narrationDetached && props?.narrationEnabled == true) {
             // Do not interrupt an explicit jump, but let a new size supersede
@@ -1786,24 +1820,42 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             restoreDetachedViewport()
             return
         }
-        if (referenceNavigationJob?.isActive == true) return
+        if (referenceNavigationJob?.isActive == true && resizeRestoreJob?.isActive != true) return
         val current = props ?: return
-        val protectedViewport = current.narrationEnabled &&
-            (narrationDetached || narrationIsProtected() || current.narrationNavigationHeld)
-        val target = (if (current.isPlaying && !protectedViewport)
-            liveNarration()?.locator ?: current.locator else null)
-            ?: readingAnchor
-            ?: current.locator
-            ?: return
+        val nav = navigator ?: return
+        val page = nav.currentLocator.value
+        val target = readingAnchor?.takeIf { it.href.isEquivalent(page.href) } ?: current.locator
+            ?.takeIf { it.href.isEquivalent(page.href) } ?: page
         resizeRestoreJob?.cancel()
         if (current.narrationEnabled) cancelNarrationMovement()
         resizeRestoreJob = activity?.lifecycleScope?.launch {
             // Let the web view finish re-paginating; locator changes in the
             // meantime describe the half-laid-out page and are not emitted.
             delay(RESIZE_SETTLE_MS)
+            // A settings sheet can temporarily own focus while the page reflows.
+            if (!hasWindowFocus()) {
+                val focus = CompletableDeferred<Unit>()
+                reflowFocus = focus
+                try {
+                    focus.await()
+                } finally {
+                    if (reflowFocus === focus) reflowFocus = null
+                }
+            }
+            if (navigator !== nav || hasPendingReaderMovement() || touchInProgress) return@launch
             if (current.narrationEnabled && narrationIsProtected()) return@launch
-            if (hasPendingReaderMovement() || touchInProgress) return@launch
-            go(target)
+            if (props?.isPlaying != true || liveNarration()?.playing != true ||
+                !current.narrationEnabled || props?.narrationNavigationHeld == true
+            ) {
+                navigateToReference(target, restoreViewport = true)
+            }
+            if (!isActive || navigator !== nav) return@launch
+            resizeRestoreJob = null
+            if (current.narrationEnabled) {
+                refreshCue()
+                narrationNeedsUpdate = true
+            }
+            onLocatorChanged(nav.currentLocator.value)
         }
     }
 
@@ -1853,7 +1905,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             """
             (function() {
                 if (!globalThis.storyteller || !storyteller.scrollElementIntoView) return false;
-                if (!document.getSelection().isCollapsed) return false;
+                if (!(${matchesDocument(locator)}) || !document.getSelection().isCollapsed) return false;
                 const element = document.getElementById(${JSONObject.quote(id)});
                 return storyteller.scrollElementIntoView(element);
             })();
@@ -1979,7 +2031,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
         val result = nav.evaluateJavascript("""
             (function() {
-                return storyteller.getFragmentPageProportion(${JSONObject.quote(fragmentId)});
+                return globalThis.storyteller?.getFragmentPageProportion?.(${JSONObject.quote(fragmentId)});
             })();
         """.trimIndent()) ?: return null
 
@@ -2073,30 +2125,55 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         ) showXrayMention(nav, null)
     }
 
-    fun applyReadaloudDecoration(locator: Locator) {
-        val id = locator.locations.fragments.firstOrNull() ?: return
+    // Match Readium 3.1.2's WebViewServer base for packaged books. The pager can
+    // change documents before currentLocator changes; IDs repeat across chapters.
+    private fun matchesDocument(locator: Locator): String {
+        val url = publicationBase?.resolve(locator.href.removeFragment()) ?: return "false"
+        return "location.href.split('#')[0] === new URL(${JSONObject.quote(url.toString())}).href"
+    }
 
-        val style =
-            if (props!!.readaloudDecoratorStyle == "underline") {
-                Decoration.Style.Underline(props!!.foreground)
-            } else {
-                Decoration.Style.Highlight(props!!.readaloudColor, isActive = true)
+    private fun refreshCue() {
+        cueJob?.cancel()
+        val nav = navigator ?: return
+        val state = props ?: return
+        if (state.cueScript.isEmpty()) return
+        val snapshot = liveNarration()
+        val playing = state.isPlaying && snapshot?.playing == true
+        val cue = if (playing) snapshot else player?.pausedCue?.takeIf {
+            it.bookUuid == state.bookUuid && it.queueId == snapshot?.queueId
+        } ?: snapshot
+        val locator = cue?.locator?.takeIf {
+            state.narrationEnabled && !state.narrationNavigationHeld &&
+                (playing || state.readingStyle.keepPaused)
+        }
+        val fragment = locator?.locations?.fragments?.firstOrNull()
+        fun rgb(color: Int) = "#%06x".format(color and 0xffffff)
+        val config = JSONObject()
+            .put("style", state.readaloudDecoratorStyle)
+            .put("color", rgb(state.readaloudColor))
+            .put("intensity", state.readingStyle.intensity)
+            .put("focus", if (narrationDetached) 0.0 else state.readingStyle.focus)
+            .put("foreground", rgb(state.foreground))
+            .put("background", rgb(state.background))
+        val id = if (locator != null && fragment != null) {
+            "${matchesDocument(locator)} ? ${JSONObject.quote(fragment)} : null"
+        } else "null"
+        val top = state.readingStyle.sheetTop
+        if (top != null && height > 0 && !narrationDetached && fragment != null) {
+            val origin = IntArray(2)
+            getLocationInWindow(origin)
+            val available = (top - 8) * resources.displayMetrics.density - origin[1]
+            config.put("visibleHeight", (available / height).coerceIn(0.0, 1.0))
+        } else {
+            nav.view?.translationY = 0f
+        }
+        cueJob = activity?.lifecycleScope?.launch {
+            val lift = nav.evaluateJavascript("(${state.cueScript})($id, $playing, $config)")
+            if (top != null && isActive && navigator === nav) {
+                nav.view?.translationY = -(lift?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f) * height
             }
-        val decoration = Decoration(id, locator, style)
-
-        val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
-        activity?.lifecycleScope?.launch {
-            navigator?.applyDecorations(listOf(decoration), "overlay")
         }
     }
-
-    fun clearReadaloudDecoration() {
-        val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
-        activity?.lifecycleScope?.launch {
-            navigator?.applyDecorations(listOf(), "overlay")
-        }
-    }
-
 
     private val sentenceTapScript = """
         ((onDoubleTap) => {
@@ -2201,18 +2278,16 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         })
     """.trimIndent()
 
-    fun setupUserScript(resource: Link): EpubView {
-        val activity: FragmentActivity? = appContext.currentActivity as FragmentActivity?
-        activity?.lifecycleScope?.launch {
-            val current = props ?: return@launch
-            val locator = navigator?.currentLocator?.value
-                ?: Locator(resource.url().removeFragment(), MediaType.XHTML)
-            val fragments = BookService.getFragments(current.bookUuid, locator)
-
-            val jsFragmentsArray = JSONArray(fragments.map { it.fragmentId })
-
-            navigator?.evaluateJavascript(
-                """
+    // Readium creates bridges for preloaded chapters, but evaluates JavaScript
+    // only in the current chapter. Install its helpers when it becomes current.
+    private suspend fun setupUserScript(locator: Locator) {
+        val current = props ?: return
+        val fragments = BookService.getFragments(current.bookUuid, locator)
+        val jsFragmentsArray = JSONArray(fragments.map { it.fragmentId })
+        navigator?.evaluateJavascript(
+            """
+            (() => {
+                if (!(${matchesDocument(locator)})) return;
                 globalThis.storyteller ??= {};
                 $sentenceTapScript((fragment, resource, token) =>
                     storytellerAPI.handleDoubleTap(fragment, resource, token));
@@ -2441,17 +2516,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                         proportionOnCurrentPage: (earlierWidth + visibleWidth) / totalWidth,
                     };
                 };
-
-                document.body.firstElementChild.style.paddingLeft = "var(--st-padding-left)";
-                document.body.firstElementChild.style.paddingRight = "var(--st-padding-right)";
-                """.trimIndent()
-            )
-
-            setCssVar("--st-padding-left", "${props?.marginLeft ?: 0}px")
-            setCssVar("--st-padding-right", "${props?.marginRight ?: 0}px")
-        }
-
-        return this
+            })();
+            """.trimIndent()
+        )
     }
 
     @JavascriptInterface
@@ -2505,6 +2572,11 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     private suspend fun onLocatorChanged(locator: Locator) {
+        if (locator.href != fragmentResource || changingResource) {
+            changingResource = false
+            fragmentResource = locator.href
+            setupUserScript(locator)
+        }
         // Mid-resize pages are not the reader's place; the restore that
         // follows emits the real one.
         if (resizeRestoreJob?.isActive == true || detachedResizePending) return
@@ -2520,26 +2592,6 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
             readerMoved(locator)
         }
 
-        if (locator.href != fragmentResource || changingResource) {
-            changingResource = false
-            fragmentResource = locator.href
-
-            val fragments = BookService.getFragments(props!!.bookUuid, locator)
-
-            val jsFragmentsArray = JSONArray(fragments.map { it.fragmentId })
-
-            navigator?.evaluateJavascript(
-                """
-                if (globalThis.storyteller) {
-                    storyteller.fragmentIds = $jsFragmentsArray;
-                    storyteller.fragmentIds.forEach(id => {
-                        const element = document.getElementById(id);
-                        if (element) storyteller.observer.observe(element);
-                    });
-                }
-            """.trimIndent()
-            )
-        }
         emitCurrentLocator()
         updateBookmarkPage()
         clearXrayMentionIfOffPage(locator)
@@ -2567,6 +2619,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     override fun onPageLoaded() {
         injectCustomFonts()
+        applyPageLayout()
+        if (props?.narrationEnabled == true) refreshCue()
 
         if (!firstPageLoaded.isCompleted) {
             firstPageLoaded.complete(Unit)
@@ -2574,6 +2628,9 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     }
 
     override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
+        if (props?.narrationEnabled == true &&
+            (props?.scrollMode == false || displayedLocator?.href != locator.href)
+        ) refreshCue()
         displayedLocator = locator
         displayedLocatorRevision += 1
     }

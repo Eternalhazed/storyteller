@@ -108,6 +108,7 @@ public actor AudiobookPlayerActor {
     private var isPlayingChangedCallbacks: [IsPlayingChangedCallback] = [IsPlayingChangedCallback]()
     private var sleepTimerExpiredCallbacks: [SleepTimerExpiredCallback] = [SleepTimerExpiredCallback]()
     private var scheduledClipEventObserver: Any?
+    private var lastNarratedClip: OverlayPar?
     private var sleepTimerDeadline: Double?
     private var sleepTimerTask: Task<Void, Never>?
 
@@ -296,6 +297,16 @@ public actor AudiobookPlayerActor {
         return searchForClip(clips: clips, position: getPosition())
     }
 
+    func narrationClip(for bookId: String, playing: Bool) -> OverlayPar? {
+        guard getCurrentTrack()?.bookUuid == bookId else { return nil }
+        // Paused page turns silently seek the player to the new viewport. They
+        // aren't narration events and must not move the last spoken sentence.
+        guard playing else { return lastNarratedClip }
+        let clip = getCurrentClip()
+        if let clip { lastNarratedClip = clip }
+        return clip
+    }
+
     func getCurrentClipAndLocator() async -> (OverlayPar, Locator)? {
         guard let clip = getCurrentClip() else {
             return nil
@@ -325,6 +336,8 @@ public actor AudiobookPlayerActor {
             return
         }
 
+        guard self.bookUuid == bookUuid, getCurrentTrack()?.relativeUri == relativeUri else { return }
+        lastNarratedClip = clip
         clipChangedCallbacks.forEach {
             $0(clip, locator)
         }
@@ -351,6 +364,7 @@ public actor AudiobookPlayerActor {
     }
 
     func pause() {
+        if getIsPlaying(), let clip = getCurrentClip() { lastNarratedClip = clip }
         player.pause()
     }
 
@@ -475,6 +489,8 @@ public actor AudiobookPlayerActor {
     }
 
     func unload() {
+        cancelScheduledClipEvent()
+        lastNarratedClip = nil
         if let interruptionObserver = self.interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
         }
@@ -521,6 +537,7 @@ public actor AudiobookPlayerActor {
 
         observers.removeAll()
         cancelScheduledClipEvent()
+        if isPlaying { lastNarratedClip = nil }
 
         if let playToEndObserver = self.playToEndObserver {
             NotificationCenter.default.removeObserver(playToEndObserver)
@@ -731,12 +748,13 @@ public actor AudiobookPlayerActor {
         sleepTimerExpiredCallbacks.append(callback)
     }
 
-    func scheduleClipEvent(fragmentId: String, fragmentProgress: Double, handler: @escaping @Sendable () -> Void) {
-        cancelScheduledClipEvent()
+    func isPlayingClip(for bookId: String, clip: OverlayPar) -> Bool {
+        getIsPlaying() && getCurrentTrack()?.bookUuid == bookId && getCurrentClip() == clip
+    }
 
-        guard let track = getCurrentTrack(),
-              let clips = relativeUriToClips[track.relativeUri.string],
-              let clip = clips.first(where: { $0.fragmentId == fragmentId }) else { return }
+    func scheduleClipEvent(for bookId: String, clip: OverlayPar, fragmentProgress: Double, handler: @escaping @Sendable () -> Void) {
+        guard isPlayingClip(for: bookId, clip: clip) else { return }
+        cancelScheduledClipEvent()
 
         let position = clip.start + fragmentProgress * (clip.end - clip.start)
         let currentPosition = player.currentTime().seconds
@@ -786,11 +804,12 @@ private func hasHeadphones(in routeDescription: AVAudioSessionRouteDescription) 
 func searchForClip(clips: [OverlayPar], position: Double) -> OverlayPar? {
     var startIndex = clips.startIndex
     var endIndex = clips.endIndex
-    while (startIndex <= endIndex) {
+    guard position.isFinite else { return nil }
+    while startIndex < endIndex {
         let midIndex = Int((startIndex + endIndex) / 2)
         let midItem = clips[midIndex]
         if position < midItem.start {
-            endIndex = midIndex - 1
+            endIndex = midIndex
             continue
         }
         if position >= midItem.end {

@@ -177,18 +177,40 @@ automatically, or turn this off in **Settings → Finishing books**.
 ## Reading appearance
 
 Choose **Settings → Reading appearance** for your defaults. Inside a book, open
-**Aa** to adjust the page while you read. Tap the handle or drag it up for more
-space, or tap the page above the controls to close them.
+**Aa** to adjust the page while you read. The panel opens at one third of the
+screen each time. Drag the top handle up for more controls or down for more of
+the book. You can expand it to half the screen. Scroll inside the panel for more
+settings, including font previews and custom colors. Tap the handle or the page
+above it to close. On narrow screens, **Text** and **Audio** are the short names
+for Typography and Narration.
 
-- **Typography** compares the same sentence in each bundled and imported font.
-  Choose a family, then adjust font size and line height.
+While you follow narration, the page can shift temporarily to show a highlighted
+sentence behind the panel. This doesn’t turn the page or change your listening
+position.
+
+- **Typography** compares fonts and lets you adjust text size and line height.
+  Use the sliders for large changes and the minus and plus buttons for small
+  ones. **Traditional** indents paragraphs; **Modern** separates them with
+  space. Choose **Custom** to adjust both, or open **Advanced spacing** for
+  letters and words.
+- **Reading presets** under Typography offers **Read-along**, **Paperback** and
+  **Relaxed**. **Save as My preset** remembers one personal combination of
+  typography, layout and narration on this device. Presets leave your theme
+  alone.
 - **Theme** changes colors for all books.
-- **Layout** controls pages or scrolling, margins and alignment. Floating
-  toolbars apply to all books.
-- **Narration** highlights or underlines the words being read aloud.
+- **Layout** controls pages or scrolling, alignment, hyphenation and text width.
+  Unlink the side margins to adjust them separately. **Vertical margins** adds
+  room above or below the text. Wide screens in page mode also offer one or two
+  columns. Narrow windows and scrolling use one column. Automatic hyphenation
+  depends on the book language and device. Floating toolbars apply to all books.
+- **Narration** marks the spoken sentence with a soft tint or colored underline.
+  Choose a color, adjust highlight intensity, or choose **None**. **Gentle
+  focus** softens surrounding text during playback and also works on its own.
+  Turn off **Keep sentence highlighted when paused** to clear the mark on pause.
 
-Use **Set as defaults** to carry your book’s typography, layout and narration
-settings to other books without replacing their individual overrides.
+Use the reset arrows to follow defaults again. **Set as defaults** carries the
+book's typography, layout and narration to other books on this device without
+replacing their individual overrides. It doesn't change playback speed.
 
 ## Contents and maps
 

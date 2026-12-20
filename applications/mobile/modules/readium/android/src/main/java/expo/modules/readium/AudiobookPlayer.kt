@@ -166,6 +166,8 @@ interface Listener : Player.Listener {
 
 internal data class NarrationSnapshot(
     val bookUuid: String,
+    val queueId: String,
+    val playing: Boolean,
     val clip: OverlayPar,
     val locator: Locator,
 )
@@ -997,7 +999,6 @@ class AudiobookPlayer(
 ) : Player.Listener, MediaController.Listener {
     private var clipSource: PlaybackClipSource? = null
     private var controllerGeneration = 0L
-    private val bookUuid: String? get() = clipSource?.bookUuid
     @Volatile
     var controller: MediaController? = null
     var relativeUriToIndex: Map<String, Int> = mapOf()
@@ -1005,6 +1006,11 @@ class AudiobookPlayer(
     var audioProgressCollector: Job? = null
     @Volatile
     internal var narrationSnapshot: NarrationSnapshot? = null
+        private set
+    // Page turns silently seek the player while paused. Keep the spoken cue,
+    // not the playback clock, at the last sentence heard.
+    @Volatile
+    internal var pausedCue: NarrationSnapshot? = null
         private set
 
     // Accessed only on the current controller's application looper.
@@ -1195,12 +1201,12 @@ class AudiobookPlayer(
     ): Locator? {
         if (controller !== ctrl || getClipSource(ctrl) !== source) return null
         val href = Url.fromEpubHref(clip.textResource) ?: return null
-        val snapshot = narrationSnapshot
+        val position = narrationSnapshot?.locator
         val locator = BookService.buildFragmentLocator(source.bookUuid, href, clip.fragmentId)
         // Building a locator reads the publication asynchronously. Even a
         // reload of the same book can retire the source while it is suspended.
         return locator.takeIf {
-            controller === ctrl && getClipSource(ctrl) === source && narrationSnapshot === snapshot
+            controller === ctrl && getClipSource(ctrl) === source && narrationSnapshot?.locator === position
         }
     }
 
@@ -1215,10 +1221,9 @@ class AudiobookPlayer(
     // Only called by controller-looper callbacks. The UI reads the immutable
     // snapshot, never the controller or its timeline.
     private fun refreshNarrationSnapshot(ctrl: MediaController) {
-        val item = ctrl.currentMediaItem
-        val bookUuid = item?.mediaMetadata?.extras?.getString("bookUuid") ?: this.bookUuid
-        val clips = item?.let { relativeUriToClips[it.mediaId] }
-        if (bookUuid == null || bookUuid != this.bookUuid || clips.isNullOrEmpty()) {
+        val source = getClipSource(ctrl)
+        val clips = ctrl.currentMediaItem?.let { relativeUriToClips[it.mediaId] }
+        if (source == null || clips.isNullOrEmpty()) {
             publishNarrationSnapshot(null)
             return
         }
@@ -1229,22 +1234,36 @@ class AudiobookPlayer(
             val index = clips.binarySearchBy(position) { it.start }
             clips[if (index >= 0) index else (-index - 2).coerceAtLeast(0)]
         }
-        publishNarrationSnapshot(bookUuid, clip)
+        publishNarrationSnapshot(source, clip, ctrl.isPlaying)
     }
 
-    private fun publishNarrationSnapshot(bookUuid: String, clip: OverlayPar) {
+    private fun publishNarrationSnapshot(source: PlaybackClipSource, clip: OverlayPar, playing: Boolean) {
         val previous = narrationSnapshot
-        if (previous?.bookUuid == bookUuid && previous.clip == clip) return
-        val href = Url.fromEpubHref(clip.textResource) ?: return
+        if (previous?.bookUuid == source.bookUuid && previous.queueId == source.queueId &&
+            previous.clip == clip
+        ) {
+            // Pausing invalidates follow work, but not an in-flight lookup of this position.
+            if (previous.playing != playing) publishNarrationSnapshot(previous.copy(playing = playing))
+            return
+        }
+        val href = Url.fromEpubHref(clip.textResource) ?: return publishNarrationSnapshot(null)
         publishNarrationSnapshot(NarrationSnapshot(
-            bookUuid,
+            source.bookUuid,
+            source.queueId,
+            playing,
             clip,
             Locator(href, MediaType.XHTML, locations = Locator.Locations(fragments = listOf(clip.fragmentId))),
         ))
     }
 
     private fun publishNarrationSnapshot(snapshot: NarrationSnapshot?) {
-        if (snapshot == narrationSnapshot) return
+        val previous = narrationSnapshot
+        if (snapshot == previous) return
+        if (snapshot == null || snapshot.playing || previous?.queueId != snapshot.queueId) {
+            pausedCue = null
+        } else if (previous.playing) {
+            pausedCue = snapshot
+        }
         narrationSnapshot = snapshot
         listener.onNarrationChanged()
     }
@@ -1274,10 +1293,15 @@ class AudiobookPlayer(
 
     private fun emitClipChange(relativeUri: String, positionSeconds: Double) {
         val ctrl = controller ?: return
+        if (pausedCue != null) {
+            pausedCue = null
+            listener.onNarrationChanged()
+        }
         val source = getClipSource(ctrl) ?: return
+        if (ctrl.currentMediaItem?.mediaId != relativeUri) return
         val trackClips = relativeUriToClips[relativeUri] ?: return
         val clip = searchForClip(trackClips, positionSeconds) ?: return
-        publishNarrationSnapshot(source.bookUuid, clip)
+        publishNarrationSnapshot(source, clip, ctrl.isPlaying)
         serviceScope.launch {
             val locator = resolveClip(ctrl, source, clip) ?: return@launch
             listener.onClipChanged(clip, locator, source)
@@ -1538,7 +1562,7 @@ class AudiobookPlayer(
                 if (positionMs >= (clip.start * 1000).roundToLong() - SCHEDULED_CLIP_EVENT_IMMEDIATE_THRESHOLD_MS &&
                     positionMs < (clip.end * 1000).roundToLong()
                 ) {
-                    publishNarrationSnapshot(source.bookUuid, clip)
+                    publishNarrationSnapshot(source, clip, controller.isPlaying)
                 } else {
                     refreshNarrationSnapshot(controller)
                     return result

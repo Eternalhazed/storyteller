@@ -1,41 +1,70 @@
 import { router, useLocalSearchParams } from "expo-router"
-import { useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 import {
-  PanResponder,
+  DeviceEventEmitter,
   Pressable,
   useWindowDimensions,
   View,
 } from "react-native"
+import { Gesture, GestureDetector } from "react-native-gesture-handler"
+import Animated, {
+  clamp,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { scheduleOnRN } from "react-native-worklets"
 
 import { ReadingSettings } from "@/components/ReadingSettings"
+import { appearanceSheetBounds } from "@/components/readingAppearance"
 import { type UUID } from "@/uuid"
 
 export default function ReadingSettingsScreen() {
   const { uuid } = useLocalSearchParams<{ uuid: UUID }>()
   const { height } = useWindowDimensions()
-  const { top, bottom } = useSafeAreaInsets()
-  const [expanded, setExpanded] = useState(false)
-  const available = height - top - bottom
-  const compact = Math.min(available, Math.max(230, Math.round(available / 3)))
-  const full = Math.min(
-    available,
-    Math.max(compact + 80, Math.round(available * 0.8)),
-  )
-  const drag = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponderCapture: (_, { dy }) => Math.abs(dy) > 8,
-        onPanResponderRelease: (_, { dy }) => {
-          if (dy < -20) setExpanded(true)
-          if (dy > 20) {
-            if (expanded) setExpanded(false)
-            else router.back()
-          }
-        },
-      }),
-    [expanded],
-  )
+  const { bottom } = useSafeAreaInsets()
+  const { min, max, initial } = appearanceSheetBounds(height, bottom)
+  const [fraction, setFraction] = useState<number>()
+  const size =
+    fraction === undefined
+      ? initial
+      : clamp(Math.round(fraction * height), min, max)
+  const panel = useSharedValue(size)
+  const start = useSharedValue(size)
+  const style = useAnimatedStyle(() => ({ height: panel.value }))
+  useLayoutEffect(() => {
+    panel.set(size)
+  }, [panel, size])
+
+  // Only notify the reader when the grip settles, never on each drag frame.
+  const event = `storyteller:appearance:${uuid}`
+  useEffect(() => {
+    DeviceEventEmitter.emit(event, height - size)
+  }, [event, height, size])
+  useEffect(() => () => DeviceEventEmitter.emit(event, undefined), [event])
+
+  function resize(next: number) {
+    setFraction(clamp(next, min, max) / height)
+  }
+  const drag = Gesture.Pan()
+    .activeOffsetY([-5, 5])
+    .onBegin(({ absoluteY }) => {
+      start.set(panel.get() + absoluteY)
+    })
+    .onUpdate(({ absoluteY }) => {
+      panel.set(clamp(start.get() - absoluteY, min, max))
+    })
+    .onEnd(({ absoluteY }, success) => {
+      const next = success
+        ? clamp(Math.round(start.get() - absoluteY), min, max)
+        : size
+      panel.set(next)
+      if (success) scheduleOnRN(resize, next)
+    })
+  const close = () => router.back()
+  const tap = Gesture.Tap().onEnd((_, success) => {
+    if (success) scheduleOnRN(close)
+  })
 
   return (
     <View className="flex-1 justify-end" accessibilityViewIsModal>
@@ -43,32 +72,41 @@ export default function ReadingSettingsScreen() {
         accessibilityRole="button"
         accessibilityLabel="Close reading appearance"
         className="flex-1"
-        onPress={() => router.back()}
+        onPress={close}
       />
-      <View
-        className="bg-background border-border px-safe-or-4 sm:px-safe-or-6 rounded-t-xl border-t"
-        style={{
-          height: (expanded ? full : compact) + bottom,
-          paddingBottom: bottom,
-        }}
+      <Animated.View
+        className="bg-background border-border px-safe-or-3 sm:px-safe-or-6 rounded-t-2xl border-t"
+        style={[style, { paddingBottom: bottom }]}
       >
-        <View {...drag.panHandlers}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              expanded
-                ? "Collapse reading appearance"
-                : "Expand reading appearance"
-            }
-            accessibilityState={{ expanded }}
-            onPress={() => setExpanded(!expanded)}
-            className="h-10 items-center justify-center"
+        <GestureDetector gesture={Gesture.Exclusive(drag, tap)}>
+          <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel="Reading panel height"
+            accessibilityHint="Drag up or down to resize. Tap to close."
+            accessibilityValue={{
+              min,
+              now: size,
+              max,
+              text: `${Math.round((size / height) * 100)}%`,
+            }}
+            accessibilityActions={[
+              { name: "increment" },
+              { name: "decrement" },
+              { name: "activate", label: "Close" },
+            ]}
+            onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+              if (actionName === "activate") close()
+              if (actionName === "increment") resize(size + 48)
+              if (actionName === "decrement") resize(size - 48)
+            }}
+            className="h-7 items-center justify-center"
           >
-            <View className="bg-muted-foreground/60 h-1 w-12 rounded-full" />
-          </Pressable>
-        </View>
+            <View className="bg-foreground/40 h-1 w-14 rounded-full" />
+          </View>
+        </GestureDetector>
         <ReadingSettings bookUuid={uuid} />
-      </View>
+      </Animated.View>
     </View>
   )
 }

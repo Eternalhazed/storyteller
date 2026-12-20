@@ -1,5 +1,4 @@
 import { createApi } from "@reduxjs/toolkit/query/react"
-import deepmerge from "deepmerge"
 import * as SecureStore from "expo-secure-store"
 import { current } from "immer"
 
@@ -48,9 +47,10 @@ import {
 } from "@/database/highlights"
 import { updateBookPosition } from "@/database/positions"
 import {
+  type AppearanceEdit,
   getPreferences,
+  saveAppearance,
   updatePreference,
-  updatePreferences,
 } from "@/database/preferences"
 import {
   type BookPreferences,
@@ -611,15 +611,15 @@ export const localApi = createApi({
         }
       },
     }),
-    setBookPreferencesAsDefaults: build.mutation<null, { bookUuid: UUID }>({
-      async queryFn({ bookUuid }) {
-        const bookPreferences = await getBookPreferences(bookUuid)
-        const globalPreferences = await getPreferences()
-        const updated = deepmerge(globalPreferences, bookPreferences)
-        await updatePreferences(updated)
-        return { data: null }
+    saveAppearance: build.mutation<null, AppearanceEdit>({
+      async queryFn(edit) {
+        try {
+          await saveAppearance(edit)
+          return { data: null }
+        } catch (error) {
+          return { error: describeError(error) }
+        }
       },
-      invalidatesTags: ["Preferences"],
     }),
     createHighlight: build.mutation<
       null,
@@ -883,7 +883,7 @@ export const {
   useListStatusesQuery,
   useListServersQuery,
   useListShelvesQuery,
-  useSetBookPreferencesAsDefaultsMutation,
+  useSaveAppearanceMutation,
   useUpdateBookPreferenceMutation,
   useUpdateGlobalPreferenceMutation,
   useUpdateHighlightMutation,

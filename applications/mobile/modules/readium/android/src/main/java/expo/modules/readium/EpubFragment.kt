@@ -117,9 +117,7 @@ class EpubFragment(
 
                 selectionActionModeCallback = SelectionActionModeCallback(listener)
 
-                registerJavascriptInterface("storytellerAPI") {
-                    listener.setupUserScript(it)
-                }
+                registerJavascriptInterface("storytellerAPI") { listener }
             },
             initialPreferences = listener.layoutPreferences(),
         )

@@ -7,7 +7,8 @@ import { activeAccountsKey } from "@/store/readingPersonalization"
 
 const PREFIX = "storyteller.account-preferences."
 const listeners = new Set<() => void>()
-let values: ReadonlyMap<string, { value: unknown }> = new Map()
+let values: ReadonlyMap<string, { value: unknown; failed?: boolean }> =
+  new Map()
 const pending = new Map<string, Promise<unknown>>()
 
 export function subscribeAccountPreferences(listener: () => void) {
@@ -21,10 +22,10 @@ export function getAccountPreferencesSnapshot() {
   return values
 }
 
-function publish(key: string, value: unknown) {
+function publish(key: string, value: unknown, failed = false) {
   // Publish the data itself, so a suspended tab always reads a consistent
   // snapshot rather than projecting a mutable store from a version number.
-  values = new Map(values).set(key, { value })
+  values = new Map(values).set(key, { value, failed })
   for (const listener of listeners) listener()
 }
 
@@ -39,19 +40,19 @@ function queue<T>(key: string, run: () => Promise<T>) {
 }
 
 async function load(key: string) {
-  if (values.has(key)) return
+  if (values.has(key) && !values.get(key)?.failed) return
   try {
     const raw = await AsyncStorage.getItem(PREFIX + key)
     publish(key, raw === null ? undefined : (JSON.parse(raw) as unknown))
   } catch {
     // Leave the scoped setting usable even when a stored value is unreadable.
     logger.error("Could not load an account preference")
-    publish(key, undefined)
+    publish(key, undefined, true)
   }
 }
 
 export function loadAccountPreference(key: string) {
-  if (values.has(key) || pending.has(key)) return
+  if (pending.has(key) || (values.has(key) && !values.get(key)?.failed)) return
   void queue(key, () => load(key))
 }
 
@@ -104,6 +105,7 @@ export function useAccountPreference<T>(name: string, fallback: T) {
   return {
     value: snapshot?.value === undefined ? fallback : (snapshot.value as T),
     ready: snapshot !== undefined,
+    loadFailed: !!snapshot?.failed,
     setValue,
   }
 }

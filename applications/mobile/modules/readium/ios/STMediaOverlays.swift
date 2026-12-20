@@ -16,7 +16,7 @@ public struct TextFragment {
     public var locator: Locator?
 }
 
-public struct OverlayPar: Sendable {
+public struct OverlayPar: Sendable, Equatable {
     public let relativeUrl: URL
     public let fragmentId: String
     public let textResource: String

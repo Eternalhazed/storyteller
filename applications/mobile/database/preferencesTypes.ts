@@ -68,7 +68,8 @@ export const defaultPreferences: Preferences = {
     scroll: false,
   },
   floatingToolbar: false,
-  readaloudColor: "yellow",
+  readaloudColor: "#167f79",
+  readaloudOptions: { intensity: 0.2, focus: 0, keepPaused: true },
   readaloudDecoratorStyle: "highlight",
   highlightColor: "yellow",
   customFonts: [],
@@ -114,6 +115,11 @@ export type ColorTheme = {
 type TypographyPreferences = {
   scale: number
   lineHeight: number
+  paragraphSpacing?: number
+  paragraphIndent?: number | null
+  letterSpacing?: number
+  wordSpacing?: number
+  hyphens?: "auto" | "on" | "off"
   alignment: "left" | "justify"
   fontFamily: string
 }
@@ -125,6 +131,9 @@ type LayoutPreferences = {
   }
   marginLeft?: number
   marginRight?: number
+  marginTop?: number
+  marginBottom?: number
+  linked?: boolean
   columns: 1 | 2 | "auto"
   animation: boolean
   scroll?: boolean
@@ -141,7 +150,13 @@ type AutomaticRewindPreferences = {
   afterBreak: number
 }
 
-export type ReadaloudDecoratorStyle = "highlight" | "underline"
+export type ReadaloudDecoratorStyle = "highlight" | "underline" | "none"
+
+type ReadaloudOptions = {
+  intensity: number
+  focus: number
+  keepPaused: boolean
+}
 
 export interface BookPreferences {
   typography?: Partial<TypographyPreferences>
@@ -149,6 +164,7 @@ export interface BookPreferences {
   audio?: Partial<AudioPreferences>
   readaloudColor?: string
   readaloudDecoratorStyle?: ReadaloudDecoratorStyle
+  readaloudOptions?: Partial<ReadaloudOptions>
   detailView?: {
     mode: "audio" | "text" | "pages-left"
     scope: "chapter" | "book"
@@ -201,6 +217,7 @@ export interface Preferences {
   layout: LayoutPreferences
   readaloudColor: string
   readaloudDecoratorStyle: ReadaloudDecoratorStyle
+  readaloudOptions: ReadaloudOptions
   highlightColor: HighlightTint
   customFonts: CustomFont[]
   hideStatusbar: HideStatusbarPreferences

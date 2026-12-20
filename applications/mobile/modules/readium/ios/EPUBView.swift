@@ -20,6 +20,21 @@ struct CustomFont: Equatable {
     var type: String
 }
 
+struct ReadingStyle: Decodable {
+    enum Hyphens: String, Decodable { case auto, on, off }
+
+    var paragraphSpacing = 0.5
+    var paragraphIndent: Double?
+    var wordSpacing = 0.0
+    var letterSpacing = 0.0
+    var hyphens = Hyphens.auto
+    var columns = ColumnCount.auto
+    var intensity = 1.0
+    var focus = 0.0
+    var keepPaused = false
+    var sheetTop: CGFloat?
+}
+
 struct Props {
     var bookId: String?
     var locator: Locator?
@@ -33,7 +48,10 @@ struct Props {
     var background: Color?
     var fontFamily: FontFamily?
     var lineHeight: Double?
-    var paragraphSpacing: Double?
+    var readingStyle: ReadingStyle?
+    var cueScript: String?
+    var narrationEnabled: Bool?
+    var narrationNavigationHeld: Bool?
     var fontSize: Double?
     var textAlign: TextAlignment?
     var marginLeft: Int?
@@ -54,12 +72,34 @@ struct FinalizedProps {
     var background: Color
     var fontFamily: FontFamily
     var lineHeight: Double
-    var paragraphSpacing: Double
+    var readingStyle: ReadingStyle
+    var cueScript: String
+    var narrationEnabled: Bool
+    var narrationNavigationHeld: Bool
     var fontSize: Double
     var textAlign: TextAlignment
     var marginLeft: Int
     var marginRight: Int
     var scrollMode: Bool
+
+    var preferences: EPUBPreferences {
+        EPUBPreferences(
+            backgroundColor: background,
+            columnCount: scrollMode ? .auto : readingStyle.columns,
+            fontFamily: fontFamily,
+            fontSize: fontSize,
+            hyphens: readingStyle.hyphens == .auto ? nil : readingStyle.hyphens == .on,
+            // Readium Swift 3.6 divides this preference by two in ReadiumCSS.
+            letterSpacing: readingStyle.letterSpacing * 2,
+            lineHeight: lineHeight,
+            paragraphIndent: readingStyle.paragraphIndent,
+            paragraphSpacing: readingStyle.paragraphSpacing,
+            scroll: scrollMode,
+            textAlign: textAlign,
+            textColor: foreground,
+            wordSpacing: readingStyle.wordSpacing
+        )
+    }
 }
 
 private struct EPUBLayoutChange {
@@ -67,14 +107,9 @@ private struct EPUBLayoutChange {
     let layoutModeChanged: Bool
     let enteredPageLayout: Bool
     let locatorChangedFromExternalUpdate: Bool
-    let playbackStarted: Bool
 }
 
 private protocol EPUBLayoutBehavior {
-    var supportsPagedClipScheduling: Bool { get }
-
-    func preferences(for view: EPUBView) -> EPUBPreferences
-    func submitModePreferences(on view: EPUBView, change: EPUBLayoutChange)
     func shouldNavigateToLocator(on view: EPUBView, change: EPUBLayoutChange) -> Bool
     func navigate(to locator: Locator, on view: EPUBView)
     func handleExternalLocatorChange(
@@ -82,18 +117,11 @@ private protocol EPUBLayoutBehavior {
         change: EPUBLayoutChange,
         didNavigateToLocator: Bool
     )
-    func handlePlayingFragmentChanged(
-        on view: EPUBView,
-        change: EPUBLayoutChange,
-        newFragment: String?,
-        oldFragment: String?
-    )
     func keepPlayingLocatorVisible(
         on view: EPUBView,
         change: EPUBLayoutChange,
         didNavigateToLocator: Bool
     )
-    func submitReadingPreferences(on view: EPUBView, change: EPUBLayoutChange)
     func isProgressionVisible(
         on view: EPUBView,
         currentLocator: Locator,
@@ -105,18 +133,6 @@ private protocol EPUBLayoutBehavior {
 }
 
 private struct PagedEPUBLayoutBehavior: EPUBLayoutBehavior {
-    let supportsPagedClipScheduling = true
-
-    func preferences(for view: EPUBView) -> EPUBPreferences {
-        view.preferences(for: view.props!)
-    }
-
-    func submitModePreferences(on view: EPUBView, change: EPUBLayoutChange) {
-        if change.enteredPageLayout {
-            view.navigator!.submitPreferences(view.preferences(for: change.finalProps, scroll: false))
-        }
-    }
-
     func shouldNavigateToLocator(on view: EPUBView, change: EPUBLayoutChange) -> Bool {
         guard let locator = change.finalProps.locator else {
             return false
@@ -135,28 +151,11 @@ private struct PagedEPUBLayoutBehavior: EPUBLayoutBehavior {
         didNavigateToLocator: Bool
     ) {}
 
-    func handlePlayingFragmentChanged(
-        on view: EPUBView,
-        change: EPUBLayoutChange,
-        newFragment: String?,
-        oldFragment: String?
-    ) {
-        guard let fragmentId = newFragment, fragmentId != oldFragment || change.enteredPageLayout || change.playbackStarted else {
-            return
-        }
-
-        view.schedulePagedClipChanged(fragmentId: fragmentId)
-    }
-
     func keepPlayingLocatorVisible(
         on view: EPUBView,
         change: EPUBLayoutChange,
         didNavigateToLocator: Bool
     ) {}
-
-    func submitReadingPreferences(on view: EPUBView, change: EPUBLayoutChange) {
-        view.navigator!.submitPreferences(view.preferences(for: change.finalProps))
-    }
 
     func isProgressionVisible(
         on view: EPUBView,
@@ -180,16 +179,6 @@ private struct PagedEPUBLayoutBehavior: EPUBLayoutBehavior {
 }
 
 private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
-    let supportsPagedClipScheduling = false
-
-    func preferences(for view: EPUBView) -> EPUBPreferences {
-        view.preferences(for: view.props!, scroll: true)
-    }
-
-    func submitModePreferences(on view: EPUBView, change: EPUBLayoutChange) {
-        view.navigator!.submitPreferences(view.preferences(for: change.finalProps, scroll: true))
-    }
-
     func shouldNavigateToLocator(on view: EPUBView, change: EPUBLayoutChange) -> Bool {
         guard let locator = change.finalProps.locator else {
             return false
@@ -221,13 +210,6 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
         view.go(locator: locator, scrollAfterNavigation: true)
     }
 
-    func handlePlayingFragmentChanged(
-        on view: EPUBView,
-        change: EPUBLayoutChange,
-        newFragment: String?,
-        oldFragment: String?
-    ) {}
-
     func keepPlayingLocatorVisible(
         on view: EPUBView,
         change: EPUBLayoutChange,
@@ -240,11 +222,11 @@ private struct ScrollEPUBLayoutBehavior: EPUBLayoutBehavior {
         }
 
         Task {
+            guard view.props?.isPlaying == true, view.props?.narrationNavigationHeld == false,
+                  view.props?.locator == locator else { return }
             await view.scrollFragmentIntoView(locator: locator)
         }
     }
-
-    func submitReadingPreferences(on view: EPUBView, change: EPUBLayoutChange) {}
 
     func isProgressionVisible(
         on view: EPUBView,
@@ -398,6 +380,8 @@ class EPUBView: ExpoView {
 
 
     private var changingResource = false
+    private let documents = NSHashTable<WKWebView>.weakObjects()
+    private var cueRevision = 0
     private var lastEmittedLocator: Locator?
     private let pagedLayoutBehavior = PagedEPUBLayoutBehavior()
     private let scrollLayoutBehavior = ScrollEPUBLayoutBehavior()
@@ -482,35 +466,6 @@ class EPUBView: ExpoView {
         return pagedLayoutBehavior
     }
 
-    func layoutPreferences() -> EPUBPreferences {
-        layoutBehavior(for: props!).preferences(for: self)
-    }
-
-    fileprivate func preferences(for props: FinalizedProps, scroll: Bool? = nil) -> EPUBPreferences {
-        if let scroll {
-            return EPUBPreferences(
-                backgroundColor: props.background,
-                fontFamily: props.fontFamily,
-                fontSize: props.fontSize,
-                lineHeight: props.lineHeight,
-                paragraphSpacing: props.paragraphSpacing,
-                scroll: scroll,
-                textAlign: props.textAlign,
-                textColor: props.foreground
-            )
-        }
-
-        return EPUBPreferences(
-            backgroundColor: props.background,
-            fontFamily: props.fontFamily,
-            fontSize: props.fontSize,
-            lineHeight: props.lineHeight,
-            paragraphSpacing: props.paragraphSpacing,
-            textAlign: props.textAlign,
-            textColor: props.foreground
-        )
-    }
-
     public func finalizeProps() {
         let oldProps = props
 
@@ -527,7 +482,10 @@ class EPUBView: ExpoView {
             background: pendingProps.background ?? oldProps?.background ?? Color(hex: "#FFFFFF")!,
             fontFamily: pendingProps.fontFamily ?? oldProps?.fontFamily ?? FontFamily(rawValue: "Literata"),
             lineHeight: pendingProps.lineHeight ?? oldProps?.lineHeight ?? 1.4,
-            paragraphSpacing: pendingProps.paragraphSpacing ?? oldProps?.paragraphSpacing ?? 0.5,
+            readingStyle: pendingProps.readingStyle ?? oldProps?.readingStyle ?? ReadingStyle(),
+            cueScript: pendingProps.cueScript ?? oldProps?.cueScript ?? "",
+            narrationEnabled: pendingProps.narrationEnabled ?? false,
+            narrationNavigationHeld: pendingProps.narrationNavigationHeld ?? false,
             fontSize: pendingProps.fontSize ?? oldProps?.fontSize ?? 1.0,
             textAlign: pendingProps.textAlign ?? oldProps?.textAlign ?? TextAlignment.justify,
             marginLeft: pendingProps.marginLeft ?? oldProps?.marginLeft ?? 0,
@@ -547,66 +505,53 @@ class EPUBView: ExpoView {
             finalProps: finalProps,
             layoutModeChanged: scrollModeChanged,
             enteredPageLayout: enteredPageLayout,
-            locatorChangedFromExternalUpdate: locatorChangedFromExternalUpdate,
-            playbackStarted: playbackStarted
+            locatorChangedFromExternalUpdate: locatorChangedFromExternalUpdate
         )
         let layoutBehavior = layoutBehavior(for: finalProps)
 
-        if finalProps.bookId != oldProps?.bookId || finalProps.customFonts != oldProps?.customFonts {
+        let recreate = finalProps.bookId != oldProps?.bookId || finalProps.customFonts != oldProps?.customFonts
+        if recreate {
             destroyNavigator()
             initializeNavigator()
+        } else if oldProps?.preferences != finalProps.preferences {
+            navigator?.submitPreferences(finalProps.preferences)
         }
 
-        layoutBehavior.submitModePreferences(on: self, change: layoutChange)
-        let shouldNavigateToLocator = layoutBehavior.shouldNavigateToLocator(on: self, change: layoutChange)
-        if shouldNavigateToLocator, let locator = finalProps.locator {
-            layoutBehavior.navigate(to: locator, on: self)
-        } else {
-            layoutBehavior.handleExternalLocatorChange(
-                on: self,
-                change: layoutChange,
-                didNavigateToLocator: false
-            )
+        if !recreate && (finalProps.marginLeft != oldProps?.marginLeft || finalProps.marginRight != oldProps?.marginRight) {
+            for document in documents.allObjects {
+                applyMargins(to: document)
+            }
+        }
+        if !recreate && finalProps.cueScript != oldProps?.cueScript {
+            let expression = finalProps.cueScript.isEmpty ? "null" : finalProps.cueScript
+            for document in documents.allObjects {
+                document.evaluateJavaScript("storyteller.clearCue?.(); storyteller.cue = (\(expression));", completionHandler: nil)
+            }
+        }
+        let beganBrowsing = finalProps.narrationNavigationHeld && oldProps?.narrationNavigationHeld != true
+        if oldProps?.narrationEnabled == true && (!finalProps.narrationEnabled || beganBrowsing) {
+            clearNarration()
         }
 
-        if finalProps.marginLeft != oldProps?.marginLeft {
-            setCssVar("--st-padding-left", "\(finalProps.marginLeft)")
+        // A theme change, a pause or a viewport echo is not a navigation request.
+        if !recreate && !finalProps.narrationNavigationHeld && (locatorChangedFromExternalUpdate || playbackStarted) {
+            let navigate = layoutBehavior.shouldNavigateToLocator(on: self, change: layoutChange)
+            if navigate, let locator = finalProps.locator {
+                layoutBehavior.navigate(to: locator, on: self)
+            } else {
+                layoutBehavior.handleExternalLocatorChange(on: self, change: layoutChange, didNavigateToLocator: false)
+            }
+            layoutBehavior.keepPlayingLocatorVisible(on: self, change: layoutChange, didNavigateToLocator: navigate)
         }
 
-        if finalProps.marginRight != oldProps?.marginRight {
-            setCssVar("--st-padding-right", "\(finalProps.marginRight)")
-        }
-
-        if props!.isPlaying, let locator = finalProps.locator {
-            applyReadaloudDecoration(locator: locator)
-
-            let newFragment = locator.locations.fragments.first
-            let oldFragment = oldProps?.locator?.locations.fragments.first
-
-            layoutBehavior.handlePlayingFragmentChanged(
-                on: self,
-                change: layoutChange,
-                newFragment: newFragment,
-                oldFragment: oldFragment
-            )
-        } else {
-            clearReadaloudDecoration()
-        }
-
-        if props!.highlights != oldProps?.highlights {
+        refreshNarration()
+        if !recreate && finalProps.highlights != oldProps?.highlights {
             decorateHighlights()
         }
 
-        if props!.bookmarks != oldProps?.bookmarks, let locator = finalProps.locator {
+        if finalProps.bookmarks != oldProps?.bookmarks, let locator = finalProps.locator {
             findOnPage(locator: locator)
         }
-
-        layoutBehavior.keepPlayingLocatorVisible(
-            on: self,
-            change: layoutChange,
-            didNavigateToLocator: shouldNavigateToLocator
-        )
-        layoutBehavior.submitReadingPreferences(on: self, change: layoutChange)
     }
 
     // the fuck is this?
@@ -690,7 +635,7 @@ class EPUBView: ExpoView {
             publication: publication,
             initialLocation: props!.locator,
             config: .init(
-                preferences: layoutPreferences(),
+                preferences: props!.preferences,
                 defaults: EPUBDefaults(
                     publisherStyles: false
                 ),
@@ -706,6 +651,7 @@ class EPUBView: ExpoView {
         }
 
         navigator.delegate = self
+        clipsToBounds = true
         addSubview(navigator.view)
         self.navigator = navigator
 
@@ -730,23 +676,22 @@ class EPUBView: ExpoView {
         displayedLocator = nil
         initialLocatorEmissionInProgress = false
         self.navigator?.view.removeFromSuperview()
+        self.navigator = nil
+        documents.removeAllObjects()
+        cueRevision += 1
+        lastEmittedLocator = nil
 
         if EPUBView.current === self {
             EPUBView.current = nil
         }
     }
 
-    func setCssVar(_ name: String, _ value: String) {
-        guard let epubNav = navigator else {
-            return
-        }
-        Task {
-            await epubNav.evaluateJavaScript("""
-                (function() {
-                    document.body.style.setProperty('\(name)', '\(value)')
-                })();
-            """)
-        }
+    private func applyMargins(to document: WKWebView) {
+        guard let props else { return }
+        document.evaluateJavaScript(
+            "globalThis.storyteller?.setMargins?.(\(props.marginLeft), \(props.marginRight))",
+            completionHandler: nil
+        )
     }
 
     private func propLocatorVisibility(
@@ -754,13 +699,14 @@ class EPUBView: ExpoView {
         currentLocator: Locator,
         navigator epubNav: EPUBNavigatorViewController
     ) async -> Bool? {
+        guard propLocator?.href.isEquivalentTo(currentLocator.href) == true else { return false }
         if let fragment = propLocator?.locations.fragments.first {
             let result = await epubNav.evaluateJavaScript("""
                 (function() {
-                    if (!globalThis.storyteller || !storyteller.isFirstClientRectOnScreen) return null;
+                    if (!globalThis.storyteller?.isVisible) return null;
                     const element = document.getElementById(\(javascriptStringLiteral(fragment)));
                     if (!element || !element.getClientRects()[0]) return null;
-                    return storyteller.isFirstClientRectOnScreen(element);
+                    return storyteller.isVisible(element);
                 })();
             """)
 
@@ -799,7 +745,8 @@ class EPUBView: ExpoView {
             navigator: epubNav
         )
 
-        let found = await navigator!.firstVisibleElementLocator()
+        let found = await epubNav.firstVisibleElementLocator()
+        guard navigator === epubNav, currentLocator == epubNav.currentLocation else { return }
         let merged = found.map { f in
             currentLocator.copy(locations: {
                 $0.fragments = f.locations.fragments
@@ -1058,11 +1005,17 @@ class EPUBView: ExpoView {
     }
 
     func go(locator: Locator, scrollAfterNavigation: Bool = false) {
-        if locator.href != navigator?.currentLocation?.href {
+        guard let navigator else { return }
+        if locator.href != navigator.currentLocation?.href {
             changingResource = true
         }
         Task {
-            _ = await self.navigator!.go(to: locator, options: .animated)
+            guard self.navigator === navigator, props?.narrationNavigationHeld != true,
+                  isSameLocatorPosition(props?.locator, locator),
+                  await navigator.go(to: locator, options: .animated),
+                  self.navigator === navigator, props?.narrationNavigationHeld != true,
+                  isSameLocatorPosition(props?.locator, locator) else { return }
+            refreshNarration()
             if scrollAfterNavigation {
                 await self.scrollFragmentIntoView(locator: locator)
             }
@@ -1081,26 +1034,82 @@ class EPUBView: ExpoView {
         navigator?.apply(decorations: decorations, in: "highlights")
     }
 
-    func applyReadaloudDecoration(locator: Locator) {
-        guard let id = locator.locations.fragments.first else {
-            return
+    private func clearNarration() {
+        layer.sublayerTransform = CATransform3DIdentity
+        // Adjacent spreads are preloaded and may become visible during a swipe.
+        cueRevision += 1
+        for document in documents.allObjects {
+            document.evaluateJavaScript("""
+                if (globalThis.storyteller) {
+                    storyteller.cueRevision = \(cueRevision);
+                    storyteller.clearCue?.();
+                }
+                """, completionHandler: nil)
         }
-
-        let style: Decoration.Style = if props!.readaloudDecoratorStyle == "underline" {
-            .underline(tint: props!.foreground.uiColor)
-        } else {
-            .highlight(tint: props!.readaloudColor.uiColor, isActive: true)
-        }
-        let decoration = Decoration(
-            id: id,
-            locator: locator,
-            style: style)
-
-        navigator?.apply(decorations: [decoration], in: "overlay")
     }
 
-    func clearReadaloudDecoration() {
-        navigator?.apply(decorations: [], in: "overlay")
+    func refreshNarration() {
+        guard let props, let nav = navigator else { return }
+        if props.readingStyle.sheetTop == nil && !CATransform3DIsIdentity(layer.sublayerTransform) {
+            layer.sublayerTransform = CATransform3DIdentity
+        }
+        cueRevision += 1
+        let revision = cueRevision
+        guard props.narrationEnabled, !props.narrationNavigationHeld, !props.cueScript.isEmpty else { return }
+        let bookId = props.bookId
+        Task { @MainActor [weak self] in
+            let playing = props.isPlaying
+            let show = playing || props.readingStyle.keepPaused
+            let clip = show ? await AudiobookPlayerActor.shared.narrationClip(for: bookId, playing: playing) : nil
+            guard let self, self.cueRevision == revision, self.navigator === nav else { return }
+            let href = clip.flatMap { RelativeURL(epubHREF: $0.textResource)?.string }
+            var config: [String: Any] = [
+                "style": props.readaloudDecoratorStyle,
+                "color": String(format: "#%06x", props.readaloudColor.rawValue),
+                "intensity": props.readingStyle.intensity,
+                "focus": props.readingStyle.focus,
+                "foreground": String(format: "#%06x", props.foreground.rawValue),
+                "background": String(format: "#%06x", props.background.rawValue)
+            ]
+            if let top = props.readingStyle.sheetTop, bounds.height > 0 {
+                let available = top - 8 - convert(bounds, to: nil).minY
+                config["visibleHeight"] = max(0, min(1, available / bounds.height))
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: config),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            // Readium may still have the outgoing spread selected during a jump.
+            // Match against the link assigned to this document, not the requested locator.
+            let result = await nav.evaluateJavaScript("""
+                (() => {
+                    if (!globalThis.storyteller?.cue || storyteller.cueRevision > \(revision)) return;
+                    storyteller.cueRevision = \(revision);
+                    const here = storyteller.matchesResource(\(href.map(javascriptStringLiteral) ?? "null"));
+                    const id = here ? \(clip.map { javascriptStringLiteral($0.fragmentId) } ?? "null") : null;
+                    const { visible, lift } = storyteller.showCue(id, \(playing), \(json));
+                    const page = visible && \(playing && !props.scrollMode) ? storyteller.getFragmentPageProportion(id) : null;
+                    return { ...page, lift };
+                })();
+                """)
+            guard cueRevision == revision, case .success(let value) = result,
+                  let measurement = value as? [String: Any] else { return }
+            if props.readingStyle.sheetTop != nil {
+                let lift = (measurement["lift"] as? NSNumber)?.doubleValue ?? 0
+                layer.sublayerTransform = CATransform3DMakeTranslation(0, -CGFloat(min(1, max(0, lift))) * bounds.height, 0)
+            }
+            guard let clip, measurement["crossesPage"] as? Bool == true,
+                  let progress = measurement["proportionOnCurrentPage"] as? Double else { return }
+
+            await AudiobookPlayerActor.shared.scheduleClipEvent(for: bookId, clip: clip, fragmentProgress: progress) { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.cueRevision == revision,
+                          let measurement = await self.getFragmentPageProportion(fragmentId: clip.fragmentId, href: href),
+                          measurement["crossesPage"] as? Bool == true,
+                          await AudiobookPlayerActor.shared.isPlayingClip(for: bookId, clip: clip),
+                          self.cueRevision == revision else { return }
+                    await self.navigator?.goForward()
+                }
+            }
+        }
     }
 
     func scrollFragmentIntoView(locator: Locator) async {
@@ -1115,7 +1124,7 @@ class EPUBView: ExpoView {
 
         _ = await navigator?.evaluateJavaScript("""
             (function() {
-                if (!globalThis.storyteller || !storyteller.scrollElementIntoView) return false;
+                if (!globalThis.storyteller?.matchesResource(\(javascriptStringLiteral(locator.href.string)))) return false;
                 const element = document.getElementById(\(idJson));
                 return storyteller.scrollElementIntoView(element);
             })();
@@ -1213,9 +1222,7 @@ class EPUBView: ExpoView {
 
         let result = await navigator.evaluateJavaScript("""
             (function() {
-                const maxScreenX = window.orientation === 0 || window.orientation == 180
-                        ? screen.width
-                        : screen.height;
+                const maxScreenX = window.innerWidth;
 
                 function snapOffset(offset) {
                     const value = offset + 1;
@@ -1240,12 +1247,14 @@ class EPUBView: ExpoView {
         }
     }
 
-    func getFragmentPageProportion(fragmentId: String) async -> [String: Any]? {
+    func getFragmentPageProportion(fragmentId: String, href: String? = nil) async -> [String: Any]? {
         guard let navigator = navigator else { return nil }
 
         let result = await navigator.evaluateJavaScript("""
             (function() {
-                return storyteller.getFragmentPageProportion("\(fragmentId)");
+                const href = \(href.map(javascriptStringLiteral) ?? "null");
+                if (href && !storyteller.matchesResource(href)) return null;
+                return storyteller.getFragmentPageProportion(\(javascriptStringLiteral(fragmentId)));
             })();
         """)
 
@@ -1259,57 +1268,9 @@ class EPUBView: ExpoView {
         }
     }
 
-    func handleClipChanged(fragmentId: String) {
-        guard let props else { return }
-
-        layoutBehavior().handlePlayingFragmentChanged(
-            on: self,
-            change: EPUBLayoutChange(
-                finalProps: props,
-                layoutModeChanged: false,
-                enteredPageLayout: false,
-                locatorChangedFromExternalUpdate: false,
-                playbackStarted: false
-            ),
-            newFragment: fragmentId,
-            oldFragment: nil
-        )
-    }
-
-    fileprivate func schedulePagedClipChanged(fragmentId: String) {
-        Task {
-            guard let result = await getFragmentPageProportion(fragmentId: fragmentId) else { return }
-            guard let crossesPage = result["crossesPage"] as? Bool, crossesPage else { return }
-            guard let proportion = result["proportionOnCurrentPage"] as? Double else { return }
-
-            await AudiobookPlayerActor.shared.scheduleClipEvent(
-                fragmentId: fragmentId,
-                fragmentProgress: proportion
-            ) { [weak self] in
-                guard let self else { return }
-
-                Task {
-                    guard await self.layoutBehavior().supportsPagedClipScheduling else { return }
-
-                    let result = await self.getFragmentPageProportion(fragmentId: fragmentId)
-                    // check necessary to avoid going forward again if user manually moved the page
-                    let overflowsRight = (result?["crossesPage"] as? Bool) ?? false
-
-                    if overflowsRight {
-                        // not animated
-                        await self.navigator?.goForward()
-                    }
-                }
-            }
-        }
-    }
-
     override func layoutSubviews() {
-        guard let navigatorView = self.navigator?.view else {
-            print("layoutSubviews called before navigator was instantiated")
-            return
-        }
-
+        super.layoutSubviews()
+        guard let navigatorView = navigator?.view, navigatorView.frame != bounds else { return }
         navigatorView.frame = bounds
     }
 
@@ -1422,9 +1383,7 @@ class EPUBView: ExpoView {
         Task {
             let result = await epubNav.evaluateJavaScript("""
             (function() {
-                const maxScreenX = window.orientation === 0 || window.orientation == 180
-                        ? screen.width
-                        : screen.height;
+                const maxScreenX = window.innerWidth;
 
                 function snapOffset(offset) {
                     const value = offset + 1;
@@ -1519,6 +1478,13 @@ extension EPUBView: WKScriptMessageHandler {
                     await self.layoutBehavior().goForwardFromScript(on: self)
                 case "storytellerMiddleTouch":
                     self.onMiddleTouch()
+                case "storytellerLayoutReady":
+                    guard let document = message.webView, message.frameInfo.isMainFrame else { return }
+                    if !documents.contains(document) {
+                        documents.add(document)
+                        applyMargins(to: document)
+                    }
+                    refreshNarration()
                 case "storytellerInitialLocatorReady":
                     await self.emitInitialCurrentLocatorIfReady()
                 default:
@@ -1540,17 +1506,38 @@ extension EPUBView: EPUBNavigatorDelegate {
 
     func navigator(_ navigator: EPUBNavigatorViewController, setupUserScripts userContentController: WKUserContentController) {
 
-        guard let currentLocator = props!.locator else {
-            return
-        }
-
-        let fragments = BookService.shared.getFragments(for: props!.bookId, locator: currentLocator)
+        guard let props else { return }
+        let fragments = props.locator.map { BookService.shared.getFragments(for: props.bookId, locator: $0) } ?? []
 
         let jsFragmentsArray = javascriptStringArrayLiteral(fragments.map(\.fragmentId))
-        let initialLocatorHref = javascriptStringLiteral(currentLocator.href.string)
+        let initialLocatorHref = javascriptStringLiteral(props.locator?.href.string ?? "")
 
         var scriptSource = """
             globalThis.storyteller ??= {};
+            storyteller.cue = (\(props.cueScript.isEmpty ? "null" : props.cueScript));
+            storyteller.showCue = (id, playing, config) => {
+                const element = id && document.getElementById(id);
+                let shown, lift = 0;
+                const update = () => {
+                    const visible = storyteller.isVisible(element);
+                    if (shown !== visible) lift = storyteller.cue(visible ? id : null, playing, config);
+                    shown = visible;
+                };
+                storyteller.clearCue = () => {
+                    storyteller.updateCue = null;
+                    storyteller.cue(null, false, config);
+                    storyteller.clearCue = null;
+                };
+                storyteller.updateCue = element ? update : null;
+                update();
+                return { visible: shown, lift };
+            };
+            storyteller.matchesResource = (href) => {
+                const current = globalThis.readium?.link?.href;
+                if (!current || !href) return false;
+                const path = (value) => decodeURIComponent(new URL(value, "https://reference.invalid/").pathname);
+                return path(current) === path(href);
+            };
             \(sentenceTapScript)((fragment, resource, token) =>
                 window.webkit.messageHandlers.storytellerDoubleClick.postMessage({ fragment, resource, token }));
 
@@ -1590,16 +1577,9 @@ extension EPUBView: EPUBNavigatorDelegate {
                 });
             }
 
-            storyteller.isFirstClientRectOnScreen = function isFirstClientRectOnScreen(element) {
-                if (!element) return false;
-
-                const rect = element.getClientRects()[0];
-                if (!rect) return false;
-
-                const isVerticallyWithin = rect.bottom >= 0 && rect.top <= window.innerHeight;
-                const isHorizontallyWithin = rect.right >= 0 && rect.left <= window.innerWidth;
-                return isVerticallyWithin && isHorizontallyWithin;
-            }
+            storyteller.isVisible = (element) => !!element && Array.from(element.getClientRects()).some(rect =>
+                rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < innerWidth &&
+                rect.bottom > 0 && rect.top < innerHeight);
 
             storyteller.notifyInitialLocatorReady = function notifyInitialLocatorReady(expectedHref) {
                 let posted = false;
@@ -1727,11 +1707,13 @@ extension EPUBView: EPUBNavigatorDelegate {
 
                 const viewportWidth = window.innerWidth;
                 let visibleWidth = 0;
+                let precedingWidth = 0;
                 let totalWidth = 0;
                 let overflowsRight = false;
 
                 for (const rect of rects) {
                     totalWidth += rect.width;
+                    precedingWidth += Math.min(rect.width, Math.max(0, -rect.left));
 
                     if (rect.right > viewportWidth) {
                         overflowsRight = true;
@@ -1746,20 +1728,93 @@ extension EPUBView: EPUBNavigatorDelegate {
                     }
                 }
 
-                if (totalWidth === 0) return null;
+                if (visibleWidth === 0) return null;
 
-                const proportion = visibleWidth / totalWidth;
+                const proportion = (precedingWidth + visibleWidth) / totalWidth;
                 return { crossesPage: overflowsRight, proportionOnCurrentPage: proportion };
             }
 
-            document.body.firstElementChild.style.paddingLeft = "var(--st-padding-left)";
-            document.body.firstElementChild.style.paddingRight = "var(--st-padding-right)";
+            if (readium.isReflowable) {
+                const style = document.createElementNS("http://www.w3.org/1999/xhtml", "style");
+                style.textContent = `
+                    html:root[style*="--USER__view"] body {
+                        padding-left: calc(var(--RS__pageGutter) + min(var(--st-left), 15%)) !important;
+                        padding-right: calc(var(--RS__pageGutter) + min(var(--st-right), 15%)) !important;
+                    }
+                    html:root[style*="readium-paged-on"]:is([style*="--USER__colCount: 1"],
+                        [style*="--USER__colCount:1"], [style*="--USER__colCount: 2"], [style*="--USER__colCount:2"]) {
+                        column-width: auto !important;
+                        column-count: var(--USER__colCount) !important;
+                    }
+                `;
+                document.head.appendChild(style);
+                const body = document.body;
+                const ready = () => window.webkit.messageHandlers.storytellerLayoutReady.postMessage(null);
+                // Anchor a character from the visible page, not a saved locator that
+                // may still point at narration while the reader is browsing.
+                let anchor, pending, scrollTimer;
+                const remember = () => {
+                    if (pending || !window.innerWidth || !window.innerHeight) return;
+                    const columns = parseInt(getComputedStyle(document.documentElement).columnCount) || 1;
+                    const mark = document.querySelector("[data-st-speaking]");
+                    const line = mark && Array.from(mark.getClientRects()).find(rect =>
+                        rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight);
+                    const range = line
+                        ? document.caretRangeFromPoint(line.left + 1, Math.max(1, line.top + 1))
+                        : document.caretRangeFromPoint(innerWidth / (columns * 2), 12);
+                    if (range?.startContainer.nodeType === Node.TEXT_NODE && range.startOffset < range.startContainer.length) {
+                        range.setEnd(range.startContainer, range.startOffset + 1);
+                    }
+                    const rect = range?.getBoundingClientRect();
+                    anchor = rect && rect.height && rect.bottom > 0 && rect.top < innerHeight
+                        ? { range, top: rect.top } : null;
+                };
+                const restore = () => {
+                    cancelAnimationFrame(pending);
+                    pending = requestAnimationFrame(() => {
+                        pending = null;
+                        if (anchor) {
+                            const rect = anchor.range.getBoundingClientRect();
+                            if (document.documentElement.style.getPropertyValue("--USER__view").trim() === "readium-scroll-on") {
+                                window.scrollBy(0, rect.top - anchor.top);
+                            } else if (innerWidth && (rect.left < 0 || rect.left >= innerWidth)) {
+                                window.scrollTo(Math.floor((scrollX + rect.left) / innerWidth) * innerWidth, 0);
+                            }
+                        }
+                        remember();
+                        ready();
+                    });
+                };
+                window.addEventListener("scroll", () => {
+                    storyteller.updateCue?.();
+                    clearTimeout(scrollTimer);
+                    scrollTimer = setTimeout(remember, 80);
+                }, { passive: true });
+                window.addEventListener("resize", restore);
+                const setProperties = readium.setCSSProperties;
+                readium.setCSSProperties = (properties) => {
+                    remember();
+                    setProperties(properties);
+                    restore();
+                };
+                storyteller.setMargins = (left, right) => {
+                    if (body.style.getPropertyValue("--st-left") === left + "px" &&
+                        body.style.getPropertyValue("--st-right") === right + "px") return;
+                    remember();
+                    body.style.setProperty("--st-left", left + "px");
+                    body.style.setProperty("--st-right", right + "px");
+                    restore();
+                };
+                body.style.setProperty("--st-left", "\(props.marginLeft)px");
+                body.style.setProperty("--st-right", "\(props.marginRight)px");
+                window.addEventListener("load", () => { remember(); ready(); });
+            }
         """
 
         if traitCollection.userInterfaceIdiom == .phone {
             scriptSource += """
 
-                const wideReadingColumns = document.createElement("style");
+                const wideReadingColumns = document.createElementNS("http://www.w3.org/1999/xhtml", "style");
                 wideReadingColumns.textContent = "@media screen and (min-width: 35em){html:root{--RS__colWidth:20em;--RS__colCount:2;}}";
                 document.head.appendChild(wideReadingColumns);
 
@@ -1773,9 +1828,7 @@ extension EPUBView: EPUBNavigatorDelegate {
         userContentController.add(self, name: "storytellerMiddleTouch")
         userContentController.add(self, name: "storytellerSelectionCleared")
         userContentController.add(self, name: "storytellerInitialLocatorReady")
-
-        setCssVar("--st-padding-left", "\(props!.marginLeft)px")
-        setCssVar("--st-padding-right", "\(props!.marginRight)px")
+        userContentController.add(self, name: "storytellerLayoutReady")
     }
 
     func navigator(_ navigator: ReadiumNavigator.Navigator, presentError error: ReadiumNavigator.NavigatorError) {
@@ -1783,14 +1836,17 @@ extension EPUBView: EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        guard let navigator = navigator as? EPUBNavigatorViewController, self.navigator === navigator else { return }
+        let resourceChanged = displayedLocator?.href != locator.href
         displayedLocator = locator
         displayedLocatorRevision += 1
-        let navigator = (navigator as! EPUBNavigatorViewController)
+        if resourceChanged && props?.narrationEnabled == true { clearNarration() }
+        if resourceChanged || props?.scrollMode != true { refreshNarration() }
         let shouldSkipLocatorEmission = initialLocatorEmissionInProgress
 
         findOnPage(locator: locator)
         Task {
-            if locator.href != props!.locator?.href || changingResource {
+            if resourceChanged || changingResource {
                 changingResource = false
 
                 let fragments = BookService.shared.getFragments(for: props!.bookId, locator: locator)
@@ -1805,9 +1861,6 @@ extension EPUBView: EPUBNavigatorDelegate {
                     if (element) storyteller.observer.observe(element);
                 });
             """)
-                if props!.isPlaying, props!.locator?.href == locator.href, let propLocator = props!.locator {
-                    applyReadaloudDecoration(locator: propLocator)
-                }
             }
 
             guard !shouldSkipLocatorEmission else {

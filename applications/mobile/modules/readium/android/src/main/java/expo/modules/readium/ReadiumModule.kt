@@ -414,6 +414,14 @@ class ReadiumModule : Module(), Listener {
                 view.pendingProps.readaloudDecoratorStyle = prop
             }
 
+            Prop("readingStyle") { view: EpubView, prop: String ->
+                view.pendingProps.readingStyle = ReadingStyle(JSONObject(prop))
+            }
+
+            Prop("cueScript") { view: EpubView, prop: String ->
+                view.pendingProps.cueScript = prop
+            }
+
             Prop("scrollMode") { view: EpubView, prop: Boolean? ->
                 view.pendingProps.scrollMode = prop ?: false
             }

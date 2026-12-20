@@ -274,6 +274,8 @@ export type EPUBViewProps = {
   fontFamily?: string | undefined
   readaloudColor?: string | undefined
   readaloudDecoratorStyle?: ReadaloudDecoratorStyle | undefined
+  readingStyle: string
+  cueScript: string
   scrollMode?: boolean | undefined
   customFonts?: CustomFont[] | undefined
   marginLeft?: number | undefined
