@@ -1,4 +1,4 @@
-import { mkdir, open, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, extname, join } from "node:path"
 
 import { Audiobook } from "@storyteller/audiobooks"
@@ -177,9 +177,7 @@ export async function extractCoverFileFromAudioDir(
   const filepath = hasEpub ? audioCover : (audioCover ?? cover)
   if (!filepath) return null
 
-  const file = await open(filepath)
-  const data = await file.readFile()
-  await file.close()
+  const data = await readFile(filepath)
 
   return {
     filename: basename(filepath),
@@ -229,10 +227,9 @@ export async function getExtractedCover(book: Book, kind: CoverKind) {
     const coverEntry = entries.find((entry) => isCoverImage(entry))
     if (!coverEntry) return null
 
-    const file = await open(join(coverDir, coverEntry))
-    const stats = await file.stat()
-    const data = await file.readFile()
-    await file.close()
+    const coverPath = join(coverDir, coverEntry)
+    const stats = await stat(coverPath)
+    const data = await readFile(coverPath)
 
     return {
       filename: basename(coverEntry),

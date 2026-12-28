@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto"
 import { cp, link, lstat, mkdir, readdir, rm, stat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { reflinkFile } from "@reflink/reflink"
 
-import { getFileChunks } from "@storyteller/fs"
+import { isHiddenFile } from "@storyteller/fs"
 
 import { pathBelongsTo } from "@/assets/library/paths"
 import { isAudioFile } from "@/audio"
@@ -122,7 +121,7 @@ export async function getProcessedAudioFiles(book: Book) {
   const directory = getProcessedAudioFilepath(book)
 
   const entries = await readdir(directory, { recursive: true })
-  return entries.filter((path) => isAudioFile(path))
+  return entries.filter((path) => isAudioFile(path) && !isHiddenFile(path))
 }
 
 export async function renameBookAssets(
@@ -698,16 +697,4 @@ export async function deleteAssets(book: BookWithRelations) {
 export async function deleteCachedCoverImages(uuid: UUID) {
   const dir = getCoverImageCacheDirectory(uuid)
   await rm(dir, { recursive: true, force: true })
-}
-
-export async function computeFileHash(filePath: string): Promise<string> {
-  const hash = createHash("sha256")
-
-  // Use the stream from @storyteller/fs
-  // to avoid memory overhead and Node.js file limits.
-  for await (const chunk of getFileChunks(filePath)) {
-    hash.update(chunk)
-  }
-
-  return hash.digest("hex")
 }

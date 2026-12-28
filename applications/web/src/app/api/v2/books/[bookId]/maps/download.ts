@@ -1,12 +1,10 @@
 import { open, readFile } from "node:fs/promises"
 import { extname, join } from "node:path"
 
-import { createReadableStreamFromReadable } from "@remix-run/node"
-
 import { BOOK_MAPS_DIR, isMissing, mapStorage } from "@/assets/bookMaps"
 import { getBook } from "@/database/books"
-import { logger } from "@/logging"
 import { BOOK_MAP_FILENAME, BookMapsSchemaV2 } from "@/schemas/v2/bookMaps"
+import { respondWithFile } from "@/utils/streamPartialFile"
 import type { UUID } from "@/uuid"
 
 export async function downloadMap(
@@ -64,14 +62,13 @@ export async function downloadMap(
         )
     )
       return new Response(null, { status: 304, headers })
-    if (request.method === "HEAD") return new Response(null, { headers })
-    const stream = handle.createReadStream()
-    const owned = stack.move()
-    stream.once("close", () => void owned.disposeAsync())
-    stream.on("error", (err) => {
-      logger.warn({ msg: "Map download interrupted", err })
-    })
-    return new Response(createReadableStreamFromReadable(stream), { headers })
+    stack.move()
+    return await respondWithFile(
+      request,
+      handle,
+      { start: 0, end: stats.size - 1 },
+      { headers },
+    )
   } catch (err) {
     if (isMissing(err) || err instanceof SyntaxError) return missing()
     throw err

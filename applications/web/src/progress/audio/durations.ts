@@ -57,6 +57,8 @@ export async function getAudiobookDurations(
   return durations
 }
 
+const measuring = new Map<string, Promise<AudiobookDurations | null>>()
+
 export async function getReadaloudDurations(
   book: BookWithRelations,
 ): Promise<AudiobookDurations | null> {
@@ -67,11 +69,29 @@ export async function getReadaloudDurations(
   const cached = globalThis.audiobookDurationCache.get(cacheKey)
   if (cached) return cached
 
+  // Clients report positions every few seconds, and the first report of a book
+  // unpacks all of it: wait for that one instead of starting another.
+  const running = measuring.get(cacheKey)
+  if (running) return running
+  const measured = measureReadaloud(book, readaloud.filepath, cacheKey)
+  measuring.set(cacheKey, measured)
+  try {
+    return await measured
+  } finally {
+    measuring.delete(cacheKey)
+  }
+}
+
+async function measureReadaloud(
+  book: BookWithRelations,
+  filepath: string,
+  cacheKey: string,
+): Promise<AudiobookDurations | null> {
   const overlays = await getOverlayIndex(book)
   if (!overlays) return null
   const mediaOverlayAudioHrefs = overlayAudioFiles(overlays)
 
-  using epub = await Epub.using(TmpFsAdapter).from(readaloud.filepath)
+  using epub = await Epub.using(TmpFsAdapter).from(filepath)
 
   const manifest = await epub.getManifest()
 

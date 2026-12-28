@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 import { NextRequest } from "next/server"
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import {
   seedBooks,
@@ -20,6 +20,7 @@ import {
   GET as getAutomation,
   PUT as putAutomation,
 } from "@/app/api/v2/series/[uuid]/automation/route"
+import * as delivery from "@/assets/library/deliver"
 import { DeliveryError } from "@/assets/library/deliver"
 import {
   type SeriesBatchResponse,
@@ -55,6 +56,7 @@ import {
   deliverySource,
   selectionProgress,
 } from "@/requests/engine"
+import { requestErrorResponse } from "@/requests/http"
 import { runSeriesAutomation } from "@/requests/seriesAutomation"
 import {
   RequestError,
@@ -241,7 +243,140 @@ async function requestEbook(
   )
 }
 
+describe("adapter errors", () => {
+  it("carries sign-out to readers and notifies only settings owners, once a day", async () => {
+    using ctx = setupTestDb()
+    const [owner] = household(ctx)
+    ctx.sqlite
+      .prepare(
+        `UPDATE user_permission SET settings_update = 1
+       WHERE uuid = (SELECT user_permission_uuid FROM "user" WHERE id = ?)`,
+      )
+      .run(owner)
+    let signedOut = true
+    const adapter = new HttpAcquisitionAdapter(
+      "http://adapter.invalid",
+      "test",
+      () =>
+        Promise.resolve(
+          signedOut
+            ? Response.json(
+                { message: "Sign-in expired", reason: "source-signed-out" },
+                { status: 503 },
+              )
+            : Response.json({ releases: [] }),
+        ),
+    )
+    const work = { title: "Book", authors: [] }
+    const failures = await Promise.all([
+      adapter.search(work, "ebook").catch(requestErrorResponse),
+      adapter.search(work, "audio").catch(requestErrorResponse),
+    ])
+    for (const response of failures) {
+      assert.ok(response instanceof Response)
+      expect(response.status).toBe(503)
+      expect(await response.json()).toMatchObject({
+        code: "adapter",
+        reason: "source-signed-out",
+      })
+    }
+    const notices = () =>
+      ctx.db.selectFrom("userNotification").select("userId").execute()
+    expect(await notices()).toEqual([{ userId: owner }])
+    signedOut = false
+    await adapter.search(work, "ebook")
+    signedOut = true
+    await expect(adapter.search(work, "ebook")).rejects.toMatchObject({
+      status: 503,
+    })
+    // A cached search still answers during an outage: that is not a recovery.
+    expect(await notices()).toEqual([{ userId: owner }])
+
+    vi.useFakeTimers({
+      now: Date.now() + 24 * 60 * 60 * 1000,
+      toFake: ["Date"],
+    })
+    onTestFinished(() => void vi.useRealTimers())
+    await expect(adapter.search(work, "ebook")).rejects.toMatchObject({
+      status: 503,
+    })
+    expect(await notices()).toEqual([{ userId: owner }, { userId: owner }])
+  })
+
+  it("passes the search limit and retry delay through with the installed app's error code", async () => {
+    const adapter = new HttpAcquisitionAdapter(
+      "http://adapter.invalid",
+      "test",
+      () =>
+        Promise.resolve(
+          Response.json(
+            { message: "Hourly limit" },
+            { status: 429, headers: { "Retry-After": "173" } },
+          ),
+        ),
+    )
+    const response = await adapter
+      .search({ title: "Book", authors: [] }, "audio")
+      .catch(requestErrorResponse)
+    assert.ok(response instanceof Response)
+    expect(response.status).toBe(429)
+    expect(response.headers.get("Retry-After")).toBe("173")
+    expect(await response.json()).toMatchObject({
+      code: "adapter",
+      reason: "rate-limited",
+      retryAfter: 173,
+    })
+  })
+})
+
 describe("series automation", () => {
+  it("stops the run only for a source sign-out or limit and never turns a 401 into a pick", async () => {
+    using ctx = setupTestDb()
+    const reader = seedReader(ctx, "reader")
+    const shelf = privateShelf(ctx, reader)
+    await setRequestCollection(reader, shelf)
+    const now = new Date("2026-01-04T04:00:00Z")
+    for (const name of ["Sea Watch", "Land Watch"]) {
+      const first = seedLibraryBook(ctx, {
+        shelf,
+        title: `First ${name}`,
+        author: seriesAuthor,
+        series: { name, position: 1 },
+      })
+      const series = (await getSeries(reader)).find((row) => row.name === name)
+      assert.ok(series)
+      await updateSeriesAutomation(
+        reader,
+        series.uuid,
+        { getNewReleases: true },
+        new Date("2026-01-02"),
+      )
+      await saveSeriesSummary({
+        uuid: series.uuid,
+        status: "found",
+        checkedAt: now.toISOString(),
+        titleMatches: { [first]: 1 },
+        books: [
+          catalogBook(1, `First ${name}`),
+          { ...catalogBook(2, `New ${name}`), releaseDate: "2026-01-03" },
+        ],
+      })
+    }
+    const adapter = new MemoryAdapter([])
+    const search = vi.spyOn(adapter, "search")
+    for (const [error, searches] of [
+      [new AdapterError("Signed out", 503, "source-signed-out"), 2],
+      [new AdapterError("Busy", 429), 2],
+      [new AdapterError("Unavailable", 503), 4],
+      [new AdapterError("Unauthorized", 401), 4],
+    ] as const) {
+      search.mockClear().mockRejectedValue(error)
+      expect(await runSeriesAutomation(adapter, now)).toBe(0)
+      expect(search).toHaveBeenCalledTimes(searches)
+    }
+    expect(await getBookRequestsForUser(reader)).toEqual([])
+  })
+
   it("requests only the started book's successor, once, and honors a dismissal", async () => {
     using ctx = setupTestDb()
     const reader = seedReader(ctx, "reader")
@@ -1167,6 +1302,119 @@ describe("narration sync", () => {
 })
 
 describe("delivery engine", () => {
+  it("imports the finished audio while the ebook backs off through temporary inspect and add failures", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([
+      release("e1", "ebook"),
+      release("a1", "audio"),
+    ])
+    const request = await createRequest(
+      reader,
+      {
+        kind: "title",
+        input: { text: "Book" },
+        work: { title: "Book", authors: [] },
+        ebook: { source: "src", id: "e1", kind: "ebook" },
+        audio: { source: "src", id: "a1", kind: "audio" },
+      },
+      adapter,
+    )
+    const infohash = request.audioInfohash!
+    adapter.torrents.set(infohash, {
+      infohash,
+      progress: 1,
+      bytesDone: 100,
+      seedersConnected: 1,
+      state: "seeding",
+      folder: `src/${infohash}`,
+      files: [{ path: "Book/audio.m4b", size: 100 }],
+    })
+    using delivered = vi
+      .spyOn(delivery, "deliverFormat")
+      .mockResolvedValue({ bookUuid: request.bookUuid, outcome: "created" })
+    const inspect = vi
+      .spyOn(adapter, "inspect")
+      .mockRejectedValueOnce(
+        new AdapterError("Signed out", 503, "source-signed-out"),
+      )
+    vi.spyOn(adapter, "add").mockRejectedValueOnce(
+      new AdapterError("Unauthorized", 401),
+    )
+    const clock = { now: 0 }
+    const { engine: run } = engine(adapter, clock)
+    await run.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+      ebookError: "Signed out",
+      audioStatus: "ready",
+    })
+    expect(delivered).toHaveBeenCalledWith(
+      expect.objectContaining({ format: "audiobook" }),
+    )
+    clock.now = 15_000
+    await run.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "downloading",
+      ebookError: "Unauthorized",
+    })
+    clock.now = 30_000
+    await run.tick()
+    expect(inspect).toHaveBeenCalledTimes(2)
+    clock.now = 45_000
+    await run.tick()
+    expect(adapter.added).toEqual([request.ebookInfohash])
+    expect((await getBookRequest(request.uuid))?.ebookError).toBeNull()
+  })
+
+  it("backs off retryable imports up to 30 minutes, then recovers without a new request", async () => {
+    using ctx = setupTestDb()
+    const [reader] = household(ctx)
+    await setRequestCollection(reader, giveShelf(ctx, reader))
+    const adapter = new MemoryAdapter([release("e1", "ebook")])
+    const request = await requestEbook(reader, adapter)
+    const infohash = request.ebookInfohash!
+    adapter.torrents.set(infohash, {
+      infohash,
+      progress: 1,
+      bytesDone: 100,
+      seedersConnected: 1,
+      state: "seeding",
+      folder: `src/${infohash}`,
+      files: [{ path: "book.epub", size: 100 }],
+    })
+    using deliver = vi
+      .spyOn(delivery, "deliverFormat")
+      .mockRejectedValue(new DeliveryError("Storage busy", true))
+    const clock = { now: 0 }
+    const { engine: run } = engine(adapter, clock)
+    await run.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "importing",
+      ebookError: "Storage busy",
+    })
+    for (const seconds of [15, 30, 60, 120, 240, 480, 960, 1800]) {
+      const before = deliver.mock.calls.length
+      clock.now += seconds * 1000 - 1
+      await run.tick()
+      expect(deliver).toHaveBeenCalledTimes(before)
+      clock.now++
+      await run.tick()
+      expect(deliver).toHaveBeenCalledTimes(before + 1)
+    }
+    deliver.mockResolvedValue({
+      bookUuid: request.bookUuid,
+      outcome: "created",
+    })
+    clock.now += 30 * 60_000
+    await run.tick()
+    expect(await getBookRequest(request.uuid)).toMatchObject({
+      ebookStatus: "ready",
+      ebookError: null,
+    })
+  })
+
   it("re-checks seeders right before adding, and asks for another pick at 0", async () => {
     using ctx = setupTestDb()
     const [reader] = household(ctx)

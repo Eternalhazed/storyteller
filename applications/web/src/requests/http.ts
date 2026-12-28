@@ -200,10 +200,31 @@ export function requestErrorResponse(error: unknown): Response {
     )
   }
   if (error instanceof AdapterError) {
-    logger.warn({ msg: "Acquisition adapter failed", error: error.message })
+    const limited = error.status === 429
+    const reason = error.reason ?? (limited ? "rate-limited" : undefined)
+    const retryAfter = error.retryAfter ?? (limited ? 60 : undefined)
+    logger.warn({
+      msg: "Acquisition adapter failed",
+      error: error.message,
+      status: error.status,
+      reason,
+    })
     return NextResponse.json(
-      { message: "The download service is not answering", code: "adapter" },
-      { status: 502 },
+      {
+        message: limited
+          ? "The download source is limiting requests"
+          : "The download service is not answering",
+        code: "adapter",
+        reason,
+        retryAfter,
+      },
+      {
+        status: limited ? 429 : reason === "source-signed-out" ? 503 : 502,
+        headers:
+          retryAfter === undefined
+            ? undefined
+            : { "Retry-After": String(retryAfter) },
+      },
     )
   }
   throw error

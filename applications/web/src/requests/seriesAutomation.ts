@@ -8,7 +8,7 @@ import {
 import { getReaderSeriesSummaries } from "@/database/seriesCatalogs"
 import { logger } from "@/logging"
 
-import { type AcquisitionAdapter } from "./adapter"
+import { type AcquisitionAdapter, AdapterError } from "./adapter"
 import { requestCatalogWork } from "./automatic"
 import { matchesRequestedWork } from "./library"
 import { sendToReader } from "./push"
@@ -141,6 +141,7 @@ export async function runSeriesAutomation(
         { err, seriesUuid, userId },
         "Failed to run series automation for reader",
       )
+      if (err instanceof AdapterError && err.sourceBlocked) break
     }
   }
   return created

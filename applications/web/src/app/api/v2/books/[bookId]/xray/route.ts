@@ -1,12 +1,10 @@
 import { type FileHandle, open, stat } from "node:fs/promises"
 
-import { createReadableStreamFromReadable } from "@remix-run/node"
-
 import { getXrayFilepath } from "@/assets/paths"
 import { withHasPermission } from "@/auth/auth"
 import { getBook } from "@/database/books"
 import { getSetting } from "@/database/settings"
-import { logger } from "@/logging"
+import { respondWithFile } from "@/utils/streamPartialFile"
 import type { UUID } from "@/uuid"
 import { enqueueBookXray, getJobAbortIntent } from "@/work/distributor"
 
@@ -75,30 +73,13 @@ export const GET = withHasPermission<Params>("bookRead", {
   if (unchanged) {
     return new Response(null, { status: 304, headers })
   }
-  if (request.method === "HEAD") {
-    return new Response(null, { headers })
-  }
-
-  // The response owns the handle until its stream completes or is cancelled.
-  const owned = stack.move()
-  const stream = file.createReadStream()
-  stream.on("error", (error) => {
-    const clientAbort =
-      error.name === "ResponseAborted" ||
-      error.message === "aborted" ||
-      ("code" in error && error.code === "ERR_STREAM_PREMATURE_CLOSE")
-
-    if (clientAbort) {
-      logger.debug({ msg: "X-Ray download aborted by client", err: error })
-      return
-    }
-    logger.error({ msg: "X-Ray download stream error", err: error })
-  })
-  stream.once("close", () => void owned.disposeAsync())
-
-  return new Response(createReadableStreamFromReadable(stream), {
-    headers,
-  })
+  stack.move()
+  return await respondWithFile(
+    request,
+    file,
+    { start: 0, end: stats.size - 1 },
+    { headers },
+  )
 })
 
 /**

@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs"
 
 import { z } from "zod"
 
+import { getUsers } from "@/database/users"
 import { env } from "@/env"
+import { logger } from "@/logging"
 
+import { sendToReader } from "./push"
 import {
   type ChosenWork,
   REQUEST_FORMATS,
@@ -45,9 +48,16 @@ export class AdapterError extends Error {
   constructor(
     message: string,
     readonly status: number | null = null,
+    readonly reason?: string,
+    /** Seconds until the adapter recommends trying again. */
+    readonly retryAfter?: number,
   ) {
     super(message)
     this.name = "AdapterError"
+  }
+
+  get sourceBlocked(): boolean {
+    return this.reason === "source-signed-out" || this.status === 429
   }
 
   get permanent(): boolean {
@@ -56,6 +66,7 @@ export class AdapterError extends Error {
       (this.status !== null &&
         this.status >= 400 &&
         this.status < 500 &&
+        this.status !== 401 &&
         this.status !== 408 &&
         this.status !== 429)
     )
@@ -135,11 +146,33 @@ const SEARCH_TIMEOUT_MS = 60_000
 
 /** Talks to the adapter over HTTP with a shared secret. */
 export class HttpAcquisitionAdapter implements AcquisitionAdapter {
+  private signInNotifiedAt = 0
+
   constructor(
     private readonly baseUrl: string,
     private readonly secret: string,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
+
+  private async notifyOwners() {
+    // Cached searches and download checks still succeed while signed out, so a
+    // success does not prove the sign-in was renewed.
+    if (Date.now() - this.signInNotifiedAt < 24 * 60 * 60 * 1000) return
+    this.signInNotifiedAt = Date.now()
+    const owners = (await getUsers()).filter(
+      (user) => user.permissions?.settingsUpdate,
+    )
+    await Promise.all(
+      owners.map((owner) =>
+        sendToReader(owner.id, {
+          channel: "requests",
+          title: "The book download source is signed out",
+          body: "Renew the source’s sign-in so readers can request books again.",
+          data: {},
+        }),
+      ),
+    )
+  }
 
   private async call<T extends z.ZodType>(
     path: string,
@@ -171,13 +204,30 @@ export class HttpAcquisitionAdapter implements AcquisitionAdapter {
       // the adapter says why in plain words: "Release does not contain the
       // requested format"
       const said = z
-        .object({ message: z.string() })
+        .object({ message: z.string(), reason: z.string().optional() })
         .safeParse(await response.json().catch(() => null))
+      const reason = said.data?.reason
+      if (reason === "source-signed-out") {
+        await this.notifyOwners().catch((err: unknown) => {
+          logger.warn({ err }, "Could not notify owners of source sign-out")
+        })
+      }
+      const header = response.headers.get("retry-after")
+      let retryAfter: number | undefined
+      if (header) {
+        const seconds = Number(header)
+        const delay = Number.isFinite(seconds)
+          ? seconds
+          : (Date.parse(header) - Date.now()) / 1000
+        if (Number.isFinite(delay)) retryAfter = Math.max(0, Math.ceil(delay))
+      }
       throw new AdapterError(
         said.success
           ? said.data.message
           : `The acquisition adapter answered ${response.status} to ${path}`,
         response.status,
+        reason ?? (response.status === 429 ? "rate-limited" : undefined),
+        retryAfter,
       )
     }
     const json: unknown = await response.json().catch((error: unknown) => {

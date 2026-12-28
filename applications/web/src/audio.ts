@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process"
-import { extname } from "node:path"
+import { randomUUID } from "node:crypto"
+import { rename, rm } from "node:fs/promises"
+import { dirname, extname, join } from "node:path"
 import { promisify } from "util"
-
-import memoize from "memoize"
 
 import { AUDIO_ENCODERS, canCopyCodec } from "@storyteller/audiobooks"
 import { MediaType } from "@storyteller/media-types"
@@ -10,6 +10,20 @@ import { MediaType } from "@storyteller/media-types"
 import { logger } from "./logging"
 
 const execFilePromise = promisify(execFile)
+
+/** Remember a probe's answer for a file, but never its failure. */
+function rememberSuccess<T>(probe: (path: string) => Promise<T>) {
+  const answers = new Map<string, Promise<T>>()
+  return (path: string) => {
+    let answer = answers.get(path)
+    if (!answer) {
+      answer = probe(path)
+      answers.set(path, answer)
+      answer.catch(() => answers.delete(path))
+    }
+    return answer
+  }
+}
 
 export function isAudioFile(nameOrPath: string): boolean {
   return MediaType.fromPath(nameOrPath)?.kind === "audio"
@@ -131,7 +145,7 @@ async function execCmd(command: string, args: string[]) {
   }
 }
 
-export const getTrackInfo = memoize(async function getTrackInfo(path: string) {
+export const getTrackInfo = rememberSuccess(async (path) => {
   const stdout = await execCmd("ffprobe", [
     "-i",
     path,
@@ -180,9 +194,7 @@ function parseChapterInfo(ffmpegChapterInfo: FfmpegChapterInfo): ChapterInfo {
   }
 }
 
-export const getTrackChapters = memoize(async function getTrackChapters(
-  path: string,
-) {
+export const getTrackChapters = rememberSuccess(async (path) => {
   const stdout = await execCmd("ffprobe", [
     "-i",
     path,
@@ -246,16 +258,24 @@ export async function splitTrack(
   const sourceExtension = extname(path)
   const destExtension = extname(destination)
 
-  await execCmd("ffmpeg", [
-    "-nostdin",
-    "-ss",
-    String(from),
-    "-to",
-    String(to),
-    "-i",
-    path,
-    ...commonFfmpegArguments(sourceExtension, destExtension, codec, bitrate),
-    destination,
-  ])
+  // Any file at the destination is served as a finished chapter.
+  const partial = join(dirname(destination), `.${randomUUID()}${destExtension}`)
+  try {
+    await execCmd("ffmpeg", [
+      "-nostdin",
+      "-ss",
+      String(from),
+      "-to",
+      String(to),
+      "-i",
+      path,
+      ...commonFfmpegArguments(sourceExtension, destExtension, codec, bitrate),
+      partial,
+    ])
+    await rename(partial, destination)
+  } catch (error) {
+    await rm(partial, { force: true })
+    throw error
+  }
   return true
 }

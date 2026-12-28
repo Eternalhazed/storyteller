@@ -349,6 +349,15 @@ const ALIGN_STATUS_BY_JOB: Record<JobStatus, AlignStatus> = {
 export class RequestEngine {
   private readonly now: () => number
   private readonly stagingDir: string
+  private readonly retries = new Map<
+    string,
+    {
+      requestUuid: BookRequest["uuid"]
+      infohash: string | null
+      at: number
+      delay: number
+    }
+  >()
 
   constructor(private readonly deps: EngineDeps) {
     this.now = deps.now ?? Date.now
@@ -406,6 +415,12 @@ export class RequestEngine {
   /** Advance every open request by whatever steps are possible now. */
   async tick(): Promise<void> {
     const requests = await getOpenBookRequests()
+    if (this.retries.size) {
+      const open = new Set(requests.map((request) => request.uuid))
+      for (const [key, retry] of this.retries) {
+        if (!open.has(retry.requestUuid)) this.retries.delete(key)
+      }
+    }
     await this.sweepStaging(requests)
     if (!requests.length) return
 
@@ -454,15 +469,60 @@ export class RequestEngine {
     initial: BookRequest,
     torrents: Map<string, TorrentStatus> | null,
   ): Promise<BookRequest> {
+    if (!torrents) return await this.advanceSync(initial)
     let request = initial
     for (const format of ["ebook", "audio"] as const) {
-      if (torrents) {
+      const key = `${request.uuid}:${format}`
+      const infohash = request[`${format}Infohash`]
+      const retry = this.retries.get(key)
+      if (retry && retry.infohash !== infohash) this.retries.delete(key)
+      else if (retry && this.now() < retry.at) continue
+      try {
         request = await this.advanceDownload(request, format, torrents)
         request = await this.advanceImport(request, format, torrents)
+        if (
+          this.retries.delete(key) &&
+          request[`${format}Status`] === "downloading" &&
+          request[`${format}Error`]
+        ) {
+          request = await this.update(
+            request,
+            prefixed(format, { error: null }),
+          )
+        }
+      } catch (error) {
+        if (
+          !(error instanceof AdapterError) &&
+          request[`${format}Status`] !== "importing"
+        ) {
+          throw error
+        }
+        const previous = this.retries.get(key)
+        const delay = Math.min(
+          previous ? previous.delay * 2 : 15_000,
+          30 * 60_000,
+        )
+        this.retries.set(key, {
+          requestUuid: request.uuid,
+          infohash,
+          at: this.now() + delay,
+          delay,
+        })
+        const message = error instanceof Error ? error.message : String(error)
+        logger.warn({
+          msg: "Retrying book request format later",
+          requestUuid: request.uuid,
+          format,
+          error: message,
+          retryMs: delay,
+        })
+        request = await this.update(
+          request,
+          prefixed(format, { error: message }),
+        )
       }
     }
-    request = await this.advanceSync(request)
-    return request
+    return await this.advanceSync(request)
   }
 
   private async advanceDownload(
@@ -510,15 +570,7 @@ export class RequestEngine {
           await wanted(),
         )
       } catch (error) {
-        if (
-          error instanceof AdapterError &&
-          error.status !== null &&
-          error.status >= 400 &&
-          error.status < 500 &&
-          error.status !== 429
-        ) {
-          return error
-        }
+        if (error instanceof AdapterError && error.permanent) return error
         throw error
       }
     }
@@ -776,14 +828,7 @@ export class RequestEngine {
           `${name}: ${error.message}`,
         )
       }
-      const message = error instanceof Error ? error.message : String(error)
-      logger.warn({
-        msg: "Importing a requested book failed; trying again on the next check",
-        requestUuid: request.uuid,
-        format,
-        error: message,
-      })
-      return await this.update(request, prefixed(format, { error: message }))
+      throw error
     }
   }
 

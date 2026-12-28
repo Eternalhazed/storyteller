@@ -2,7 +2,11 @@ import assert from "node:assert"
 
 import { describe, it } from "vitest"
 
-import { type AcquisitionAdapter, type ReleaseRef } from "@/requests/adapter"
+import {
+  type AcquisitionAdapter,
+  AdapterError,
+  type ReleaseRef,
+} from "@/requests/adapter"
 import { MAX_PACK_INSPECTIONS, PackFileLists } from "@/requests/packs"
 import { rankReleases } from "@/requests/ranking"
 import { type ChosenWork, type Release } from "@/requests/types"
@@ -133,6 +137,30 @@ describe("packs whose file list is unknown", () => {
     ])
     assert.deepStrictEqual(inspected, ["p1"])
     assert.ok(first[0]?.files && second[0]?.files)
+  })
+
+  it("surfaces source-wide failures without caching a missing file list", async () => {
+    const lists = new PackFileLists()
+    const { fake } = adapter()
+    for (const error of [
+      new AdapterError("Limited", 429),
+      new AdapterError("Signed out", 503, "source-signed-out"),
+    ]) {
+      await assert.rejects(
+        lists.open(
+          [pack("p1", 4)],
+          work,
+          {
+            ...fake,
+            inspect: () => Promise.reject(error),
+          },
+          false,
+        ),
+        (cause) => cause === error,
+      )
+    }
+    const [recovered] = await lists.open([pack("p1", 4)], work, fake, false)
+    assert.deepStrictEqual(recovered?.files, PACK_FILES)
   })
 
   it("stay as listed when they cannot be opened, and are tried again later", async () => {

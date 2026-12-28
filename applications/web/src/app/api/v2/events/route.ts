@@ -93,6 +93,10 @@ export const GET = withHasPermission(["bookList", "bookProcess"])((request) => {
     },
   })
 
+  // Next does not cancel the stream when the client left before it was sent
+  if (request.signal.aborted) teardown()
+  request.signal.addEventListener("abort", teardown, { once: true })
+
   return new Response(readable, {
     headers: {
       "Content-Type": `${MediaType.EVENT_STREAM.mime}; charset=utf-8`,

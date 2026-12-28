@@ -1,6 +1,6 @@
 import { logger } from "@/logging"
 
-import { type AcquisitionAdapter } from "./adapter"
+import { type AcquisitionAdapter, AdapterError } from "./adapter"
 import { UNLISTED_PACK } from "./matching"
 import { annotateRelease } from "./ranking"
 import { type ChosenWork, type Release, type RequestFormat } from "./types"
@@ -114,6 +114,10 @@ export class PackFileLists {
           }
         },
         (error: unknown) => {
+          if (error instanceof AdapterError && error.sourceBlocked) {
+            if (this.entries.get(key) === entry) this.entries.delete(key)
+            throw error
+          }
           entry.expires = this.now() + FAILED_TTL_MS
           logger.warn({
             msg: "Could not read the files of a pack",
