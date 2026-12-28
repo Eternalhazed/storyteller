@@ -2,4 +2,9 @@ releases:
   "@storyteller/mobile": minor
 
 declined:
+  - "@storyteller/align"
   - "@storyteller/docs"
+  - "@storyteller/epub"
+  - "@storyteller/ghost-story"
+  - "@storyteller/web"
+  - "@storyteller/xray"
