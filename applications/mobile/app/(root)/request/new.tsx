@@ -572,22 +572,25 @@ function Picker({
   const formats = lockedFormat ? [lockedFormat] : FORMATS
   const ebook = lockedFormat === "audio" ? null : picks.ebook
   const audio = lockedFormat === "ebook" ? null : picks.audio
+  const found = (format: RequestFormat) =>
+    (format === "ebook" ? searched?.result.ebooks : searched?.result.audios) ??
+    []
   const {
     missing,
+    unsure,
     notFound,
     available,
     line: availabilityLine,
-  } = searched && !shelfBookUuid && !elsewhere
-    ? formatAvailability(formats, (format) =>
-        (format === "ebook"
-          ? searched.result.ebooks
-          : searched.result.audios
-        ).some(
-          (release) =>
-            !release.excluded && !blocked.includes(releaseKey(release)),
-        ),
-      )
-    : { missing: [], notFound: false, available: null, line: null }
+  } = formatAvailability(
+    searched && !shelfBookUuid && !elsewhere ? formats : [],
+    (format) =>
+      found(format).some(
+        (release) =>
+          !release.excluded && !blocked.includes(releaseKey(release)),
+      ),
+    (format) => found(format).some((release) => release.unopened),
+  )
+  const couldNotCheck = unsure.length > 0
 
   const runAutomaticSearch = useEffectEvent(() => {
     void searchFor(work)
@@ -614,15 +617,16 @@ function Picker({
     }
   })
   useEffect(() => {
-    if (searched && notFound && recommendationUuid)
+    if (searched && notFound && !couldNotCheck && recommendationUuid)
       void recordNotFound(recommendationUuid)
-  }, [searched, notFound, recommendationUuid])
+  }, [searched, notFound, couldNotCheck, recommendationUuid])
   // The card says which format can be fetched; only a search over both
   // formats can tell. The card is a hint, so a failed save is left alone.
   const searchedBoth =
     !!searched && !shelfBookUuid && !elsewhere && formats.length === 2
   useEffect(() => {
-    if (!searchedBoth || notFound || !recommendationUuid) return
+    if (!searchedBoth || notFound || couldNotCheck || !recommendationUuid)
+      return
     void setPickAvailability({
       serverUuid,
       recommendationUuid,
@@ -631,6 +635,7 @@ function Picker({
   }, [
     searchedBoth,
     notFound,
+    couldNotCheck,
     recommendationUuid,
     available,
     serverUuid,
@@ -923,8 +928,12 @@ function Picker({
                 <View className="items-start gap-2">
                   <Text accessibilityLiveRegion="polite">
                     {savedForLater
-                      ? "Not found right now — saved for later"
-                      : `Not found right now: ${missing.map((format) => REQUEST_FORMAT_LABEL[format].toLowerCase()).join(", ")}.`}
+                      ? couldNotCheck
+                        ? "Saved for later"
+                        : "Not found right now — saved for later"
+                      : couldNotCheck
+                        ? "No version is ready to download yet."
+                        : `Not found right now: ${missing.map((format) => REQUEST_FORMAT_LABEL[format].toLowerCase()).join(", ")}.`}
                   </Text>
                   {recommendationUuid && !savedForLater && (
                     <Button
@@ -936,6 +945,15 @@ function Picker({
                     </Button>
                   )}
                 </View>
+              )}
+              {couldNotCheck && (
+                <Text accessibilityLiveRegion="polite">
+                  A collection that may hold the{" "}
+                  {unsure
+                    .map((format) => REQUEST_FORMAT_LABEL[format].toLowerCase())
+                    .join(" and ")}{" "}
+                  couldn’t be opened. Search again in about 10 minutes.
+                </Text>
               )}
               {availabilityLine && (
                 <Text accessibilityLiveRegion="polite">{availabilityLine}</Text>

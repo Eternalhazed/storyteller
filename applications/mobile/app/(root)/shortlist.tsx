@@ -96,7 +96,6 @@ export default function ShortlistScreen() {
           </View>
         )}
         <ShortlistGrid
-          key={numColumns}
           className="flex-1"
           contentContainerClassName="px-safe-or-3"
           data={books}

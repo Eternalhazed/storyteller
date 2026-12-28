@@ -6,12 +6,11 @@ import { describe, expect, test } from "vitest"
 
 import { formatAvailability, getRequestCard } from "./requestCard"
 
-const format = (status: FormatView["status"], progress = 0): FormatView => ({
-  status,
-  progress,
-  release: null,
-  error: null,
-})
+const format = (
+  status: FormatView["status"],
+  progress = 0,
+  error: string | null = null,
+): FormatView => ({ status, progress, release: null, error })
 
 function card(
   ebook: FormatView,
@@ -59,6 +58,7 @@ describe("request card", () => {
     ).toEqual({
       title: "Book title",
       primary: null,
+      problem: null,
       status: "Closed",
       pick: [],
       retrySync: false,
@@ -71,6 +71,7 @@ describe("request card", () => {
     ).toEqual({
       title: "Book title",
       primary: null,
+      problem: null,
       status: "Downloading 40%",
       percent: 40,
       pick: [],
@@ -223,6 +224,37 @@ describe("request card", () => {
     )
   })
 
+  test("says why each format is held up, naming it once", () => {
+    expect(
+      card(
+        format("failed", 0, "Ebook: the download stopped with an error"),
+        format("choosing", 0, "No one is sharing this version right now"),
+      ).problem,
+    ).toBe(
+      "Ebook: the download stopped with an error\nAudiobook: No one is sharing this version right now",
+    )
+  })
+
+  test("shows a retried import as stuck, without the server's own details", () => {
+    const { problem, pick } = card(
+      format("importing", 1, "ENOSPC: no space left, open '/data/assets/x'"),
+      ready,
+    )
+    expect(problem).toBe(
+      "Ebook: couldn’t be added to your library yet. The server keeps trying.",
+    )
+    expect(pick).toEqual([])
+  })
+
+  test("drops an old reason once the format is in or the request is closed", () => {
+    expect(card(format("ready", 1, "old"), none).problem).toBeNull()
+    expect(
+      card(format("failed", 0, "old"), none, {
+        closedAt: "2026-01-01T00:00:00Z",
+      }).problem,
+    ).toBeNull()
+  })
+
   test("reports a request with no work underway as pending", () => {
     expect(card(none, none)).toMatchObject({
       status: "Request pending",
@@ -233,26 +265,46 @@ describe("request card", () => {
 
 describe("format availability", () => {
   const both = ["ebook", "audio"] as const
+  const no = () => false
   test("is not found only when no format in scope has a usable release", () => {
-    expect(formatAvailability(both, () => false)).toEqual({
+    expect(formatAvailability(both, no, no)).toEqual({
       missing: ["ebook", "audio"],
+      unsure: [],
       notFound: true,
       available: null,
       line: null,
     })
-    expect(formatAvailability(both, (format) => format === "audio")).toEqual({
+    expect(
+      formatAvailability(both, (format) => format === "audio", no),
+    ).toEqual({
       missing: ["ebook"],
+      unsure: [],
       notFound: false,
       available: "audio",
       line: "Audiobook available · no EPUB yet",
     })
-    expect(formatAvailability(both, (format) => format === "ebook")).toEqual({
+    expect(
+      formatAvailability(both, (format) => format === "ebook", no),
+    ).toEqual({
       missing: ["audio"],
+      unsure: [],
       notFound: false,
       available: "ebook",
       line: "Ebook available · no audiobook yet",
     })
-    expect(formatAvailability(["ebook"], () => false).notFound).toBe(true)
-    expect(formatAvailability(both, () => true).line).toBeNull()
+    expect(formatAvailability(["ebook"], no, no).notFound).toBe(true)
+    expect(formatAvailability(both, () => true, no).line).toBeNull()
+  })
+
+  test("is unsure of a missing format while a collection could not be opened", () => {
+    const audioOnly = (format: string) => format === "audio"
+    expect(formatAvailability(both, audioOnly, () => true)).toEqual({
+      missing: ["ebook"],
+      unsure: ["ebook"],
+      notFound: false,
+      available: "audio",
+      line: null,
+    })
+    expect(formatAvailability(both, no, audioOnly).unsure).toEqual(["audio"])
   })
 })

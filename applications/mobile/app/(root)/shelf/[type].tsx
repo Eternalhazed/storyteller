@@ -5,21 +5,24 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { BackButton } from "@/components/BackButton"
 import { BookGrid } from "@/components/BookGrid"
+import { THUMBNAIL_HEIGHT_RATIO } from "@/components/BookThumbnail"
 import { ScreenBackButton } from "@/components/ScreenBackButton"
 import { ShelfItem, shelfItemKey } from "@/components/Shelf"
 import { calculateBookGridLayout } from "@/components/bookGridLayout"
 import { Text } from "@/components/ui/text"
 import { type BookWithRelations } from "@/database/books"
 import { type Collection } from "@/database/collections"
+import { useGridPosition } from "@/hooks/useGridPosition"
 import { useHomeSeriesInputs } from "@/hooks/useHomeSeriesInputs"
 import { useReadingPersonalization } from "@/hooks/useReadingPersonalization"
 import { useServerShelves } from "@/hooks/useServerShelves"
 import { usesSystemHeader } from "@/lib/nativeChrome"
-import { buildHomeSections } from "@/store/homeSections"
+import { type HomeItem, buildHomeSections } from "@/store/homeSections"
 import { useListBooksQuery, useListCollectionsQuery } from "@/store/localApi"
 
 const EMPTY_BOOKS: BookWithRelations[] = []
 const EMPTY_COLLECTIONS: Collection[] = []
+const EMPTY_ITEMS: HomeItem<BookWithRelations>[] = []
 
 /** The Home section each "View all" route shows, in full. */
 const SECTION_FOR_TYPE: Record<string, string> = {
@@ -78,6 +81,11 @@ export default function ShelfScreen() {
     seriesNext,
   ])
 
+  const position = useGridPosition(section?.items ?? EMPTY_ITEMS, numColumns, {
+    keyOf: shelfItemKey,
+    rowHeight: Math.round(thumbnailWidth * THUMBNAIL_HEIGHT_RATIO) + 70,
+  })
+
   const mode =
     sectionId === "jumpBackIn"
       ? "reading"
@@ -106,8 +114,8 @@ export default function ShelfScreen() {
           </View>
         )}
         <FlatList
-          key={numColumns}
-          numColumns={numColumns}
+          key={position.key}
+          {...position.props}
           data={section.items}
           keyExtractor={shelfItemKey}
           contentInsetAdjustmentBehavior={

@@ -93,7 +93,6 @@ export function BookGrid({
 
         <KeyboardGestureArea style={{ flex: 1 }} enableSwipeToDismiss>
           <BookLegendList
-            key={numColumns}
             className="flex-1"
             contentContainerClassName="px-safe-or-3"
             data={books}

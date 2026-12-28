@@ -97,7 +97,8 @@ export default function RequestsScreen() {
       ) : requests?.length ? (
         <View className="gap-2">
           {requests.map((request) => {
-            const { status, title, retrySync } = getRequestCard(request)
+            const { status, problem, title, retrySync } =
+              getRequestCard(request)
             return (
               <View
                 key={request.uuid}
@@ -116,6 +117,7 @@ export default function RequestsScreen() {
                       <Text className="text-muted-foreground text-sm">
                         {status}
                       </Text>
+                      {problem && <Text className="text-sm">{problem}</Text>}
                     </View>
                     <Icon
                       as={ChevronRight}

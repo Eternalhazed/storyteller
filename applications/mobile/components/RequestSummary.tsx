@@ -464,6 +464,9 @@ export function RequestSummary({
             </Menu>
           </View>
         </View>
+        {card.problem && (
+          <Text className="text-muted-foreground text-xs">{card.problem}</Text>
+        )}
         {errorMessage}
       </View>
     )
@@ -484,6 +487,7 @@ export function RequestSummary({
         />
       )}
       <Text className="text-muted-foreground text-sm">{card.status}</Text>
+      {card.problem && <Text className="text-sm">{card.problem}</Text>}
       {(card.pick.length > 0 || card.retrySync) && (
         <View className="flex-row flex-wrap gap-2">
           {card.pick.map((format) => (

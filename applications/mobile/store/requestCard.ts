@@ -21,13 +21,16 @@ export function availabilityLine(available: RequestFormat): string {
 /**
  * What a release search found for the formats in scope. A recommendation is
  * not found only when no format has a usable release; otherwise the line
- * names the format that can be fetched now.
+ * names the format that can be fetched now. A missing format is `unsure` when
+ * a collection that may hold it could not be opened.
  */
 export function formatAvailability(
   formats: readonly RequestFormat[],
   usable: (format: RequestFormat) => boolean,
+  unopened: (format: RequestFormat) => boolean,
 ): {
   missing: RequestFormat[]
+  unsure: RequestFormat[]
   notFound: boolean
   /** The one format found, when another in scope was not. */
   available: RequestFormat | null
@@ -39,11 +42,13 @@ export function formatAvailability(
     !notFound && missing.length
       ? (formats.find((format) => !missing.includes(format)) ?? null)
       : null
+  const unsure = missing.filter(unopened)
   return {
     missing,
+    unsure,
     notFound,
     available,
-    line: available && availabilityLine(available),
+    line: available && !unsure.length ? availabilityLine(available) : null,
   }
 }
 
@@ -74,6 +79,29 @@ function describeFormat(
       return { label: `${label} download stalled` }
     case "failed":
       return { label: `Couldn't get the ${label.toLowerCase()}` }
+    case "ready":
+    case "none":
+      return null
+  }
+}
+
+/** Why a format is held up, in the server's words where they help. */
+function describeProblem(
+  format: RequestFormat,
+  { status, error }: FormatView,
+): string | null {
+  if (!error) return null
+  const label = REQUEST_FORMAT_LABEL[format]
+  switch (status) {
+    case "failed":
+    case "choosing":
+    case "stalled":
+      return error.startsWith(`${label}: `) ? error : `${label}: ${error}`
+    // These are retried, and the raw reason is for whoever runs the server.
+    case "importing":
+      return `${label}: couldn’t be added to your library yet. The server keeps trying.`
+    case "downloading":
+      return `${label}: the download source isn’t answering. The server keeps trying.`
     case "ready":
     case "none":
       return null
@@ -132,6 +160,7 @@ export function getRequestCard({
     return {
       title: work.title,
       status: "Closed",
+      problem: null,
       primary: null,
       pick: [] as RequestFormat[],
       retrySync: false,
@@ -164,9 +193,17 @@ export function getRequestCard({
   if (canPickRequestRelease(ebook.status)) pick.push("ebook")
   if (canPickRequestRelease(audio.status)) pick.push("audio")
 
+  const problem = [
+    describeProblem("ebook", ebook),
+    describeProblem("audio", audio),
+  ]
+    .filter(Boolean)
+    .join("\n")
+
   return {
     title: work.title,
     status,
+    problem: problem || null,
     ...(percent !== undefined && { percent }),
     primary,
     pick,

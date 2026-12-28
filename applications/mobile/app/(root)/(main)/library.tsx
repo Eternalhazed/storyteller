@@ -11,9 +11,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
 import {
@@ -48,6 +46,7 @@ import { Menu } from "@/components/ui/menu"
 import { Text } from "@/components/ui/text"
 import type { BookWithRelations as Book } from "@/database/books"
 import { useAccountPreference } from "@/hooks/useAccountPreference"
+import { useGridPosition } from "@/hooks/useGridPosition"
 import { useIsFocused } from "@/hooks/useIsFocused"
 import {
   useLibraryIndex,
@@ -72,6 +71,7 @@ import { randomUUID, type UUID } from "@/uuid"
 
 const emptyBooks: Book[] = []
 const defaults = { filter: initialFilter, grid: true }
+const bookKey = (book: Book) => book.uuid
 
 const LibraryItem = memo(function LibraryItem({
   book,
@@ -212,32 +212,14 @@ function Library({ books }: { books: Book[] }) {
       )
     : 1
   const itemWidth = Math.floor(available / columns)
-  const list = useRef<FlatList<Book>>(null)
-  const anchor = useRef<UUID | null>(null)
-  const onVisible = useCallback(
-    ({ viewableItems }: { viewableItems: { item: Book }[] }) => {
-      if (viewableItems[0]) anchor.current = viewableItems[0].item.uuid
-    },
-    [],
-  )
-  // Snapshot the first visible book only when the list needs to remount.
-  const [layout, setLayout] = useState({ grid, columns, row: 0 })
-  useLayoutEffect(() => {
-    if (layout.grid === grid && layout.columns === columns) return
-    const uuid = anchor.current
-    const position = uuid ? results.findIndex((book) => book.uuid === uuid) : 0
-    setLayout({
-      grid,
-      columns,
-      row: Math.floor(Math.max(0, position) / columns),
-    })
-  }, [columns, grid, layout, results])
   const rowHeight = grid ? Math.round((itemWidth - 12) * 1.48) + 96 : 130
   const rows = Math.ceil(height / rowHeight)
-  const resetScroll = useCallback(() => {
-    anchor.current = null
-    list.current?.scrollToOffset({ offset: 0, animated: false })
-  }, [])
+  const position = useGridPosition(results, columns, {
+    keyOf: bookKey,
+    rowHeight,
+    mode: grid ? "grid" : "list",
+  })
+  const resetScroll = position.reset
   const onOpen = useCallback(
     (uuid: UUID) => {
       if (wide) setSelected(uuid)
@@ -559,24 +541,13 @@ function Library({ books }: { books: Book[] }) {
           </Text>
         )}
         <FlatList
-          ref={list}
-          key={`${layout.grid}:${layout.columns}`}
-          numColumns={layout.columns}
+          key={position.key}
+          {...position.props}
           windowSize={5}
           initialNumToRender={rows}
           maxToRenderPerBatch={rows}
           data={results}
-          keyExtractor={(item) => item.uuid}
-          initialScrollIndex={
-            layout.row * layout.columns < results.length ? layout.row : 0
-          }
-          onViewableItemsChanged={onVisible}
-          onScrollToIndexFailed={({ index, averageItemLength }) =>
-            list.current?.scrollToOffset({
-              offset: index * (averageItemLength || rowHeight),
-              animated: false,
-            })
-          }
+          keyExtractor={bookKey}
           refreshing={isLoading}
           onRefresh={refetch}
           keyboardDismissMode="on-drag"

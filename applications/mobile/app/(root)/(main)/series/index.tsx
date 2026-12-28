@@ -1,12 +1,5 @@
 import { Link, useLocalSearchParams } from "expo-router"
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   FlatList,
   Pressable,
@@ -28,9 +21,10 @@ import {
 } from "@/components/seriesLabel"
 import { Button } from "@/components/ui/button"
 import { Text } from "@/components/ui/text"
+import { useGridPosition } from "@/hooks/useGridPosition"
 import { useSeriesProgress } from "@/hooks/useSeriesProgress"
 import { useListBooksQuery } from "@/store/localApi"
-import type { SeriesState } from "@/store/seriesProgress"
+import type { SeriesProgress, SeriesState } from "@/store/seriesProgress"
 
 const SORTS = ["Recently active", "Most ahead", "Not started", "A–Z"] as const
 const FILTERS: { label: string; value: SeriesState | "all" }[] = [
@@ -39,6 +33,10 @@ const FILTERS: { label: string; value: SeriesState | "all" }[] = [
   { label: "Not started", value: "notStarted" },
   { label: "Caught up", value: "caughtUp" },
 ]
+
+const ROW_HEIGHT = 88 + 24 + 12
+const seriesKey = (entry: SeriesProgress) =>
+  `${entry.books[0]?.serverUuid}:${entry.uuid}`
 
 export default function SeriesListScreen() {
   const allSeries = useSeriesProgress()
@@ -52,7 +50,6 @@ export default function SeriesListScreen() {
   const insets = useSafeAreaInsets()
   const availableWidth =
     width - insets.left - insets.right - useNavigationRailWidth()
-  const anchor = useRef(0)
   useEffect(() => {
     const target = FILTERS.find(({ value }) => value === params.filter)
     if (target) setFilter(target.value)
@@ -84,55 +81,32 @@ export default function SeriesListScreen() {
     })
   }, [allSeries, filter, sort])
 
-  const list = useRef<FlatList<(typeof series)[number]>>(null)
-  const rows = Math.ceil(height / (88 + 24 + 12))
-  const [layout, setLayout] = useState({ columns, row: 0 })
-  useLayoutEffect(() => {
-    if (layout.columns === columns) return
-    const position = Math.min(anchor.current, Math.max(0, series.length - 1))
-    setLayout({ columns, row: Math.floor(position / columns) })
-  }, [columns, layout, series.length])
-  const trackAnchor = useCallback(
-    ({
-      viewableItems,
-    }: {
-      viewableItems: { index?: number | null | undefined }[]
-    }) => {
-      const first = viewableItems[0]?.index
-      if (first != null) anchor.current = first
-    },
-    [],
-  )
+  const rows = Math.ceil(height / ROW_HEIGHT)
+  const position = useGridPosition(series, columns, {
+    keyOf: seriesKey,
+    rowHeight: ROW_HEIGHT,
+  })
   if (isLoading) return <LoadingView />
 
   return (
     <View className="flex-1">
       <FlatList
-        key={layout.columns}
+        key={position.key}
+        {...position.props}
         data={series}
-        numColumns={layout.columns}
         windowSize={5}
         initialNumToRender={rows}
         maxToRenderPerBatch={rows}
-        initialScrollIndex={
-          layout.row * layout.columns < series.length ? layout.row : 0
-        }
-        onScrollToIndexFailed={({ index, averageItemLength }) => {
-          list.current?.scrollToOffset({
-            offset: averageItemLength * index,
-            animated: false,
-          })
-        }}
-        ref={list}
-        onViewableItemsChanged={trackAnchor}
-        keyExtractor={(entry) => `${entry.books[0]?.serverUuid}:${entry.uuid}`}
+        keyExtractor={seriesKey}
         contentContainerStyle={{
           paddingLeft: insets.left + 18,
           paddingRight: insets.right + 18,
           paddingBottom: 160,
           gap: 12,
         }}
-        columnWrapperStyle={layout.columns > 1 ? { gap: 12 } : undefined}
+        columnWrapperStyle={
+          position.props.numColumns > 1 ? { gap: 12 } : undefined
+        }
         ListHeaderComponent={
           <View className="gap-3 py-3">
             <Text className="text-muted-foreground text-sm">
