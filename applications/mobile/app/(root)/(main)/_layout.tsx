@@ -28,6 +28,7 @@ function BrowseTabs() {
     <Tabs
       backBehavior="history"
       screenOptions={{
+        freezeOnBlur: true,
         headerShown: true,
         headerStyle: { backgroundColor: background },
         headerTintColor: foreground,

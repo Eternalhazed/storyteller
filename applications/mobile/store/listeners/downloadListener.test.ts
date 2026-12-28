@@ -13,6 +13,8 @@ const fixture = vi.hoisted(() => ({
   status: "QUEUED",
   format: "ebook",
   progress: 0,
+  writes: [] as number[],
+  shown: [] as number[],
   archive: false,
   extracted: false,
   audiobook: true,
@@ -48,8 +50,13 @@ vi.mock("expo-file-system", () => ({
   },
 }))
 vi.mock("expo-file-system/legacy", () => ({
-  createDownloadResumable: () => ({
-    downloadAsync: fixture.request,
+  createDownloadResumable: (
+    _url: string,
+    _path: string,
+    _options: unknown,
+    progress: unknown,
+  ) => ({
+    downloadAsync: () => fixture.request(progress),
     cancelAsync: vi.fn(),
   }),
 }))
@@ -82,11 +89,16 @@ vi.mock("@/database/books", () => ({
 vi.mock("@/database/db", () => ({
   rawDb: { flushPendingReactiveQueries: vi.fn() },
   db: {
+    transaction() {
+      return { execute: (work: (db: unknown) => Promise<void>) => work(this) }
+    },
     updateTable: () => ({
       set: (update: { downloadStatus?: string; downloadProgress?: number }) => {
         const write = async () => {
           fixture.status = update.downloadStatus ?? fixture.status
           fixture.progress = update.downloadProgress ?? fixture.progress
+          if (update.downloadProgress !== undefined)
+            fixture.writes.push(update.downloadProgress)
           return { numUpdatedRows: 1n }
         }
         const query = {
@@ -97,7 +109,13 @@ vi.mock("@/database/db", () => ({
         return query
       },
     }),
-    selectFrom: () => ({ select: () => ({ where: () => ({}) }) }),
+    selectFrom: () => ({
+      select: () => ({
+        where: () => ({
+          executeTakeFirstOrThrow: () => ({ downloadStatus: fixture.status }),
+        }),
+      }),
+    }),
   },
 }))
 vi.mock("@/modules/readium", () => ({
@@ -140,13 +158,27 @@ vi.mock("@/store/localApi", () => ({
       },
       deleteBook: { matchFulfilled: () => false, matchRejected: () => false },
       getGlobalPreferences: { matchFulfilled: () => false },
+      listBooks: {
+        select: () => () => ({ data: [{ uuid: fixture.bookUuid }] }),
+      },
       refreshBookXray: { initiate: () => ({ type: "refresh" }) },
       refreshBookMaps: {
         initiate: (args: unknown) => () => fixture.refreshMaps(args),
       },
     },
     util: {
-      updateQueryData: () => ({ type: "update" }),
+      updateQueryData: (
+        endpoint: string,
+        _args: unknown,
+        update: (data: unknown) => void,
+      ) => {
+        if (endpoint === "listBooks") {
+          const edition = { downloadProgress: 0 }
+          update([{ [fixture.format]: edition }])
+          fixture.shown.push(edition.downloadProgress)
+        }
+        return { type: "update" }
+      },
       invalidateTags: () => ({ type: "invalidate" }),
     },
   },
@@ -212,6 +244,37 @@ test("HTTP and extraction failure discard only their partial format before a cle
   expect(starts).toEqual(
     Array.from({ length: 3 }, () => ({ archive: false, extracted: false })),
   )
+})
+
+test("download progress is saved in steps of ten percent without skipping completion", async () => {
+  const store = configureStore({
+    reducer: {
+      bookshelf: bookshelfSlice.reducer,
+      transferFeedback: transferFeedbackSlice.reducer,
+    },
+    middleware: (defaults) => defaults().prepend(listenerMiddleware.middleware),
+  })
+  fixture.status = "QUEUED"
+  fixture.writes.length = 0
+  fixture.shown.length = 0
+  fixture.request.mockImplementationOnce(async (progress) => {
+    for (const totalBytesWritten of [1, 250, 251, 254, 260, 998, 1000]) {
+      await progress({ totalBytesWritten, totalBytesExpectedToWrite: 1000 })
+      await vi.advanceTimersByTimeAsync(250)
+    }
+    return { status: 200 }
+  })
+  vi.stubGlobal("window", globalThis)
+  vi.useFakeTimers()
+  try {
+    store.dispatch({ type: "enqueue" })
+    await vi.waitFor(() => expect(fixture.status).toBe("DOWNLOADED"))
+    expect(fixture.writes).toEqual([0, 25, 100, 100])
+    expect(fixture.shown).toEqual([0, 25, 26, 100, 100])
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
 })
 
 test("a read-along with an unlisted clip target is repaired instead of becoming downloaded", async () => {

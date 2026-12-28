@@ -99,6 +99,8 @@ export function Shelf({
 
       <FlatList
         horizontal
+        initialNumToRender={Math.ceil(width / (coverWidth + 16)) + 1}
+        windowSize={3}
         data={items}
         keyExtractor={shelfItemKey}
         contentContainerClassName="gap-4 pr-safe-or-4"

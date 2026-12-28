@@ -37,7 +37,7 @@ import { Menu, type MenuAction } from "./ui/menu"
 import { Text } from "./ui/text"
 
 const DEFAULT_THUMBNAIL_WIDTH = 116
-const THUMBNAIL_HEIGHT_RATIO = 176 / 116
+export const THUMBNAIL_HEIGHT_RATIO = 176 / 116
 
 interface Props {
   book: BookWithRelations

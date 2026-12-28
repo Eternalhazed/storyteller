@@ -78,6 +78,9 @@ import { type UUID, randomUUID } from "@/uuid"
 import { matchesBookFormat, runBookOperation } from "./bookOperations"
 import { stopBookPlayback } from "./bookPlayback"
 import { downloadLifecycle } from "./downloadLifecycle"
+import { getProgress } from "./finish"
+import { NEARLY_DONE_FROM, percent, timeAgo } from "./homeSections"
+import { isStandaloneAudiobookLocator } from "./locatorFormat"
 import {
   type ShortlistChange,
   applyShortlistChange,
@@ -99,6 +102,44 @@ import { shouldDeleteBookXray } from "./persistence/xrayCache"
 import { bookshelfSlice } from "./slices/bookshelfSlice"
 import { holdsPlayerPosition } from "./slices/passageSlice"
 import { transferFeedbackSlice } from "./slices/transferFeedbackSlice"
+
+function changesListPosition(
+  books: BookWithRelations[],
+  book: BookWithRelations,
+  locator: ReadiumLocator,
+  timestamp: number,
+) {
+  const position = book.position
+  if (!position) return true
+  const before = getProgress(position.locator)
+  const after = getProgress(locator)
+  if (
+    percent(before) !== percent(after) ||
+    before > 0 !== after > 0 ||
+    before >= NEARLY_DONE_FROM !== after >= NEARLY_DONE_FROM ||
+    isStandaloneAudiobookLocator(position.locator) !==
+      isStandaloneAudiobookLocator(locator) ||
+    timeAgo(position.timestamp, timestamp) !== timeAgo(timestamp, timestamp)
+  )
+    return true
+
+  // Recently opened and Progress sort on exact values, including ties.
+  const low = Math.min(before, after)
+  const high = Math.max(before, after)
+  return books.some((other) => {
+    if (other === book || !other.position) return false
+    const last = other.position.timestamp
+    if (
+      timestamp > position.timestamp &&
+      position.timestamp <= last &&
+      last <= timestamp
+    )
+      return true
+    if (before === after) return false
+    const progress = getProgress(other.position.locator)
+    return low <= progress && progress <= high
+  })
+}
 
 export const localApi = createApi({
   reducerPath: "localApi",
@@ -252,23 +293,20 @@ export const localApi = createApi({
               const updated: BookWithRelations[] = camelCaseRows(
                 parseArray(reactiveResult.rows),
               )
-              const currentMap = new Map(
-                current(draft).map((book) => [book.uuid, book]),
-              )
-              const result: BookWithRelations[] = []
-              for (const book of updated) {
-                const currentBook = currentMap.get(book.uuid)
-                if (!currentBook) {
-                  result.push(book)
-                  continue
+              const previous = current(draft)
+              let byUuid: Map<UUID, BookWithRelations> | undefined
+              let changed = previous.length !== updated.length
+              for (const [index, book] of updated.entries()) {
+                let old = previous[index]
+                if (old?.uuid !== book.uuid) {
+                  changed = true
+                  byUuid ??= new Map(previous.map((row) => [row.uuid, row]))
+                  old = byUuid.get(book.uuid)
                 }
-                if (deepEquals(currentBook, book)) {
-                  result.push(currentBook)
-                  continue
-                }
-                result.push(book)
+                if (old && deepEquals(old, book)) updated[index] = old
+                else changed = true
               }
-              return result
+              return changed ? updated : undefined
             })
           },
         })
@@ -747,11 +785,9 @@ export const localApi = createApi({
         { bookUuid, locator, timestamp, username },
         { dispatch, queryFulfilled, getState },
       ) {
+        const selectBook = localApi.endpoints.getBook.select({ uuid: bookUuid })
         const owner =
-          username ??
-          localApi.endpoints.getBook.select({ uuid: bookUuid })(
-            getState() as RootState,
-          ).data?.readerUsername
+          username ?? selectBook(getState() as RootState).data?.readerUsername
         function apply(book: BookWithRelations | null | undefined) {
           if (
             !book?.position ||
@@ -766,14 +802,36 @@ export const localApi = createApi({
           localApi.util.updateQueryData("getBook", { uuid: bookUuid }, apply),
         )
         await queryFulfilled.then(() => {
-          // Don't reload every book and its relations on every sentence.
-          // The list and the open book must still agree when returning to a tab.
+          const state = getState() as RootState
+          const open = selectBook(state).data
+          if (
+            open?.position &&
+            open.readerUsername === owner &&
+            open.position.timestamp > timestamp
+          )
+            return
+          const books = localApi.endpoints.listBooks.select()(state).data
+          const index = books?.findIndex((row) => row.uuid === bookUuid) ?? -1
+          const book = books?.[index]
+          // A first position needs the database-generated identity and creation date.
+          if (
+            (book && book.readerUsername === owner && !book.position) ||
+            (open && open.readerUsername === owner && !open.position)
+          ) {
+            dispatch(localApi.util.invalidateTags(["Books"]))
+            return
+          }
+          if (!books || !book || book.readerUsername !== owner) return
+          // Pauses, stops and manual reading still publish the precise checkpoint.
+          if (
+            state.bookshelf.isPlaying &&
+            state.bookshelf.currentlyPlayingBookUuid === bookUuid &&
+            !changesListPosition(books, book, locator, timestamp)
+          )
+            return
           dispatch(
             localApi.util.updateQueryData("listBooks", undefined, (draft) => {
-              const index = current(draft).findIndex(
-                (row) => row.uuid === bookUuid,
-              )
-              if (index >= 0) apply(draft[index])
+              apply(draft[index])
             }),
           )
         }, patch.undo)

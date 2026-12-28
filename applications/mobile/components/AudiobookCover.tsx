@@ -43,6 +43,8 @@ export function AudiobookCover({ book, style }: Props) {
 
   return (
     <Image
+      recyclingKey={`${book.uuid}:${useTextArt ? "text" : "audio"}`}
+      cachePolicy="memory-disk"
       style={[
         {
           flex: 1,

@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 
 import { AudibleRating } from "./AudibleRating"
 import { BackButton } from "./BackButton"
-import { BookThumbnail } from "./BookThumbnail"
+import { BookThumbnail, THUMBNAIL_HEIGHT_RATIO } from "./BookThumbnail"
 import { MiniPlayerWidget } from "./MiniPlayerWidget"
 import { ScreenBackButton } from "./ScreenBackButton"
 import { calculateBookGridLayout } from "./bookGridLayout"
@@ -108,7 +108,10 @@ export function BookGrid({
             numColumns={numColumns}
             keyExtractor={(book) => book.uuid}
             recycleItems
-            drawDistance={dimensions.height}
+            estimatedItemSize={
+              Math.round(thumbnailWidth * THUMBNAIL_HEIGHT_RATIO) + 70
+            }
+            drawDistance={dimensions.height / 2}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="always"
             renderScrollComponent={(props) => (

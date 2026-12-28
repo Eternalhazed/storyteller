@@ -1,12 +1,24 @@
+import { skipToken } from "@reduxjs/toolkit/query"
+
 import { seriesCoverLabel } from "@/components/seriesLabel"
 import { type BookWithRelations } from "@/database/books"
-import { useSeriesProgress } from "./useSeriesProgress"
+import { useListBooksQuery } from "@/store/localApi"
+import { localSeriesApi } from "@/store/localSeriesApi"
+
+import { cachedSeriesProgress } from "./useSeriesProgress"
 
 /** The byline for a book in a series, otherwise null. */
 export function useSeriesCoverLabel(book: BookWithRelations, enabled = true) {
-  const progress = useSeriesProgress(
-    undefined,
-    enabled && book.series.length > 0,
-  )
-  return enabled ? seriesCoverLabel(book, progress) : null
+  const arg = enabled && book.series.length > 0 ? undefined : skipToken
+  const { data: snapshot } =
+    localSeriesApi.useListLocalSeriesSummariesQuery(arg)
+  const { label } = useListBooksQuery(arg, {
+    selectFromResult: ({ data }) => ({
+      label:
+        arg === skipToken
+          ? null
+          : seriesCoverLabel(book, cachedSeriesProgress(data, snapshot)),
+    }),
+  })
+  return label
 }

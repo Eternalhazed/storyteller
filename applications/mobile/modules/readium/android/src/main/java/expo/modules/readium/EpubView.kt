@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.text.Html
 import android.util.Base64
 import android.util.Log
@@ -173,6 +174,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         // scrolled for this long and, when paginated, sits on a page boundary.
         private const val VIEWPORT_QUIET_MS = 120
         private const val VIEWPORT_SETTLE_POLL_MS = 50L
+        private const val ECHO_WINDOW_MS = 2_000L
         private const val XRAY_MENTION_GROUP = "xray-mention"
     }
 
@@ -293,6 +295,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     private var changingResource = false
     private var lastEmittedLocator: Locator? = null
+    // Emitted positions React has not echoed back as a prop yet, oldest first.
+    private val unechoedLocators = ArrayDeque<Pair<Locator, Long>>()
     private var firstPageLoaded = CompletableDeferred<Unit>()
     private val scrollModeChapterNavigator = ScrollModeChapterNavigator()
     private var displayedLocator: Locator? = null
@@ -320,6 +324,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var publicationBase: AbsoluteUrl? = null
     private var readerScrollInProgress = false
     private var narrationDetached = false
+    private var cueDetached = false
     private var narrationDirection: String? = null
     private var narrationFollowJob: Job? = null
     private var pageCrossingJob: Job? = null
@@ -423,7 +428,8 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                     style.id = 'storyteller-custom-fonts';
                     document.head.appendChild(style);
                   }
-                  style.textContent = ${JSONObject.quote(css)};
+                  const css = ${JSONObject.quote(css)};
+                  if (style.textContent !== css) style.textContent = css;
                 })();
                 """.trimIndent()
             )
@@ -456,7 +462,19 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
 
     private fun emitLocatorChange(locator: Locator) {
         lastEmittedLocator = locator
+        unechoedLocators.addLast(locator to SystemClock.uptimeMillis())
         onLocatorChange(locator.toJSON().toMap())
+    }
+
+    // While the reader keeps moving, the echo of an earlier position can arrive
+    // after a newer one was emitted. It is not a request to go back there. The
+    // age limit keeps a real jump to a page seen a moment ago working.
+    private fun isEcho(locator: Locator?): Boolean {
+        val oldest = SystemClock.uptimeMillis() - ECHO_WINDOW_MS
+        while ((unechoedLocators.firstOrNull()?.second ?: oldest) < oldest) unechoedLocators.removeFirst()
+        val index = unechoedLocators.indexOfLast { isSameLocatorPosition(it.first, locator) }
+        repeat(index + 1) { unechoedLocators.removeFirst() }
+        return index >= 0 || isSameLocatorPosition(locator, lastEmittedLocator)
     }
 
     private fun cancelNarrationMovement() {
@@ -504,7 +522,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 }
                 return@post
             }
-            if (readerMovementOrigin != null) {
+            if (readerScrollInProgress) {
+                // Already reported: a drag scrolls on every frame.
+                readerMovementOrigin = null
+            } else if (readerMovementOrigin != null) {
                 // This is a physical WebView scroll, not merely a finger drag.
                 // A Readium locator will follow after the scroll settles.
                 readerMovementOrigin = null
@@ -572,9 +593,10 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         detachedResizeAnchor = null
         detachedResizePending = false
         if (!narrationDetached && props?.isPlaying == true) {
+            // updateNarration restyles the page once it rests: recolouring a
+            // whole chapter here would stall the first frames of the drag.
             narrationDetached = true
             cancelNarrationMovement()
-            refreshCue()
         }
         onReaderMovement(mapOf(
             "locator" to locator.toJSON().toMap(),
@@ -727,7 +749,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
                 val following = if (wasDetached) viewport.startVisible else visible
                 narrationDetached = !following
                 if (!narrationDetached) detachedResizeAnchor = null
-                if (narrationDetached != wasDetached) refreshCue()
+                if (narrationDetached != cueDetached) refreshCue()
                 val direction = when {
                     following -> null
                     visible -> "behind"
@@ -962,7 +984,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         val enteredPageLayout = oldProps?.scrollMode == true && !finalProps.scrollMode
         val locatorChangedFromExternalUpdate = finalProps.locator != null &&
             !isSameLocatorPosition(finalProps.locator, oldProps?.locator) &&
-            !isSameLocatorPosition(finalProps.locator, lastEmittedLocator)
+            !isEcho(finalProps.locator)
         if (locatorChangedFromExternalUpdate && resizeRestoreJob?.isActive == true) cancelResizeRestore()
         val playbackStarted = finalProps.isPlaying && oldProps?.isPlaying != true
         val layoutChange = LayoutChange(
@@ -2139,6 +2161,7 @@ class EpubView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (state.cueScript.isEmpty()) return
         val snapshot = liveNarration()
         val playing = state.isPlaying && snapshot?.playing == true
+        cueDetached = narrationDetached
         val cue = if (playing) snapshot else player?.pausedCue?.takeIf {
             it.bookUuid == state.bookUuid && it.queueId == snapshot?.queueId
         } ?: snapshot

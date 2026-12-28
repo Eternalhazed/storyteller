@@ -52,7 +52,13 @@ export function useSeriesProgress(
     enabled ? undefined : skipToken,
   )
   if (!enabled) return EMPTY_PROGRESS
-  const list = suppliedBooks ?? books
+  return cachedSeriesProgress(suppliedBooks ?? books, snapshot)
+}
+
+export function cachedSeriesProgress(
+  list: readonly BookWithRelations[] = EMPTY_BOOKS,
+  snapshot?: AccountSeriesSummaries[],
+) {
   const day = Math.floor(Date.now() / 86_400_000)
   const cached = progressByBooks.get(list)
   if (cached?.day === day && cached.snapshot === snapshot)

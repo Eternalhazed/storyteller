@@ -34,7 +34,29 @@ export function requestErrorMessage(error: unknown, fallback: string) {
       return "This format is already on its way."
     case "not-failed":
       return "This narration sync no longer needs a retry."
-    case "adapter":
+    case "adapter": {
+      const { data } = error as {
+        data: { reason?: unknown; retryAfter?: unknown }
+      }
+      if (data.reason === "source-signed-out") {
+        return "The download source needs its sign-in renewed. Ask whoever runs the server to sign in again."
+      }
+      if (data.reason === "rate-limited" || requestErrorStatus(error) === 429) {
+        const seconds = data.retryAfter
+        if (typeof seconds !== "number" || !Number.isFinite(seconds)) {
+          return "The download source is busy. Try again in a few minutes."
+        }
+        if (seconds <= 1)
+          return "The download source is busy. Try again in a moment."
+        const minutes = Math.ceil(seconds / 60)
+        const wait =
+          seconds < 60
+            ? `${seconds} seconds`
+            : `${minutes} minute${minutes === 1 ? "" : "s"}`
+        return `The download source is busy. Try again in ${wait}.`
+      }
+      return "The download source is unavailable right now. Try again later."
+    }
     case "no-infohash":
       return "The download source is unavailable right now. Try again later."
     default:

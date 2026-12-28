@@ -22,7 +22,11 @@ export default function RequestsScreen() {
   const { serverUuid, isLoading: loadingServer } = useRequestServer(
     params.serverUuid,
   )
-  const { config, isFetching: fetchingConfig } = useRequestConfig(serverUuid)
+  const {
+    config,
+    configFailure,
+    isFetching: fetchingConfig,
+  } = useRequestConfig(serverUuid)
   const focused = useIsFocused()
   const enabled = config?.enabled === true
   const [updateConfig, { isLoading: saving }] =
@@ -56,6 +60,10 @@ export default function RequestsScreen() {
     },
   )
 
+  const failure =
+    configFailure ??
+    (isError ? { message: "Could not load requests.", retry: refetch } : null)
+
   return (
     <RequestPage>
       {enabled && (
@@ -77,15 +85,15 @@ export default function RequestsScreen() {
       )}
       {loadingServer || (!config && fetchingConfig) || isLoading ? (
         <Text>Loading…</Text>
-      ) : !serverUuid || !enabled ? (
-        <Text>Book requests aren’t available on this server.</Text>
-      ) : isError ? (
+      ) : failure ? (
         <View className="items-start gap-2">
-          <RequestError>Could not load requests.</RequestError>
-          <Button variant="outline" onPress={() => refetch()}>
+          <RequestError>{failure.message}</RequestError>
+          <Button variant="outline" onPress={() => failure.retry()}>
             <Text>Try again</Text>
           </Button>
         </View>
+      ) : !serverUuid || !enabled ? (
+        <Text>Book requests aren’t available on this server.</Text>
       ) : requests?.length ? (
         <View className="gap-2">
           {requests.map((request) => {

@@ -37,6 +37,8 @@ export function EbookCover({ book, style }: Props) {
 
   return (
     <Image
+      recyclingKey={`${book.uuid}:text`}
+      cachePolicy="memory-disk"
       style={[
         {
           flex: 1,

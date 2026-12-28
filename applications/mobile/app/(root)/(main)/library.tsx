@@ -7,9 +7,11 @@ import {
   X,
 } from "lucide-react-native"
 import {
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -61,7 +63,6 @@ import {
   initialFilter,
   libraryBooks,
   type LibraryFilter,
-  type LibraryIndex,
   sorts,
 } from "@/store/library"
 import { useListBooksQuery, useListServersQuery } from "@/store/localApi"
@@ -72,29 +73,28 @@ import { randomUUID, type UUID } from "@/uuid"
 const emptyBooks: Book[] = []
 const defaults = { filter: initialFilter, grid: true }
 
-function LibraryItem({
+const LibraryItem = memo(function LibraryItem({
   book,
   grid,
   width,
-  index,
+  paused,
+  duration,
   selected,
   onOpen,
 }: {
   book: Book
   grid: boolean
   width: number
-  index: LibraryIndex
+  paused: boolean
+  duration: number | undefined
   selected: boolean
-  onOpen: () => void
+  onOpen: (uuid: UUID) => void
 }) {
   const available = formats.filter((format) => hasFormat(book, format, false))
   const downloaded = available.filter((format) => hasFormat(book, format, true))
   const percentRead = progressOf(book)
-  const status = isPaused(book, index.now, index.personal.get(book.uuid))
-    ? "Paused"
-    : book.status?.name
+  const status = paused ? "Paused" : book.status?.name
   const series = getFeaturedSeries(book)
-  const duration = audioSeconds(book, index)
   const progress = [
     status,
     percentRead && status !== "Read" ? percent(percentRead) : null,
@@ -107,7 +107,7 @@ function LibraryItem({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      onPress={onOpen}
+      onPress={() => onOpen(book.uuid)}
       style={grid ? { width } : undefined}
       className={cn(
         "active:bg-secondary gap-2 p-1.5",
@@ -165,7 +165,7 @@ function LibraryItem({
       </View>
     </Pressable>
   )
-}
+})
 
 function Library({ books }: { books: Book[] }) {
   const prefs = useAccountPreference("library.view", defaults)
@@ -180,7 +180,7 @@ function Library({ books }: { books: Book[] }) {
   const [title, setTitle] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const { width, fontScale } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   const rail = useNavigationRailWidth()
   const insets = useSafeAreaInsets()
   const [sceneWidth, setSceneWidth] = useState<number>()
@@ -214,21 +214,51 @@ function Library({ books }: { books: Book[] }) {
   const itemWidth = Math.floor(available / columns)
   const list = useRef<FlatList<Book>>(null)
   const anchor = useRef<UUID | null>(null)
-  const onVisible = useRef(
+  const onVisible = useCallback(
     ({ viewableItems }: { viewableItems: { item: Book }[] }) => {
       if (viewableItems[0]) anchor.current = viewableItems[0].item.uuid
     },
-  ).current
-  const position = anchor.current
-    ? Math.max(
-        0,
-        results.findIndex((book) => book.uuid === anchor.current),
-      )
-    : 0
-  function resetScroll() {
+    [],
+  )
+  // Snapshot the first visible book only when the list needs to remount.
+  const [layout, setLayout] = useState({ grid, columns, row: 0 })
+  useLayoutEffect(() => {
+    if (layout.grid === grid && layout.columns === columns) return
+    const uuid = anchor.current
+    const position = uuid ? results.findIndex((book) => book.uuid === uuid) : 0
+    setLayout({
+      grid,
+      columns,
+      row: Math.floor(Math.max(0, position) / columns),
+    })
+  }, [columns, grid, layout, results])
+  const rowHeight = grid ? Math.round((itemWidth - 12) * 1.48) + 96 : 130
+  const rows = Math.ceil(height / rowHeight)
+  const resetScroll = useCallback(() => {
     anchor.current = null
     list.current?.scrollToOffset({ offset: 0, animated: false })
-  }
+  }, [])
+  const onOpen = useCallback(
+    (uuid: UUID) => {
+      if (wide) setSelected(uuid)
+      else router.push({ pathname: "/book/[uuid]", params: { uuid } })
+    },
+    [router, wide],
+  )
+  const renderItem = useCallback(
+    ({ item }: { item: Book }) => (
+      <LibraryItem
+        book={item}
+        grid={grid}
+        width={itemWidth}
+        paused={isPaused(item, index.now, index.personal.get(item.uuid))}
+        duration={grid ? undefined : audioSeconds(item, index)}
+        selected={detail === item.uuid}
+        onOpen={onOpen}
+      />
+    ),
+    [detail, grid, index, itemWidth, onOpen],
+  )
   const { setValue } = prefs
   const change = useCallback(
     (next: LibraryFilter) => {
@@ -242,7 +272,7 @@ function Library({ books }: { books: Book[] }) {
         filter: { ...next, query: "" },
       })).catch(() => setError("Couldn’t save Library filters. Try again."))
     },
-    [setValue],
+    [resetScroll, setValue],
   )
   useEffect(() => {
     if (!focused || !saved.ready || !prefs.ready || (!downloaded && !shelf))
@@ -530,17 +560,20 @@ function Library({ books }: { books: Book[] }) {
         )}
         <FlatList
           ref={list}
-          key={`${grid}:${columns}`}
-          numColumns={columns}
+          key={`${layout.grid}:${layout.columns}`}
+          numColumns={layout.columns}
+          windowSize={5}
+          initialNumToRender={rows}
+          maxToRenderPerBatch={rows}
           data={results}
           keyExtractor={(item) => item.uuid}
-          initialScrollIndex={Math.floor(position / columns)}
+          initialScrollIndex={
+            layout.row * layout.columns < results.length ? layout.row : 0
+          }
           onViewableItemsChanged={onVisible}
           onScrollToIndexFailed={({ index, averageItemLength }) =>
             list.current?.scrollToOffset({
-              offset:
-                index *
-                (averageItemLength || (grid ? itemWidth * 1.5 + 96 : 130)),
+              offset: index * (averageItemLength || rowHeight),
               animated: false,
             })
           }
@@ -576,23 +609,7 @@ function Library({ books }: { books: Book[] }) {
               </View>
             )
           }
-          renderItem={({ item }) => (
-            <LibraryItem
-              book={item}
-              index={index}
-              grid={grid}
-              width={itemWidth}
-              selected={detail === item.uuid}
-              onOpen={() => {
-                if (wide) setSelected(item.uuid)
-                else
-                  router.push({
-                    pathname: "/book/[uuid]",
-                    params: { uuid: item.uuid },
-                  })
-              }}
-            />
-          )}
+          renderItem={renderItem}
         />
         <MiniPlayerWidget />
       </View>

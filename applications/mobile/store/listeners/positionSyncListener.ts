@@ -13,6 +13,12 @@ import { serverApi } from "@/store/serverApi"
 
 import { startAppListening } from "./listenerMiddleware"
 
+// Sending an unchanged position only asks whether another device is further
+// along, and the server opens the book to answer. Every few seconds for every
+// downloaded book is far too often for that.
+const UNCHANGED_INTERVAL_MS = 60_000
+const sentPositions = new Map<string, { timestamp: number; at: number }>()
+
 export async function syncPositions(dispatch: AppDispatch) {
   logger.debug("Syncing positions with server")
 
@@ -20,6 +26,15 @@ export async function syncPositions(dispatch: AppDispatch) {
 
   for (const position of positions) {
     const { bookUuid, timestamp, locator, serverUuid, username } = position
+
+    const key = `${serverUuid} ${username} ${bookUuid}`
+    const sent = sentPositions.get(key)
+    if (
+      sent?.timestamp === timestamp &&
+      Date.now() - sent.at < UNCHANGED_INTERVAL_MS
+    ) {
+      continue
+    }
 
     try {
       logger.debug(`Calling updatePosition`)
@@ -32,6 +47,7 @@ export async function syncPositions(dispatch: AppDispatch) {
         ),
       ).unwrap()
 
+      sentPositions.set(key, { timestamp, at: Date.now() })
       logger.debug("Wrote position to server")
     } catch (e) {
       if (
@@ -75,6 +91,7 @@ export async function syncPositions(dispatch: AppDispatch) {
               )
             })
           } else {
+            sentPositions.set(key, { timestamp, at: Date.now() })
             logger.debug("Ignoring server update, equal to local position")
             logger.debug(serverLocator)
           }
@@ -137,6 +154,9 @@ startAppListening({
       while (true) {
         if (AppState.currentState === "active") {
           await syncPositions(listenerApi.dispatch)
+        } else {
+          // Coming back may mean another device was read meanwhile.
+          sentPositions.clear()
         }
 
         await forkApi.delay(3_000)

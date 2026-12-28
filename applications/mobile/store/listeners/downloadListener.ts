@@ -95,6 +95,17 @@ async function downloadBook(
         Object.assign(book[format], state)
       }),
     )
+    const index =
+      localApi.endpoints.listBooks
+        .select()(listenerApi.getState())
+        .data?.findIndex((book) => book.uuid === bookUuid) ?? -1
+    if (index < 0) return
+    listenerApi.dispatch(
+      localApi.util.updateQueryData("listBooks", undefined, (books) => {
+        const edition = books[index]?.[format]
+        if (edition) Object.assign(edition, state)
+      }),
+    )
   }
 
   // The runtime task, not a rounded byte percentage, owns the transition to
@@ -143,35 +154,40 @@ async function downloadBook(
     })
 
     logger.debug(`Creating download resumable for ${bookUuid} (${format})`)
+    let lastProgress = 0
+    let savedProgress = 0
     const downloadProgress = createDownloadProgressHandler(
       async (isActive, progressData: FileSystem.DownloadProgressData) => {
-        logger.debug(
-          `Progress: ${progressData.totalBytesWritten} / ${progressData.totalBytesExpectedToWrite}`,
-        )
         const progress = getDownloadProgress(
           progressData.totalBytesWritten,
           progressData.totalBytesExpectedToWrite,
         )
+        if (progress === lastProgress) return
+        lastProgress = progress
         logger.debug(`Progress: ${progress}`)
-        await db.transaction().execute(async (tr) => {
-          logger.debug(`Updating download status for ${bookUuid} (${format})`)
-          const { downloadStatus } = await tr
-            .selectFrom(format)
-            .select(["downloadStatus"])
-            .where("bookUuid", "=", bookUuid)
-            .executeTakeFirstOrThrow()
-          if (!isActive() || downloadStatus === "DOWNLOADED") return
+        // Every write reloads the whole library list, which kept the app too
+        // busy to scroll. The caches below carry the steps in between.
+        if (progress - savedProgress >= 10) {
+          savedProgress = progress
+          await db.transaction().execute(async (tr) => {
+            const { downloadStatus } = await tr
+              .selectFrom(format)
+              .select(["downloadStatus"])
+              .where("bookUuid", "=", bookUuid)
+              .executeTakeFirstOrThrow()
+            if (!isActive() || downloadStatus === "DOWNLOADED") return
 
-          logger.debug(`Updating download status for ${bookUuid} (${format})`)
-          await tr
-            .updateTable(format)
-            .set({
-              downloadStatus: "DOWNLOADING",
-              downloadProgress: progress,
-            })
-            .where("bookUuid", "=", bookUuid)
-            .execute()
-        })
+            logger.debug(`Updating download status for ${bookUuid} (${format})`)
+            await tr
+              .updateTable(format)
+              .set({
+                downloadStatus: "DOWNLOADING",
+                downloadProgress: progress,
+              })
+              .where("bookUuid", "=", bookUuid)
+              .execute()
+          })
+        }
 
         if (!isActive()) return
 

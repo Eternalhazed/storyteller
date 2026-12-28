@@ -3,6 +3,7 @@ import * as fs from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
+import { configureStore } from "@reduxjs/toolkit"
 import {
   CamelCasePlugin,
   Kysely,
@@ -10,7 +11,7 @@ import {
   SqliteDialect,
   sql,
 } from "kysely"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 
 import type { BookWithRelations as ServerBook } from "@storyteller/web/src/database/books"
 
@@ -51,22 +52,43 @@ import { getDirtyStatuses, getStatusByName } from "@/database/statuses"
 import { migrations } from "@/migrations/migrations"
 import type { UUID } from "@/uuid"
 
+import { localApi } from "./localApi"
 import { getLocalBookExtractedUrl } from "./persistence/files"
 import { persistServerCatalog } from "./persistence/serverCatalog"
+import { bookshelfSlice } from "./slices/bookshelfSlice"
 
 const fixture = vi.hoisted(() => ({
   db: undefined as unknown as Kysely<DB>,
+  sqlite: undefined as unknown as DatabaseSync,
+  refresh: undefined as (() => void) | undefined,
   directory: "",
 }))
 vi.mock("@/database/db", () => ({
   get db() {
     return fixture.db
   },
+  rawDb: {
+    reactiveExecute(params: {
+      query: string
+      arguments: unknown[]
+      callback: (result: { rows: unknown[] }) => void
+    }) {
+      const statement = fixture.sqlite.prepare(params.query)
+      fixture.refresh = () =>
+        params.callback({
+          rows: statement.all(...sqliteParams(params.arguments)),
+        })
+      return () => {
+        fixture.refresh = undefined
+      }
+    },
+  },
 }))
 vi.mock("@/uuid", () => ({ randomUUID: () => randomUUID() }))
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: async () => null },
 }))
+vi.mock("react-native", () => ({ Platform: { OS: "android" } }))
 vi.mock("expo-device", () => ({ brand: null }))
 vi.mock("expo-image", () => ({ Image: { prefetch: async () => true } }))
 vi.mock("expo-secure-store", () => ({ getItemAsync: async () => "test-token" }))
@@ -164,6 +186,7 @@ function migrateReaderAccounts(includeRatings = true) {
 beforeEach(async () => {
   vi.stubGlobal("__DEV__", false)
   const sqlite = new DatabaseSync(":memory:")
+  fixture.sqlite = sqlite
   fixture.directory = fs.mkdtempSync(join(tmpdir(), "storyteller-accounts-"))
   fixture.db = new Kysely<DB>({
     dialect: new SqliteDialect({
@@ -336,6 +359,134 @@ test("download ordering ignores a hidden queue head and reconsiders it for the o
     bookUuid: privateBook,
     format: "ebook",
   })
+})
+
+async function cachedLibrary() {
+  const store = configureStore({
+    reducer: { localApi: localApi.reducer, bookshelf: bookshelfSlice.reducer },
+    middleware: (defaults) => defaults().concat(localApi.middleware),
+  })
+  onTestFinished(() => {
+    store.dispatch(localApi.util.resetApiState())
+  })
+  const { listBooks } = localApi.endpoints
+  await store.dispatch(listBooks.initiate()).unwrap()
+  const select = listBooks.select()
+  return { store, books: () => select(store.getState()).data! }
+}
+
+test("a reactive write unrelated to any book preserves the library array", async () => {
+  await migrateReaderAccounts()
+  const { books } = await cachedLibrary()
+  const before = books()
+  await sql`INSERT INTO creator(uuid,name,file_as) VALUES (${id(55)},'River','River')`.execute(
+    fixture.db,
+  )
+  fixture.refresh!()
+  expect(books()).toBe(before)
+  await sql`UPDATE book SET title = 'Renamed' WHERE uuid = ${localBook}`.execute(
+    fixture.db,
+  )
+  fixture.refresh!()
+  expect(books()[0]?.title).toBe("Renamed")
+})
+
+test("a first position appears in the library even before progress rounds to 1%", async () => {
+  await migrateReaderAccounts()
+  const { store, books } = await cachedLibrary()
+  const { getBook, updatePosition } = localApi.endpoints
+  const args = { uuid: localBook }
+  await store.dispatch(getBook.initiate(args)).unwrap()
+  expect(books()[0]?.position).toBeNull()
+  const first = {
+    href: "opening.xhtml",
+    type: "application/xhtml+xml",
+    locations: { totalProgression: 0.001 },
+  }
+  await store
+    .dispatch(
+      updatePosition.initiate({
+        bookUuid: localBook,
+        locator: first,
+        timestamp: 1,
+      }),
+    )
+    .unwrap()
+  await Promise.all(store.dispatch(localApi.util.getRunningQueriesThunk()))
+  expect(books()[0]?.position?.locator).toEqual(first)
+  expect(getBook.select(args)(store.getState()).data?.position).toEqual(
+    books()[0]?.position,
+  )
+})
+
+test("narration saves every clip but only republishes visible library changes", async () => {
+  await migrateReaderAccounts()
+  const clip = (totalProgression: number) => ({
+    href: "chapter.xhtml",
+    type: "application/xhtml+xml",
+    locations: { totalProgression },
+  })
+  await updateBookPosition(localBook, {
+    locator: JSON.stringify(clip(0.301)),
+    timestamp: 100,
+  })
+  await createBook(
+    { uuid: sharedBook, title: "Other" },
+    {
+      position: {
+        uuid: id(55),
+        locator: JSON.stringify(clip(0.308)),
+        timestamp: 110,
+      },
+    },
+  )
+  const { store, books } = await cachedLibrary()
+  const { getBook, updatePosition } = localApi.endpoints
+  const args = { uuid: localBook }
+  const open = await store.dispatch(getBook.initiate(args)).unwrap()
+  store.dispatch(
+    bookshelfSlice.actions.playerAttached({
+      bookUuid: localBook,
+      format: "readaloud",
+      tracks: [],
+      readerUsername: open!.readerUsername,
+    }),
+  )
+  const save = (timestamp: number, progress: number) =>
+    store
+      .dispatch(
+        updatePosition.initiate(
+          { bookUuid: localBook, locator: clip(progress), timestamp },
+          { track: false },
+        ),
+      )
+      .unwrap()
+  const listed = () => books().find((row) => row.uuid === localBook)?.position
+
+  store.dispatch(bookshelfSlice.actions.isPlayingChanged({ isPlaying: true }))
+  const before = books()
+  await save(101, 0.302)
+  expect(books()).toBe(before)
+  const precise = { locator: clip(0.302), timestamp: 101 }
+  expect(getBook.select(args)(store.getState()).data?.position).toMatchObject(
+    precise,
+  )
+  expect(await getBookPosition(localBook)).toMatchObject(precise)
+  await save(100, 0.1)
+  expect(books()).toBe(before)
+
+  await save(111, 0.303) // Moves ahead of Other in Recently opened.
+  expect(listed()?.timestamp).toBe(111)
+  await save(112, 0.306) // Crosses into 31%.
+  expect(listed()?.locator).toEqual(clip(0.306))
+  await save(113, 0.309) // Moves ahead of Other in Progress.
+  expect(listed()?.locator).toEqual(clip(0.309))
+  await save(114, 0)
+  await save(115, 0.001) // Started, though both round to 0%.
+  expect(listed()?.locator).toEqual(clip(0.001))
+  store.dispatch(bookshelfSlice.actions.isPlayingChanged({ isPlaying: false }))
+  await save(116, 0.002)
+  expect(listed()?.timestamp).toBe(116)
 })
 
 test("the local library exposes audio durations without selecting full manifests", async () => {

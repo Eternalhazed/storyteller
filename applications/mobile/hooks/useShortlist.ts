@@ -1,8 +1,9 @@
 import { useCallback, useMemo } from "react"
 
 import { type BookWithRelations } from "@/database/books"
+import { useAppDispatch } from "@/store/appState"
 import {
-  useListBooksQuery,
+  localApi,
   useListShelvesQuery,
   useUpdateShortlistMutation,
 } from "@/store/localApi"
@@ -17,7 +18,7 @@ export function canShortlist(
 
 export function useShortlist() {
   const { data: shelves } = useListShelvesQuery()
-  const { data: books } = useListBooksQuery()
+  const dispatch = useAppDispatch()
   const [updateShortlist] = useUpdateShortlistMutation()
   const bookUuids = useMemo(
     () => getShortlists(shelves ?? []).flatMap((shelf) => shelf.bookUuids),
@@ -31,7 +32,10 @@ export function useShortlist() {
 
   const change = useCallback(
     async (bookUuid: UUID, operation: ShortlistChange) => {
-      const book = books?.find((book) => book.uuid === bookUuid)
+      const books = await dispatch(
+        localApi.endpoints.listBooks.initiate(undefined, { subscribe: false }),
+      ).unwrap()
+      const book = books.find((book) => book.uuid === bookUuid)
       if (!book?.serverUuid) {
         throw new Error("Only books on a configured server can be shortlisted.")
       }
@@ -41,7 +45,7 @@ export function useShortlist() {
         change: operation,
       }).unwrap()
     },
-    [books, updateShortlist],
+    [dispatch, updateShortlist],
   )
   const toggle = useCallback((uuid: UUID) => change(uuid, "toggle"), [change])
   const add = useCallback((uuid: UUID) => change(uuid, "add"), [change])

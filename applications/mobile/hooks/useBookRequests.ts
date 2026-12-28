@@ -22,7 +22,13 @@ export function useRequestConfig(serverUuid: UUID | null | undefined) {
     serverUuid ? { serverUuid } : skipToken,
     { refetchOnMountOrArgChange: 30 },
   )
-  return { ...query, config: query.isError ? undefined : query.currentData }
+  return {
+    ...query,
+    config: query.isError ? undefined : query.currentData,
+    configFailure: query.isError
+      ? { message: "Could not load request settings.", retry: query.refetch }
+      : null,
+  }
 }
 
 export function useRequestsEnabled(serverUuid: UUID | null | undefined) {

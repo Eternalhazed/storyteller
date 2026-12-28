@@ -1049,7 +1049,8 @@ function RequestPickerContent({
   target: RequestPickerTarget | null
 }) {
   const { serverUuid, isLoading } = useRequestServer(serverParam)
-  const { config, isFetching, refetch } = useRequestConfig(serverUuid)
+  const { config, configFailure, isFetching, refetch } =
+    useRequestConfig(serverUuid)
   const replacement = target && "requestUuid" in target ? target : null
   const detail = serverApi.useGetRequestQuery(
     serverUuid && config?.enabled && replacement
@@ -1058,6 +1059,16 @@ function RequestPickerContent({
     { refetchOnMountOrArgChange: true },
   )
 
+  if (configFailure) {
+    return (
+      <RequestPage>
+        <RequestError>{configFailure.message}</RequestError>
+        <Button variant="outline" onPress={() => configFailure.retry()}>
+          <Text>Try again</Text>
+        </Button>
+      </RequestPage>
+    )
+  }
   if (requestErrorStatus(detail.error) === 403) return <OtherRequestAccount />
   if (
     isLoading ||

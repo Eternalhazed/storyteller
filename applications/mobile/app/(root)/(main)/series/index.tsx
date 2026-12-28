@@ -1,5 +1,12 @@
 import { Link, useLocalSearchParams } from "expo-router"
-import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import {
   FlatList,
   Pressable,
@@ -41,7 +48,7 @@ export default function SeriesListScreen() {
   const [filter, setFilter] = useState<SeriesState | "all">(
     FILTERS.find(({ value }) => value === params.filter)?.value ?? "all",
   )
-  const { width } = useWindowDimensions()
+  const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const availableWidth =
     width - insets.left - insets.right - useNavigationRailWidth()
@@ -78,7 +85,14 @@ export default function SeriesListScreen() {
   }, [allSeries, filter, sort])
 
   const list = useRef<FlatList<(typeof series)[number]>>(null)
-  const trackAnchor = useRef(
+  const rows = Math.ceil(height / (88 + 24 + 12))
+  const [layout, setLayout] = useState({ columns, row: 0 })
+  useLayoutEffect(() => {
+    if (layout.columns === columns) return
+    const position = Math.min(anchor.current, Math.max(0, series.length - 1))
+    setLayout({ columns, row: Math.floor(position / columns) })
+  }, [columns, layout, series.length])
+  const trackAnchor = useCallback(
     ({
       viewableItems,
     }: {
@@ -87,18 +101,22 @@ export default function SeriesListScreen() {
       const first = viewableItems[0]?.index
       if (first != null) anchor.current = first
     },
-  ).current
+    [],
+  )
   if (isLoading) return <LoadingView />
 
   return (
     <View className="flex-1">
       <FlatList
-        key={columns}
+        key={layout.columns}
         data={series}
-        numColumns={columns}
-        initialScrollIndex={Math.floor(
-          Math.min(anchor.current, Math.max(0, series.length - 1)) / columns,
-        )}
+        numColumns={layout.columns}
+        windowSize={5}
+        initialNumToRender={rows}
+        maxToRenderPerBatch={rows}
+        initialScrollIndex={
+          layout.row * layout.columns < series.length ? layout.row : 0
+        }
         onScrollToIndexFailed={({ index, averageItemLength }) => {
           list.current?.scrollToOffset({
             offset: averageItemLength * index,
@@ -114,7 +132,7 @@ export default function SeriesListScreen() {
           paddingBottom: 160,
           gap: 12,
         }}
-        columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
+        columnWrapperStyle={layout.columns > 1 ? { gap: 12 } : undefined}
         ListHeaderComponent={
           <View className="gap-3 py-3">
             <Text className="text-muted-foreground text-sm">
