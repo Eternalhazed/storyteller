@@ -405,6 +405,9 @@ export type BookInRelease =
 
 /** Why a pack is left out while its file list is unknown. */
 export const UNLISTED_PACK = "Contains more than one book"
+/** Why a pack is left out when reading its file list failed. */
+export const UNOPENED_PACK =
+  "This collection couldn't be opened to look for the book; search again later"
 
 /** Folder names that split one book: "CD1", "Disc 2", "Part 3". */
 const DISC_WORDS = new Set(["cd", "disc", "disk", "part", "side", "tape", "of"])
@@ -454,7 +457,12 @@ export function findBookInRelease(
   work: ChosenWork,
 ): BookInRelease {
   const files = release.files
-  if (!files) return { files: null, reason: UNLISTED_PACK }
+  if (!files) {
+    return {
+      files: null,
+      reason: release.unopened ? UNOPENED_PACK : UNLISTED_PACK,
+    }
+  }
   const context = matchContext(release, work)
   const drop = new Set([...context.authors, ...context.series])
   const units =

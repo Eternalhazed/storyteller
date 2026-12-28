@@ -1403,6 +1403,16 @@ describe("delivery engine", () => {
       await run.tick()
       expect(deliver).toHaveBeenCalledTimes(before + 1)
     }
+    // the history says why once, not on every retry
+    expect(
+      (await getBookRequestEvents(request.uuid)).filter(
+        ({ kind }) => kind === "ebook-import-retrying",
+      ),
+    ).toMatchObject([
+      {
+        message: "Ebook: could not be added yet (Storage busy); trying again",
+      },
+    ])
     deliver.mockResolvedValue({
       bookUuid: request.bookUuid,
       outcome: "created",

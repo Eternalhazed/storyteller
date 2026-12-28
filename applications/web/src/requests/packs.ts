@@ -33,7 +33,7 @@ export class PackFileLists {
    * The releases with file lists filled in for packs that would otherwise be
    * excluded only because their files are unknown. Opens at most
    * `MAX_PACK_INSPECTIONS` packs not already cached, most shared first; a
-   * pack that cannot be opened stays as the search returned it.
+   * pack that cannot be opened is marked, as the book may still be inside.
    */
   async open(
     releases: Release[],
@@ -69,7 +69,8 @@ export class PackFileLists {
     )
     return releases.map((release) => {
       const listing = opened.get(release)
-      if (!listing) return release
+      if (!listing)
+        return listings.has(release) ? { ...release, unopened: true } : release
       const { fileTypes, ...files } = listing
       return { ...release, ...files, facts: { ...release.facts, fileTypes } }
     })

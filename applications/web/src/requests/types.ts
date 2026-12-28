@@ -97,6 +97,8 @@ export type Release = {
   /** Present once inspected, or when the source lists it. */
   infohash: string | null
   files: ReleaseFile[] | null
+  /** Set on a pack whose files could not be read: the book may be inside. */
+  unopened?: true
   facts: {
     narrators: Fact<string[]>
     abridged: Fact<boolean>

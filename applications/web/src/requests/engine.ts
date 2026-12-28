@@ -519,6 +519,13 @@ export class RequestEngine {
         request = await this.update(
           request,
           prefixed(format, { error: message }),
+          request[`${format}Status`] === "importing" &&
+            request[`${format}Error`] !== message
+            ? {
+                kind: `${format}-import-retrying`,
+                message: `${FORMAT_NAMES[format]}: could not be added yet (${message}); trying again`,
+              }
+            : undefined,
         )
       }
     }

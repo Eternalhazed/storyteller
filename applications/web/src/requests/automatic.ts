@@ -27,6 +27,7 @@ import {
   getEditionNarrators,
   matchesRequestedWork,
 } from "./library"
+import { UNOPENED_PACK } from "./matching"
 import { searchReleases } from "./packs"
 import {
   EPUB_AVAILABLE,
@@ -92,7 +93,11 @@ async function pickRelease(
   }
   return {
     release: null,
-    error: refusal ?? "No suitable release is being shared; pick a version",
+    error:
+      refusal ??
+      (ranked.some((candidate) => candidate.excluded === UNOPENED_PACK)
+        ? "A collection that may hold this book couldn't be opened; pick a version or search again later"
+        : "No suitable release is being shared; pick a version"),
   }
 }
 

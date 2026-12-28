@@ -7,6 +7,7 @@ import {
   AdapterError,
   type ReleaseRef,
 } from "@/requests/adapter"
+import { UNOPENED_PACK } from "@/requests/matching"
 import { MAX_PACK_INSPECTIONS, PackFileLists } from "@/requests/packs"
 import { rankReleases } from "@/requests/ranking"
 import { type ChosenWork, type Release } from "@/requests/types"
@@ -163,12 +164,16 @@ describe("packs whose file list is unknown", () => {
     assert.deepStrictEqual(recovered?.files, PACK_FILES)
   })
 
-  it("stay as listed when they cannot be opened, and are tried again later", async () => {
+  it("say so when they cannot be opened, and are tried again later", async () => {
     let now = 0
     const { fake, inspected } = adapter(new Set(["p1"]))
     const lists = new PackFileLists(() => now)
-    const [kept] = await lists.open([pack("p1", 4)], work, fake, false)
-    assert.deepStrictEqual(kept, pack("p1", 4))
+    const kept = await lists.open([pack("p1", 4)], work, fake, false)
+    assert.deepStrictEqual(kept, [{ ...pack("p1", 4), unopened: true }])
+    assert.strictEqual(
+      rankReleases(kept, "ebook", context)[0]?.excluded,
+      UNOPENED_PACK,
+    )
     await lists.open([pack("p1", 4)], work, fake, false)
     assert.deepStrictEqual(inspected, ["p1"])
     now += 11 * 60 * 1000
